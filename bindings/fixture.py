@@ -443,6 +443,10 @@ def parameter_cases(path):
              "SELECT n FROM p ORDER BY n", [1]),
             ("WITH path(node) AS (VALUES(?) UNION SELECT child FROM edge JOIN path ON edge.parent=path.node) "
              "SELECT node FROM path", [1]),
+            ("WITH q AS (SELECT id,parent,name FROM folders ORDER BY id LIMIT ?) "
+             "SELECT name FROM q WHERE id>? ORDER BY ?-q.parent NULLS LAST,id LIMIT ?", [6, -10, 2, 5]),
+            ("SELECT name,id/? AS k FROM (SELECT name,id,parent FROM folders) q "
+             "ORDER BY id/? DESC,parent-id,id", [2, -3]),
             ("WITH q(n) AS (VALUES(?) UNION SELECT f.id FROM folders f JOIN q ON f.parent=q.n) "
              "SELECT n FROM q ORDER BY n", [-9]),
             ("WITH q(n) AS (VALUES(?) UNION SELECT f.parent FROM folders f JOIN q ON f.id=q.n "
@@ -2733,6 +2737,7 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("WITH q(n) AS (VALUES(?)) SELECT n FROM q ORDER BY n/2", ["3"], "n"),
     ("WITH q(n) AS (VALUES(?)) SELECT n*2 AS product FROM q", ["3"], "product"),
     ("WITH p(n) AS (VALUES(?) UNION SELECT child FROM broken_edge e JOIN p ON e.parent=p.n) "
      "SELECT f.name FROM p JOIN folders f ON p.n=f.id LIMIT 1", [1], "name"),
@@ -2835,6 +2840,8 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("WITH q AS (SELECT x FROM pairs) SELECT x FROM q ORDER BY x*?", ["2"]),
+    ("WITH q AS (SELECT x FROM pairs) SELECT x FROM q ORDER BY ?-x+?", [1, 3]),
     ("WITH q AS (SELECT x FROM pairs) SELECT x*? FROM q", ["2"]),
     ("WITH q AS (SELECT x FROM pairs) SELECT ?-x FROM q", [b"1"]),
     ("WITH q AS (SELECT x FROM pairs) SELECT x*?+? FROM q", [3, 1]),

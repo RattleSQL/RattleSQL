@@ -50,14 +50,28 @@ impl Outer {
 
     // Resolve unqualified output names before input names. A qualifier
     // always means the original field, even when its name was reused.
-    fn order_key(&mut self, t: &mut Tokens<'_>, source: &Option<String>, names: &[String]) -> Check<usize> {
+    fn order_key(&mut self, t: &mut Tokens<'_>, source: &Option<String>, names: &[String],
+                 params: &[Cell<'_>], next: &mut usize) -> Prepared<usize> {
+        // Inside an expression the input wins over a shadowing output alias.
+        let expression = if let Some((field, operator, rhs)) = sql::column_pair(t) {
+            Some((field, pair_key(&operator, &rhs, source, names)?))
+        } else if let Some((field, op)) = sql::column_arithmetic(t, params, next)? {
+            Some((field, Calculation::Arithmetic(op)))
+        } else { None };
+        if let Some((field, calc)) = expression {
+            let slot = input_slot(&field, source, names)?;
+            let i = self.slots.len();
+            self.slots.push(slot);
+            self.calculations.push((i, calc));
+            return Ok(i);
+        }
         if let Some(i) = sql::ordinal(t, self.names.len())? { return Ok(i); }
         let parens = t.eat("(");
         let mut name = t.name()?;
         let qualified = t.eat(".");
         if qualified {
-            let Some(alias) = source else { return Err("unknown subquery qualifier"); };
-            if !name.eq_ignore_ascii_case(alias) { return Err("unknown subquery qualifier"); }
+            let Some(alias) = source else { return Err(PrepareError::Sql("unknown subquery qualifier")); };
+            if !name.eq_ignore_ascii_case(alias) { return Err(PrepareError::Sql("unknown subquery qualifier")); }
             name = t.name()?;
         }
         let test = sql::null_test(t)?;
@@ -80,7 +94,7 @@ impl Outer {
     }
 
     fn ordering(&mut self, t: &mut Tokens<'_>, source: &Option<String>, names: &[String],
-                domains: &[sql::Domain], distinct: bool) -> Check<()> {
+                domains: &[sql::Domain], distinct: bool, params: &[Cell<'_>], next: &mut usize) -> Prepared<()> {
         if self.count { return Ok(()); }
         if distinct {
             for i in 0..self.names.len() { self.unique.push(i); }
@@ -89,7 +103,7 @@ impl Outer {
             t.expect("by")?;
             let mut terms = 0;
             while sql::order_term(t, &mut terms)? {
-                let i = self.order_key(t, source, names)?;
+                let i = self.order_key(t, source, names, params, next)?;
                 let mut dir = sql::sort_direction(t, false)?;
                 if !self.computed(i) {
                     dir.inherit(domains.get(self.slots[i]).ok_or("missing subquery collation")?.collation)?;
@@ -100,7 +114,7 @@ impl Outer {
         }
         for &i in &self.unique {
             if !self.computed(i) && !domains.get(self.slots[i]).ok_or("missing subquery collation")?.binary() {
-                return Err("outer DISTINCT requires BINARY collation");
+                return Err(PrepareError::Sql("outer DISTINCT requires BINARY collation"));
             }
         }
         Ok(())
@@ -175,16 +189,20 @@ fn validate(inner: &[String]) -> Check<()> {
     Ok(())
 }
 
-// Inner rows already have their logical types. Resolve the right column
-// in this name space even if the left output hides it under an alias.
-fn pair_key(operator: &str, rhs: &sql::Reference, source: &Option<String>, inner: &[String]) -> Check<Calculation> {
+fn input_slot(rhs: &sql::Reference, source: &Option<String>, inner: &[String]) -> Check<usize> {
     if let Some(owner) = &rhs.owner {
         if !source.as_ref().is_some_and(|s| owner.eq_ignore_ascii_case(s)) {
             return Err("unknown subquery qualifier");
         }
     }
     let name = rhs.column.as_ref().ok_or("expected a column")?;
-    let right = inner.iter().position(|s| s.eq_ignore_ascii_case(name)).ok_or("unknown subquery column")?;
+    inner.iter().position(|s| s.eq_ignore_ascii_case(name)).ok_or("unknown subquery column")
+}
+
+// Inner rows already have their logical types. Resolve the right column
+// in this name space even if the left output hides it under an alias.
+fn pair_key(operator: &str, rhs: &sql::Reference, source: &Option<String>, inner: &[String]) -> Check<Calculation> {
+    let right = input_slot(rhs, source, inner)?;
     Ok(Calculation::Key(Key::Pair { op: crate::function::PairOp::Arithmetic(operator.to_string()),
                                     right, left_real: false, right_real: false }))
 }
@@ -566,7 +584,7 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
     let mut outer = bind(items, &source, names, &mut target)?;
     sql::result_flags(&source, names, types, unshadowed, &outer.slots, &mut outer.calculations)?;
     outer.filter = filter;
-    outer.ordering(&mut t, &source, names, types, distinct)?;
+    outer.ordering(&mut t, &source, names, types, distinct, params, &mut next)?;
     let mut page = Bounds::all();
     page.count_only = outer.count;
     sql::finish(&mut t, params, &mut next, &mut page, booleans)?;

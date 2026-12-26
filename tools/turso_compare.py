@@ -205,6 +205,12 @@ def recursive_series(app, env, node, wheel, path, graph):
                  for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
     if check(app, env, node, wheel, "Track seconds", path, durations) != 9:
         raise ValueError("changed track durations")
+    hidden = [(f"{hint}hidden seconds", f"WITH tracks AS {hint}(SELECT TrackId,Name,Milliseconds "
+               "FROM Track WHERE AlbumId=? ORDER BY TrackId LIMIT ?) SELECT Name "
+               "FROM tracks ORDER BY Milliseconds / ? DESC,TrackId LIMIT ?", [1, 10, 1000, 3])
+              for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
+    if check(app, env, node, wheel, "Hidden seconds", path, hidden) != 9:
+        raise ValueError("changed track order")
     # Chinook stores EmployeeId in the rowid and leaves the top manager's ReportsTo NULL.
     hierarchy = [
         ("team", "WITH team(n) AS (VALUES(?) UNION SELECT e.EmployeeId FROM Employee e JOIN team "

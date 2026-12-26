@@ -135,6 +135,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   rules to the next layer. Keep the streaming stop test and the grouped OFFSET case in `test_join.py`.
   Copy borrowed cells only after charging the outer buffer. Sort inner outputs as delivered, with REAL
   affinity already applied. Keep hidden ordering fields outside metadata, DISTINCT and ordinal lookup.
+  Resolve a bare ORDER BY alias against outputs first, but bind both arithmetic operands against inputs.
+  Consume hidden key parameters between WHERE and LIMIT. Check test_derived_arithmetic_order.
   Give each limited inner query a deterministic order in differential tests. SQLite can flatten
   a bare LIMIT into an outer sort and choose another valid subset. Test both LIMIT positions.
   Compare a streaming scan and a sorted window over the same 100 tracks in `make catalogue`.

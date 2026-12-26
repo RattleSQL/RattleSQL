@@ -1427,7 +1427,9 @@ ORDER BY seconds DESC, TrackId LIMIT 3;
 ```
 
 Use one of `+`, `-`, `*`, `/`, `%`, `&`, `|`, `<<` or `>>` per expression.
-Sort by the result alias. Repeating the expression in ORDER BY is unsupported.
+To return just the titles, select only `Name` and sort by
+`ORDER BY Milliseconds / 1000 DESC, TrackId`. The sort expression can also
+combine two numeric input columns. A bare alias such as `seconds` still works.
 Use `1000.0` for fractional seconds. Text and blob operands raise an error.
 
 A CTE can assign up to 64 unique column names. The list must name every output.

@@ -815,7 +815,7 @@ fn leading_column(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
 }
 
 // Probe without consuming placeholders, signs or constant operands.
-fn column_pair(t: &mut Tokens<'_>) -> Option<(Reference, String, Reference)> {
+pub fn column_pair(t: &mut Tokens<'_>) -> Option<(Reference, String, Reference)> {
     let mut probe = Tokens { rest: t.rest };
     let parens = probe.eat("(");
     if probe.eat("null") { return None; }
@@ -3097,12 +3097,8 @@ fn comparison_key(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> 
     Ok(Some(Key::CompareValue { op, value, real: false, bound: *next != before }))
 }
 
-fn bound_arithmetic(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
-                    next: &mut usize) -> Prepared<Option<(usize, Key)>> {
-    if let Some((left, operator, right)) = column_pair(t) {
-        let key = label_key(&left, table, visible)?;
-        return Ok(Some((key, pair_key(&operator, key, &right, table, visible)?)));
-    }
+pub fn column_arithmetic(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
+    -> Prepared<Option<(Reference, scalar::Calculation)>> {
     let (field, op) = if let Some(leading) = leading_column(t, params, next)? {
         leading
     } else {
@@ -3116,6 +3112,16 @@ fn bound_arithmetic(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: 
         t.rest = probe.rest;
         (field, op)
     };
+    Ok(Some((field, op)))
+}
+
+fn bound_arithmetic(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
+                    next: &mut usize) -> Prepared<Option<(usize, Key)>> {
+    if let Some((left, operator, right)) = column_pair(t) {
+        let key = label_key(&left, table, visible)?;
+        return Ok(Some((key, pair_key(&operator, key, &right, table, visible)?)));
+    }
+    let Some((field, op)) = column_arithmetic(t, params, next)? else { return Ok(None); };
     let key = label_key(&field, table, visible)?;
     Ok(Some((key, Key::Arithmetic(op, numeric_field(table, key)?.real))))
 }

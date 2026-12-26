@@ -64,6 +64,14 @@ class QueryTests(DatabaseCase):
                          prefix + "SELECT DISTINCT n%3 AS rem FROM q ORDER BY rem",
                          prefix + ", p(x) AS (SELECT n*2 FROM q) SELECT x,typeof(x) FROM p ORDER BY x",
                          prefix + "SELECT 10-n AS v FROM q WHERE id>1 ORDER BY v LIMIT 2 OFFSET 1")
+            self.compare(prefix + "SELECT id FROM q ORDER BY q.n/3 DESC NULLS LAST,id",
+                         prefix + "SELECT id AS n FROM q ORDER BY 10-n,n",
+                         prefix + "SELECT n*2 FROM q ORDER BY n*2,q.id",
+                         prefix + "SELECT DISTINCT id FROM q ORDER BY (r-q.n) NULLS FIRST,id",
+                         prefix + "SELECT id FROM q ORDER BY 1 DESC")
+        for key in ("missing*2", "bogus.n/3", "n+wrong.id", "n*2+3", "n+'3'", "n*"):
+            self.cli(f"SELECT id FROM (SELECT id,n FROM numbers) q ORDER BY {key}", error=True)
+        self.cli("WITH q(n) AS (VALUES('3')) SELECT n FROM q ORDER BY n*2", error=True)
         for expr in ("n*2+3", "2*n*3", "n AS v+1", "missing*2", "numbers.n*2", "n+'3'", "n*"):
             self.cli(f"SELECT {expr} FROM (SELECT n FROM numbers) q", error=True)
         self.cli("WITH q(n) AS (VALUES('3')) SELECT n*2 FROM q", error=True)
