@@ -173,11 +173,16 @@ def preview_probes(app, db):
     record("WITH RECURSIVE seq(x) AS (VALUES(?) UNION ALL SELECT x+1 FROM seq WHERE x<?), "
            "scaled(y) AS (SELECT x*? FROM seq), labeled(z) AS (SELECT printf('v=%d',y) FROM scaled) "
            "SELECT z FROM labeled", [1, 3, 10], [("v=10",), ("v=20",), ("v=30",)])
+    db.executescript("""CREATE TABLE times(id INTEGER PRIMARY KEY,stamp TEXT);
+        INSERT INTO times VALUES(1,'23:30-01:00'),(2,'00:15+01:00'),(3,'bad'),(4,NULL);""")
     db.executescript("""CREATE TABLE bands(id INTEGER PRIMARY KEY,label TEXT,lo TEXT,hi TEXT);
         INSERT INTO bands VALUES(1,'a','A','a'),(2,'b',NULL,'a'),(3,'é','a','雪');""")
     record("WITH q AS (SELECT id,label,lo,hi FROM bands ORDER BY id LIMIT ?) "
            "SELECT id FROM q WHERE label BETWEEN lo AND hi ORDER BY id", [3], [(1,), (3,)])
     for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED "):
+        record(f"WITH q AS {hint}(SELECT id,stamp FROM times ORDER BY id LIMIT ?) "
+               "SELECT id FROM q WHERE time(stamp) BETWEEN ? AND ? ORDER BY id",
+               [4, "00:00:00", "00:59:59"], [(1,)])
         record(f"WITH q AS {hint}(SELECT id,lo FROM bands ORDER BY id LIMIT ?) "
                "SELECT id FROM q WHERE typeof(lo)=? ORDER BY id", [3, "null"], [(2,)])
         record(f"WITH q AS {hint}(SELECT id,label FROM bands ORDER BY id LIMIT ?) "

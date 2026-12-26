@@ -1527,6 +1527,20 @@ class TypedParameters(unittest.TestCase):
                     args.append(rng.choice([args[0], args[1], 11]))
                 self.compare_page(ref, db, sql, args + [rng.randrange(9), rng.randrange(5)])
 
+    def test_derived_time_filters(self):
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint in ("", "MATERIALIZED", "NOT MATERIALIZED"):
+                for test, args in (("", []), (" IS NULL", []), ("=time(?)", ["01:30:45+03:00"]),
+                                   (" LIKE ?", ["%:30:45"]), (" IN (?,NULL)", ["12:00:00"]),
+                                   (" BETWEEN ? AND ?", ["00:00:00", "02:30:45"]), (">=?", [None])):
+                    for prefix in ("", "NOT "):
+                        sql = (f"WITH q AS {hint} (SELECT id,stamp FROM clocks ORDER BY id LIMIT ? OFFSET ?) "
+                               f"SELECT id,stamp FROM q WHERE {prefix}(time(q.stamp){test} OR id=?) "
+                               "ORDER BY id LIMIT ? OFFSET ?")
+                        for offset in (0, 1, 4, 9):
+                            self.compare_page(ref, db, sql, [9, offset] + args + [3, 5, offset % 2])
+
     def test_storage_filters(self):
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as ref, \
                 closing(rattlesql.connect_image(self.image)) as db:

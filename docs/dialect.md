@@ -334,6 +334,11 @@ text and Julian days. The CLI matched SQLite 3.45.1, 3.46.1 and 3.53.1. All thre
 agree on millisecond input. With `23:59:59.9995+02:00`, SQLite 3.46.1 returns
 `21:59:59` and 3.53.1 returns `22:00:00`. RattleSQL rejects this precision.
 
+The [midnight page](cli.md#time-of-day) tests a range and a bare time
+predicate with both CTE hints and the default. The CLI, Python, Node and
+pyturso match SQLite on the five invoice rows and the zero count each time.
+These six queries run separately from the fixed comparison.
+
 In Chinook all 412 invoice timestamps are midnight. Grouping them by
 [time](cli.md#time-of-day) visits ten data pages. Filtering for `02:00+02:00` and
 taking the first three invoices visits two pages and decodes three rows.

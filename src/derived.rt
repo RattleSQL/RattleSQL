@@ -746,9 +746,13 @@ fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], typ
             t.expect("(")?;
             predicates(t, source, names, types, params, next, booleans, filters, depth + 1)?;
             t.expect(")")?;
-        } else if let Some((slot, test)) = sql::storage_call(t, params, next, booleans,
+        } else if let Some((slot, op, test)) = sql::text_filter_call(t, params, next, booleans,
             |arg| filter_column(arg, source, names))? {
-            filters.push(Predicate { inverted: false, pass: None, fail: None, slot, condition: Condition::Storage(test) });
+            let condition = match op {
+                sql::TextCall::Storage => Condition::Storage(test),
+                sql::TextCall::Time => Condition::Single(Some(Key::Time), test),
+            };
+            filters.push(Predicate { inverted: false, pass: None, fail: None, slot, condition });
         } else if let Some((slot, condition)) = pattern_call(t, source, names, types, params, next, booleans)? {
             filters.push(Predicate { inverted: false, pass: None, fail: None, slot, condition });
         } else if let Some((slot, op, test)) = sql::result_numeric_call(t, source, names, types, params, next, booleans)? {

@@ -246,6 +246,25 @@ class Functions(DatabaseCase):
                      "SELECT time(s),count(*) FROM t GROUP BY time(s) ORDER BY 1",
                      "SELECT time(s) AS stamp,count(*) FROM t GROUP BY stamp ORDER BY time(s) DESC")
 
+    def test_derived_time_filters(self):
+        clocks = [None, "invalid", "00:15", "24:00", "23:30:45-03:00", "01:30:45+03:00",
+                  "2026-11-19", "2023-05-18T15:30:45.123Z", 2460082, 2460082.2, "12:00\0bad"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,time)", rows=list(enumerate(clocks)))
+        for source in ("t", "(SELECT id,time FROM t ORDER BY id LIMIT 11)"):
+            for test in ("", " IS NULL", " IS NOT '00:00:00'", " IN ('12:00:00',NULL)",
+                         " BETWEEN '00:00:00' AND '02:30:45'", " NOT BETWEEN '03:00:00' AND '22:30:45'",
+                         " LIKE '%:30:45'", " GLOB '2*'", "=time('12:00Z')", "<'12:00:00'"):
+                self.compare(f"SELECT id,time FROM {source} q WHERE time(q.time){test} ORDER BY id",
+                             f"SELECT count(*) FROM {source} q WHERE NOT (time(time){test} OR id=1)")
+        self.compare("WITH q AS (SELECT id,time AS stamp FROM t ORDER BY id LIMIT 8 OFFSET 1) "
+                     "SELECT id FROM q WHERE time(stamp) IS NULL OR time(stamp)>='22:30:45' ORDER BY id",
+                     "SELECT id FROM (SELECT id,time FROM t) q WHERE time IS NULL")
+        for arg in ("bad.time", "rowid", "time,'unixepoch'", "", "NULL", "1+time"):
+            self.cli(f"SELECT id FROM (SELECT id,time FROM t) q WHERE time({arg}) IS NULL", error=True)
+        for value in ("now", "subsec", "12:00:00.1234", b"12:00"):
+            self.create("CREATE TABLE t(s)", rows=[(value,)])
+            self.cli("SELECT count(*) FROM (SELECT s FROM t) q WHERE time(s) IS NULL", error=True)
+
     def test_time_column(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, time TEXT)",
                     rows=[(1, "13:00-02:00"), (2, "20:45"), (3, "invalid"), (4, None)])

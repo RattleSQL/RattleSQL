@@ -300,6 +300,15 @@ def recursive_series(app, env, node, wheel, path, graph):
                 [500, "null", 5]) for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
     if check(app, env, node, wheel, "No albums", path, missing) != 15:
         raise ValueError("changed artists without albums")
+    midnight = []
+    for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED "):
+        page = f"WITH q AS {hint}(SELECT InvoiceId,InvoiceDate FROM Invoice ORDER BY InvoiceId LIMIT ?) "
+        midnight.append((f"{hint}midnight page", page + "SELECT InvoiceId,InvoiceDate FROM q "
+                         "WHERE time(q.InvoiceDate) BETWEEN ? AND ? ORDER BY InvoiceId LIMIT ? OFFSET ?",
+                         [412, "00:00:00", "00:59:59", 5, 407]))
+        midnight.append((f"{hint}bare time", page + "SELECT count(*) AS n FROM q WHERE time(q.InvoiceDate)", [412]))
+    if check(app, env, node, wheel, "Midnight", path, midnight) != 18:
+        raise ValueError("changed midnight invoice page")
     # Chinook stores EmployeeId in the rowid and leaves the top manager's ReportsTo NULL.
     hierarchy = [
         ("team", "WITH team(n) AS (VALUES(?) UNION SELECT e.EmployeeId FROM Employee e JOIN team "

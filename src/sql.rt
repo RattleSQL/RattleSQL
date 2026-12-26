@@ -1052,13 +1052,21 @@ fn numeric_step(table: &Table, key: usize, calc: Key, test: Test) -> Step {
     Step::Computed(left, calc, test)
 }
 
-// The result is always a BINARY text label, even for a NULL input.
-// Resolve the argument in the caller's namespace before binding the test.
-pub fn storage_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool,
-                    column: impl Fn(&mut Tokens<'_>) -> Check<usize>) -> Prepared<Option<(usize, Test)>> {
+pub enum TextCall {
+    Storage,
+    Time,
+}
+
+// Resolve only the argument in the caller's namespace. Both functions
+// compare their results as BINARY text regardless of input collation.
+pub fn text_filter_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool,
+                    column: impl Fn(&mut Tokens<'_>) -> Check<usize>) -> Prepared<Option<(usize, TextCall, Test)>> {
     let mut call = Tokens { rest: t.rest };
-    if !call.eat("typeof") || !call.eat("(") { return Ok(None); }
-    if scalar::starts(&call, booleans) { return Err(PrepareError::Sql("typeof needs a column")); }
+    let op = if call.eat("typeof") { TextCall::Storage }
+        else if call.eat("time") { TextCall::Time }
+        else { return Ok(None); };
+    if !call.eat("(") { return Ok(None); }
+    if scalar::starts(&call, booleans) { return Err(PrepareError::Sql("expected a column argument")); }
     let slot = column(&mut call)?;
     call.expect(")")?;
     let mut result = Domain::expression(true);
@@ -1068,26 +1076,23 @@ pub fn storage_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, b
         condition(&mut call, &result, params, next, booleans)?
     };
     t.rest = call.rest;
-    Ok(Some((slot, test)))
+    Ok(Some((slot, op, test)))
 }
 
 fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
              next: &mut usize) -> Prepared<Step> {
     let booleans = visible.booleans && unshadowed(table);
-    if let Some((key, test)) = storage_call(t, params, next, booleans,
+    if let Some((key, op, test)) = text_filter_call(t, params, next, booleans,
         |arg| key_slot(arg, table, visible, KeyUse::Input))? {
         let col = table.cols.get(key);
-        return Ok(Step::Storage(col.map(|c| c.stored), col.is_some_and(|c| c.real), test));
+        let slot = col.map(|c| c.stored);
+        return Ok(match op {
+            TextCall::Storage => Step::Storage(slot, col.is_some_and(|c| c.real), test),
+            TextCall::Time => Step::Computed(slot, Key::Time, test),
+        });
     }
     if let Some((key, op)) = bound_modulo(t, table, visible, params, next)? {
         return Ok(numeric_step(table, key, op, numeric_test(t, params, next, booleans)?));
-    }
-    if let Some(key) = time_column(t, table, visible)? {
-        let slot = if key == table.cols.len() { None } else { Some(table.cols[key].stored) };
-        let mut result = Domain::expression(true);
-        result.numeric = false;
-        let test = if bare_test(t) { Test::TruthyText } else { condition(t, &result, params, next, booleans)? };
-        return Ok(Step::Computed(slot, Key::Time, test));
     }
     if let Some((key, call)) = json_column(t, table, visible, params, next)? {
         let test = if call.extract() {

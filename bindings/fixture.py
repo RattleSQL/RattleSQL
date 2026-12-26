@@ -1264,6 +1264,11 @@ def parameter_cases(path):
             ("SELECT time(?) AS clock WHERE time(?)", ["04:00", "00:15"]),
             ("SELECT id,time(stamp) AS utc FROM clocks WHERE id>=? ORDER BY id", [1]),
             ("SELECT time(stamp) AS utc,count(*) FROM clocks WHERE id>? GROUP BY time(stamp) ORDER BY utc", [0]),
+            ("WITH q AS (SELECT id,stamp FROM clocks ORDER BY id LIMIT ?) "
+             "SELECT id,stamp FROM q WHERE time(q.stamp) BETWEEN ? AND ? ORDER BY id", [9, "00:00:00", "02:30:45"]),
+            ("SELECT id FROM (SELECT id,stamp FROM clocks) q WHERE time(stamp)=time(?) "
+             "OR time(stamp) IS NULL ORDER BY id", ["01:30:45+03:00"]),
+            ("SELECT id FROM clocks WHERE time(stamp)>=? ORDER BY id", ["12:00:00"]),
             ("SELECT id FROM clocks WHERE time(stamp)=time(?) ORDER BY id", ["15:00+03:00"]),
             ("SELECT id FROM clocks WHERE time(stamp) LIKE ? ORDER BY id", ["%:30:45"]),
             ("SELECT id FROM clocks WHERE time(stamp) IS NULL OR time(stamp) IN (?,?) ORDER BY id", ["12:00:00", None]),
@@ -2857,6 +2862,7 @@ DATA_ERRORS = [
     ("SELECT count(*)=max(label) AS ok FROM (SELECT label FROM names)", [], "ok"),
     ("SELECT json_remove(raw,?) AS removed FROM sample WHERE id=?", ["$", 2], "removed"),
     ("SELECT json_remove(label,?) AS removed FROM names WHERE id=?", [None, 2], "removed"),
+    ("WITH q AS (SELECT id,raw FROM sample WHERE id=?) SELECT id FROM q WHERE time(raw) IS NULL", [2], "id"),
     ("SELECT time(raw) AS clock FROM sample WHERE id=?", [2], "clock"),
     ("SELECT k || ? || min(r) AS amount FROM prices WHERE k=1 GROUP BY k", [" "], "amount"),
     ("SELECT id || ? || min(v) AS raw FROM readings WHERE id=8 GROUP BY id", [" "], "raw"),
@@ -2904,6 +2910,8 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("WITH q AS (SELECT id,stamp FROM clocks) SELECT id FROM q WHERE time(stamp,?) IS NULL", ["unixepoch"]),
+    ("WITH q AS (SELECT id,stamp FROM clocks) SELECT id FROM q WHERE time(stamp)>?", [42]),
     ("WITH q AS (SELECT id FROM pairs) SELECT id FROM q WHERE typeof(rowid)=?", ["integer"]),
     ("SELECT id FROM sample WHERE typeof(raw,id)=?", ["blob"]),
     ("WITH q AS (SELECT id,r FROM pairs) SELECT id FROM q WHERE length(r)>?", [0]),

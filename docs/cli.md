@@ -1192,6 +1192,24 @@ a parameter, a column or an aggregate. A numeric value is a Julian day.
 A date without a time starts at midnight. An invalid date or time string
 returns NULL. A zone offset can [cross midnight](dialect.md#time-of-day).
 
+On main, filter a table, subquery or CTE by time of day. Offsets apply
+before the comparison. For example, `23:30-01:00` becomes `00:30:00`
+and falls in the first hour of the next day.
+
+```sql
+WITH q AS (
+  SELECT InvoiceId, InvoiceDate FROM Invoice ORDER BY InvoiceId LIMIT 412
+)
+SELECT InvoiceId, InvoiceDate FROM q
+WHERE time(q.InvoiceDate) BETWEEN '00:00:00' AND '00:59:59'
+ORDER BY InvoiceId LIMIT 5 OFFSET 407;
+```
+
+Chinook records all 412 invoices at midnight, so the last page contains
+IDs 408 through 412. A bare `WHERE time(InvoiceDate)` selects none.
+SQLite reads the leading hour as a number and zero is false.
+Use `time(InvoiceDate) IS NOT NULL` to keep valid times including midnight.
+
 Use YYYY-MM-DD, HH:MM or HH:MM:SS, or join a date to a time with a space
 or T. A time can end in Z or a signed HH:MM offset. Seconds can include
 up to three fractional digits. RattleSQL refuses clock reads, modifiers,
