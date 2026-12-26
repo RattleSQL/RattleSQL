@@ -1527,6 +1527,14 @@ class TypedParameters(unittest.TestCase):
                     args.append(rng.choice([args[0], args[1], 11]))
                 self.compare_page(ref, db, sql, args + [rng.randrange(9), rng.randrange(5)])
 
+    def test_date_modifier_errors(self):
+        for modifier, args, code in (("'1 month'", [], "RSQL_SQL"), ("?", ["1 month"], "RSQL_BIND")):
+            for sql in (f"SELECT date(stamp,{modifier}) FROM dates WHERE id<0",
+                        f"SELECT id FROM dates WHERE date(stamp,{modifier}) IS NULL"):
+                with self.subTest(sql=sql), self.assertRaises(rattlesql.OperationalError) as err:
+                    rattlesql.visit_image(self.image, sql, self.fail, args, on_columns=self.fail)
+                self.assertEqual(err.exception.code, code)
+
     def test_derived_date_filters(self):
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as ref, \
                 closing(rattlesql.connect_image(self.image)) as db:
@@ -1538,6 +1546,12 @@ class TypedParameters(unittest.TestCase):
                            f"SELECT id,date(stamp) AS day FROM q WHERE date(q.stamp){test} ORDER BY id LIMIT ?")
                     for offset in (0, 1, 4, 7):
                         self.compare_page(ref, db, sql, [7, offset] + args + [5])
+
+                sql = (f"WITH q AS {hint} (SELECT id,stamp FROM dates ORDER BY id LIMIT ? OFFSET ?) "
+                       "SELECT id,date(stamp,?) AS due FROM q WHERE date(q.stamp,?) BETWEEN ? AND ? ORDER BY id LIMIT ?")
+                for shift in ("+1 DAY", "-1 days", "0 days", None):
+                    for offset in (0, 1, 4, 7):
+                        self.compare_page(ref, db, sql, [7, offset, "+14 days", shift, "2024-01-01", "2024-02-29", 5])
 
     def test_derived_time_filters(self):
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as ref, \

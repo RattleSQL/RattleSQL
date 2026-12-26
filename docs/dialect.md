@@ -311,13 +311,13 @@ None of the three queries specifies ORDER BY.
 ### Calendar dates
 
 On main, `SELECT date('2024-02-28', '+1 day')` returns `2024-02-29`.
-The same query in 1900 skips to March 1. Use a literal or bound
+The same query in 1900 skips to March 1. Use a column, literal or bound
 `YYYY-MM-DD` with an optional integer offset in days. The reader accepts
 `day` and `days` with either sign, up to 5,373,484 days in either direction.
 
 SQLite accepts day numbers 1 through 31 and carries excess days into
 the next month. Month 13 and day 32 return NULL. ISO timestamps use the UTC date.
-Only literal and bound inputs accept a whole-day modifier. Clock reads,
+Bind one whole-day modifier or quote it in SQL. NULL gives NULL. Clock reads,
 fractional day shifts and month arithmetic remain unsupported.
 [10,000 seeded shifts](../tests/test_functions.py) matched SQLite 3.46.1 and 3.53.1,
 including results outside the calendar range, which return NULL.
@@ -329,8 +329,9 @@ An explicit `0 days` normalizes both to the following day.
 
 The [December invoice query](cli.md#invoice-dates-in-utc) returns IDs
 406 through 412. The CLI, Python, Node and pyturso match SQLite on
-all 21 rows with both CTE hints and the default. These three queries
-run separately from the fixed comparison.
+all 21 rows with both CTE hints and the default. A second set of three
+queries adds 14 days to each invoice and filters for January 2026.
+Only invoice 412 qualifies. Both sets run outside the fixed comparison.
 
 ### Time of day
 

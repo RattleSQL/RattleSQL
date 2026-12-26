@@ -529,6 +529,11 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
         t.expect(")")?;
         state.json = false;
         if !active { return Ok(Value::Null); }
+        if matches!(value, Value::Null) { return Ok(Value::Null); }
+        let modifier = match modifier {
+            None => crate::time::Shift::Unmodified,
+            Some(m) => crate::time::shift(m).map_err(|e| crate::sql::operand_error(before, *next, e))?,
+        };
         return crate::time::calendar(&value.cell(), modifier, &mut state.room)
             .map_err(|e| crate::sql::operand_error(before, *next, e));
     }

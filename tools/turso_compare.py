@@ -315,6 +315,13 @@ def recursive_series(app, env, node, wheel, path, graph):
                  [412, "2025-12-01", "2025-12-31"]) for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
     if check(app, env, node, wheel, "December", path, december) != 21:
         raise ValueError("changed December invoice dates")
+    due = [(f"{hint}January due dates", f"WITH q AS {hint}(SELECT InvoiceId,InvoiceDate FROM Invoice "
+            "ORDER BY InvoiceId LIMIT ?) SELECT InvoiceId,date(InvoiceDate,?) AS due FROM q "
+            "WHERE date(q.InvoiceDate,?) BETWEEN ? AND ? ORDER BY InvoiceId",
+            [412, "+14 days", "+14 days", "2026-01-01", "2026-01-31"])
+           for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
+    if check(app, env, node, wheel, "Due dates", path, due) != 3:
+        raise ValueError("changed January due dates")
     # Chinook stores EmployeeId in the rowid and leaves the top manager's ReportsTo NULL.
     hierarchy = [
         ("team", "WITH team(n) AS (VALUES(?) UNION SELECT e.EmployeeId FROM Employee e JOIN team "

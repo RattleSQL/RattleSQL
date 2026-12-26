@@ -178,6 +178,8 @@ def preview_probes(app, db):
     record("WITH q AS (SELECT id,stamp FROM dates ORDER BY id LIMIT ?) "
            "SELECT id,date(stamp) AS day FROM q WHERE date(stamp)=? ORDER BY id",
            [3, "2024-02-29"], [(1, "2024-02-29")])
+    record("SELECT id,date(stamp,?) AS due FROM dates WHERE date(stamp,?)=? ORDER BY id",
+           ["+14 days", "-1 day", "2024-02-28"], [(1, "2024-03-14")])
     db.executescript("""CREATE TABLE times(id INTEGER PRIMARY KEY,stamp TEXT);
         INSERT INTO times VALUES(1,'23:30-01:00'),(2,'00:15+01:00'),(3,'bad'),(4,NULL);""")
     db.executescript("""CREATE TABLE bands(id INTEGER PRIMARY KEY,label TEXT,lo TEXT,hi TEXT);

@@ -1199,8 +1199,18 @@ WHERE date(q.InvoiceDate) BETWEEN '2025-12-01' AND '2025-12-31'
 ORDER BY InvoiceId;
 ```
 
-Use a literal or parameter for [whole-day shifts](dialect.md#calendar-dates).
-Column calls take one argument. Clock reads, numeric Julian dates, BLOBs
+Which invoice comes due in January on 14-day terms? Only invoice 412,
+due January 5. Change both shifts to try other payment terms.
+
+```sql
+SELECT InvoiceId, date(InvoiceDate, '+14 days') AS due
+FROM Invoice
+WHERE date(InvoiceDate, '+14 days') BETWEEN '2026-01-01' AND '2026-01-31'
+ORDER BY InvoiceId;
+```
+
+Use one [whole-day shift](dialect.md#calendar-dates) per call.
+Clock reads, numeric Julian dates, BLOBs
 and fractions finer than milliseconds are unsupported. NULL stays NULL.
 
 ### Time of day

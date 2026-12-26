@@ -929,12 +929,22 @@ fn pattern_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[
     Ok(Some((key, op)))
 }
 
-fn temporal_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope) -> Check<Option<(usize, Key)>> {
+fn date_shift(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<crate::time::Shift> {
+    if !t.eat(",") { return Ok(crate::time::Shift::Unmodified); }
+    let before = *next;
+    let modifier = comparison_value(t, params, next)?;
+    crate::time::shift(modifier).map_err(|e| operand_error(before, *next, e))
+}
+
+fn temporal_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope,
+                   params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<(usize, Key)>> {
     let mut probe = Tokens { rest: t.rest };
-    let op = if probe.eat("date") { Key::Date } else if probe.eat("time") { Key::Time } else { return Ok(None); };
+    let date = probe.eat("date");
+    if !date && !probe.eat("time") { return Ok(None); }
     if !probe.eat("(") { return Ok(None); }
-    if scalar::starts(&probe, visible.booleans && unshadowed(table)) { return Err("expected date or time column"); }
+    if scalar::starts(&probe, visible.booleans && unshadowed(table)) { return Err(PrepareError::Sql("expected date or time column")); }
     let slot = key_slot(&mut probe, table, visible, KeyUse::Input)?;
+    let op = if date { Key::Date(date_shift(&mut probe, params, next)?) } else { Key::Time };
     probe.expect(")")?;
     t.rest = probe.rest;
     Ok(Some((slot, op)))
@@ -1056,7 +1066,7 @@ fn numeric_step(table: &Table, key: usize, calc: Key, test: Test) -> Step {
 pub enum TextCall {
     Storage,
     Time,
-    Date,
+    Date(crate::time::Shift),
 }
 
 // Resolve only the argument in the caller's namespace. These functions
@@ -1066,11 +1076,15 @@ pub fn text_filter_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usiz
     let mut call = Tokens { rest: t.rest };
     let op = if call.eat("typeof") { TextCall::Storage }
         else if call.eat("time") { TextCall::Time }
-        else if call.eat("date") { TextCall::Date }
+        else if call.eat("date") { TextCall::Date(crate::time::Shift::Unmodified) }
         else { return Ok(None); };
     if !call.eat("(") { return Ok(None); }
     if scalar::starts(&call, booleans) { return Err(PrepareError::Sql("expected a column argument")); }
     let slot = column(&mut call)?;
+    let op = match op {
+        TextCall::Date(_) => TextCall::Date(date_shift(&mut call, params, next)?),
+        other => other,
+    };
     call.expect(")")?;
     let mut result = Domain::expression(true);
     result.text = true;
@@ -1091,7 +1105,7 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
         let slot = col.map(|c| c.stored);
         return Ok(match op {
             TextCall::Storage => Step::Storage(slot, col.is_some_and(|c| c.real), test),
-            TextCall::Date => Step::Computed(slot, Key::Date, test),
+            TextCall::Date(shift) => Step::Computed(slot, Key::Date(shift), test),
             TextCall::Time => Step::Computed(slot, Key::Time, test),
         });
     }
@@ -2363,6 +2377,14 @@ fn predicate_argument(t: &Tokens<'_>) -> bool {
 
 // These functions take one completed value. Only consume a name if
 // followed by '(', so a column called length remains a valid operand.
+fn function_modifier(calc: &mut Calculation, t: &mut Tokens<'_>, params: &[Cell<'_>],
+                     next: &mut usize) -> Prepared<()> {
+    if let Calculation::Key(Key::Date(shift)) = calc {
+        *shift = date_shift(t, params, next)?;
+    }
+    Ok(())
+}
+
 fn unary_function(t: &mut Tokens<'_>) -> Option<Calculation> {
     let mut probe = Tokens { rest: t.rest };
     let calc = if probe.eat("typeof") { Calculation::TypeOf }
@@ -2370,7 +2392,7 @@ fn unary_function(t: &mut Tokens<'_>) -> Option<Calculation> {
         else if probe.eat("lower") { Calculation::Lower }
         else if probe.eat("upper") { Calculation::Upper }
         else if probe.eat("time") { Calculation::Key(Key::Time) }
-        else if probe.eat("date") { Calculation::Key(Key::Date) }
+        else if probe.eat("date") { Calculation::Key(Key::Date(crate::time::Shift::Unmodified)) }
         else if probe.eat("round") { Calculation::Round }
         else if let Some(format) = Encoding::parse(&mut probe) { Calculation::Key(Key::Encode { format, real: false }) }
         else { return None; };
@@ -2404,7 +2426,8 @@ fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pre
     }
     let Some(left) = window_call(&mut probe, params, &mut used)? else { return Ok(None); };
     let mut right = None;
-    if matches!(math, WindowCalc::Function(_)) {
+    if let WindowCalc::Function(calc) = &mut math {
+        function_modifier(calc, &mut probe, params, &mut used)?;
         probe.expect(")")?;
     } else if matches!(math, WindowCalc::Direct) {
         // Accept parentheses around the left call or the whole calculation.
@@ -2999,6 +3022,7 @@ pub fn projection(t: &mut Tokens<'_>, params: &[Cell<'_>],
         }
         if !matches!(calc, Calculation::Concat(_, _)) || !t.eat(",") { break; }
     }
+    function_modifier(&mut calc, t, params, next)?;
     t.expect(")")?;
     let mut arg = field.ok_or("expected one column or aggregate in function")?;
     arg.expression = saved[..saved.len()-t.rest.len()].trim_start().to_string();
@@ -3205,7 +3229,7 @@ fn computed_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &
     if let Some((key, op)) = pattern_column(t, table, visible, params, next)? {
         return Ok(Some(computed_slot(table, key, op, computed)?));
     }
-    if let Some((key, op)) = temporal_column(t, table, visible)? {
+    if let Some((key, op)) = temporal_column(t, table, visible, params, next)? {
         return Ok(Some(computed_slot(table, key, op, computed)?));
     }
     if let Some((key, op)) = length_column(t, table, visible)? {
@@ -3263,7 +3287,7 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
                     let numeric = match transforms.iter().find(|(i, _)| *i == alias.output) {
                         Some((_, Transform::Function(Calculation::Key(Key::Json(call))))) =>
                             !call.text() && !call.extract(),
-                        Some((_, Transform::Function(Calculation::Key(Key::Date | Key::Time | Key::Encode { .. } | Key::Literal(_))))) => false,
+                        Some((_, Transform::Function(Calculation::Key(Key::Date(_) | Key::Time | Key::Encode { .. } | Key::Literal(_))))) => false,
                         Some((_, Transform::Function(calc))) =>
                             matches!(calc, Calculation::Arithmetic(_) | Calculation::Key(_) | Calculation::Round),
                         Some((_, Transform::Case(..) | Transform::Concat(..))) => false,
@@ -4320,11 +4344,14 @@ pub fn compound<'a>(query: &'a str, params: &[Cell<'_>]) -> Prepared<Option<Comp
                                     let op = Calculation::Key(Key::PairName(operator, right));
                                     ResultKey::Name(left.owner, left.column.ok_or("missing left operand")?, Some(op))
                                 } else {
-                                    let op = unary_function(&mut tail);
+                                    let mut op = unary_function(&mut tail);
                                     let first = tail.name()?;
                                     let (owner, name) = if tail.eat(".") { (Some(first), tail.name()?) }
                                         else { (None, first) };
-                                    if op.is_some() { tail.expect(")")?; }
+                                    if let Some(calc) = &mut op {
+                                        function_modifier(calc, &mut tail, params, &mut next)?;
+                                        tail.expect(")")?;
+                                    }
                                     ResultKey::Name(owner, name, op)
                                 }
                             }

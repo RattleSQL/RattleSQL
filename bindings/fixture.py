@@ -1262,6 +1262,12 @@ def parameter_cases(path):
             ("SELECT id,date(stamp) AS day FROM dates WHERE date(stamp)>=? ORDER BY id", ["2024-02-01"]),
             ("WITH q AS (SELECT id,stamp FROM dates ORDER BY id LIMIT ?) SELECT id,date(stamp) AS day FROM q "
              "WHERE date(stamp) BETWEEN ? AND ? ORDER BY id", [7, "2024-01-01", "2024-02-29"]),
+            ("SELECT id,date(stamp,?) AS due,date(stamp,?) AS prior FROM dates ORDER BY id", ["+14 days", "-1 day"]),
+            ("SELECT id,date(stamp,?) AS day,date(stamp,?) AS absent FROM dates ORDER BY id", ["0 days", None]),
+            ("SELECT id FROM dates WHERE date(stamp,?) BETWEEN ? AND ? ORDER BY id",
+             ["+1 day", "2024-02-01", "2024-03-01"]),
+            ("WITH q AS (SELECT id,stamp FROM dates ORDER BY id LIMIT ?) SELECT id,date(stamp,?) AS due FROM q "
+             "WHERE date(q.stamp,?)=? ORDER BY id LIMIT ?", [7, "+14 days", "-1 day", "2024-02-28", 2]),
             ("SELECT date(?,?) AS leap,date(?,?) AS century", ["2024-02-28", "+1 day", "1900-03-01", "-1 DAY"]),
             ("SELECT date(?,?),date(?),date(?,?)", ["1999-12-31", "1 day", None, "9999-12-31", "+1 day"]),
             ("SELECT time(?) AS stamp,typeof(time(?)),time(?) IS NULL", ["2023-05-19T01:30:45+03:00", None, "bad"]),
@@ -3357,6 +3363,10 @@ REJECTED = [
     ("SELECT * FROM visible_again WHERE key=?", [2]),
     ("SELECT date(?)", ["2024-01-01 12:00:00.1234"]),
     ("SELECT id FROM dates WHERE date(stamp,?) IS NULL", ["unixepoch"]),
+    ("SELECT date(stamp,?) FROM dates WHERE id<0", ["+1 month"]),
+    ("SELECT date(stamp,?) FROM dates", [1]),
+    ("SELECT date(stamp,?) FROM dates", ["5373485 days"]),
+    ("WITH q AS (SELECT stamp FROM dates LIMIT 0) SELECT stamp FROM q WHERE date(stamp,?)=?", ["1.5 days", "x"]),
     ("SELECT date(?)", ["now"]),
     ("SELECT date(?,?)", ["2024-02-28", "+1 month"]),
     ("SELECT time(?)", ["now"]),

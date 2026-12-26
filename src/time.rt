@@ -137,20 +137,17 @@ impl Input<'_> {
     }
 }
 
-// Apply day modifiers to the UTC instant before range checking. A shift
-// can bring a timestamp just beyond year 9999 back into range.
-pub fn calendar(value: &Cell<'_>, modifier: Option<Value>, room: &mut usize) -> Check<Value> {
-    if matches!(value, Cell::Null) || matches!(modifier, Some(Value::Null)) { return Ok(Value::Null); }
-    let Cell::Text(text) = value else { return Err("date needs YYYY-MM-DD text"); };
-    let s = text.split('\0').next().unwrap_or("");
-    let bytes = s.as_bytes();
-    if bytes.len() < 10 || !bytes[..10].iter().enumerate().all(|(i, b)| {
-        if i == 4 || i == 7 { *b == b'-' } else { b.is_ascii_digit() }
-    }) { return Err("date needs YYYY-MM-DD text"); }
-    let unmodified = modifier.is_none();
-    let offset = match modifier {
-        None => 0,
-        Some(Value::Text(m)) => {
+#[derive(PartialEq, Clone, Copy)]
+pub enum Shift {
+    Unmodified,
+    Null,
+    Days(i64),
+}
+
+pub fn shift(modifier: Value) -> Check<Shift> {
+    match modifier {
+        Value::Null => Ok(Shift::Null),
+        Value::Text(m) => {
             let error = "date supports one whole-day offset";
             let (count, unit) = m.split_once(' ').ok_or(error)?;
             if !unit.eq_ignore_ascii_case("day") && !unit.eq_ignore_ascii_case("days") {
@@ -158,10 +155,23 @@ pub fn calendar(value: &Cell<'_>, modifier: Option<Value>, room: &mut usize) -> 
             }
             let n = count.parse::<i64>().map_err(|_| error)?;
             if !(-5373484..=5373484).contains(&n) { return Err(error); }
-            n
+            Ok(Shift::Days(n))
         }
-        _ => return Err("date needs a text modifier"),
-    };
+        _ => Err("date needs a text modifier"),
+    }
+}
+
+// Apply day modifiers to the UTC instant before range checking. A shift
+// can bring a timestamp just beyond year 9999 back into range.
+pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Value> {
+    if matches!(value, Cell::Null) || matches!(modifier, Shift::Null) { return Ok(Value::Null); }
+    let Cell::Text(text) = value else { return Err("date needs YYYY-MM-DD text"); };
+    let s = text.split('\0').next().unwrap_or("");
+    let bytes = s.as_bytes();
+    if bytes.len() < 10 || !bytes[..10].iter().enumerate().all(|(i, b)| {
+        if i == 4 || i == 7 { *b == b'-' } else { b.is_ascii_digit() }
+    }) { return Err("date needs YYYY-MM-DD text"); }
+    let offset = match modifier { Shift::Days(n) => n, _ => 0 };
     let mut input = Input { bytes, fine: false };
     let result = input.clock();
     if input.fine { return Err("date supports up to millisecond precision"); }
@@ -171,7 +181,7 @@ pub fn calendar(value: &Cell<'_>, modifier: Option<Value>, room: &mut usize) -> 
     // SQLite keeps the written YMD for unmodified days 1..28 unless
     // a nonzero zone forced conversion. Only hour 24 can change that date.
     // Later days and explicit modifiers (even zero days) normalize it.
-    if unmodified && seconds >= DAY && &bytes[8..10] <= b"28" {
+    if modifier == Shift::Unmodified && seconds >= DAY && &bytes[8..10] <= b"28" {
         crate::function::charge(room, 10)?;
         return Ok(Value::Text(s[..10].to_string()));
     }

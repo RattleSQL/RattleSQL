@@ -303,7 +303,13 @@ class Functions(DatabaseCase):
                      "SELECT id,date(q.date) AS d FROM q WHERE date(date) BETWEEN '2024-01-01' AND '2024-02-29' ORDER BY id",
                      "SELECT id FROM t WHERE date(date)=date('2024-03-01','-1 day') ORDER BY id",
                      "SELECT date(lag(date) OVER (ORDER BY id)) AS prior FROM t ORDER BY id")
-        for arg in ("date,'unixepoch'", "date,'+1 day'", "date,1"):
+        self.compare("SELECT id,date(date),date(date,'0 days'),date(date,'-1 DAY'),date(date,NULL) FROM t ORDER BY id",
+                     "SELECT date(date),date(date,'0 days'),date(date,'1 day') FROM t ORDER BY 1,2,3,id",
+                     "SELECT date(date,'+1 day'),count(*) FROM t GROUP BY date(date,'+1 day') ORDER BY 1",
+                     "SELECT id FROM t WHERE date(date,'-1 day')='2024-02-28' ORDER BY date(date,'+2 days'),id",
+                     "SELECT date(lag(date) OVER (ORDER BY id),'+1 day') AS due FROM t ORDER BY id",
+                     "SELECT date(max(date),'-1 day') FROM t")
+        for arg in ("date,'unixepoch'", "date,'+1 month'", "date,1", "date,date", "date,'1 day','1 day'"):
             self.cli(f"SELECT date({arg}) FROM t", error=True)
         for stamp in ("now", "2024-03-01T01:02:03.1234", b"2024-03-01", 2460082):
             self.create("CREATE TABLE t(s)", rows=[(stamp,)])
