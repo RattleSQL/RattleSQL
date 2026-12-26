@@ -1245,11 +1245,7 @@ class GroupTests(DatabaseCase):
             self.compare(f"SELECT id,k FROM t WHERE {expr} ORDER BY k,id",
                          f"SELECT count(*) FILTER (WHERE {expr}),count(*) FILTER (WHERE NOT ({expr})) FROM t")
             outer = f"SELECT id FROM (SELECT id,k FROM t ORDER BY id LIMIT 20) q WHERE {expr} ORDER BY id"
-            if expr.startswith("NOT ("):
-                # A streaming outer filter still requires a column first.
-                self.cli(outer, error=True)
-            else:
-                self.compare(outer)
+            self.compare(outer)
             for hint in ("", "INDEXED BY ix", "NOT INDEXED"):
                 source = f" FROM t {hint} GROUP BY k HAVING "
                 self.compare("SELECT k AS s,count(*) AS n" + source + test.format("s") + " AND n>=2 ORDER BY s",

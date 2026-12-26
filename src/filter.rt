@@ -153,6 +153,20 @@ impl Test {
         }
     }
 
+    // A negated outer WHERE needs a definite false, not just a failed
+    // match. Keep large text and blob inputs borrowed as in accepts_cell.
+    pub fn outer_truth(&self, value: &Cell<'_>) -> crate::Check<Option<bool>> {
+        match self {
+            Test::List(items, negate) => return Ok(list_truth(value, items, *negate)),
+            Test::Unknown | Test::NullBound { .. } | Test::TextSpan(..) | Test::TextBound(..) =>
+                return self.filter_range(value),
+            Test::Missing | Test::Present | Test::Identity(..) | Test::Boolean(..) => {}
+            _ if matches!(value, Cell::Null) => return Ok(None),
+            _ => {}
+        }
+        Ok(Some(self.accepts_cell(value)?))
+    }
+
     // An outer WHERE sees the value returned by the inner SELECT, after
     // projection and REAL affinity. Test byte equality without copying it.
     pub fn accepts_cell(&self, value: &Cell<'_>) -> crate::Check<bool> {

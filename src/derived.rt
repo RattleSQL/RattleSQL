@@ -10,6 +10,7 @@ use crate::token::Tokens;
 
 struct Predicate {
     // None ends the filter with this test's outcome.
+    inverted: bool,
     pass: Option<usize>,
     fail: Option<usize>,
     slot: usize,
@@ -34,18 +35,19 @@ pub struct Outer {
 
 impl Outer {
     pub fn accepts(&self, row: &[Cell<'_>]) -> Check<bool> {
-        // At the WHERE boundary only TRUE survives. Without a surrounding
-        // NOT, UNKNOWN can skip the rest of an AND group just like FALSE.
+        // NOT was distributed to the leaves during preparation. UNKNOWN
+        // never passes a leaf, regardless of its polarity.
         let mut at = 0;
         while let Some(term) = self.filters.get(at) {
             let value = row.get(term.slot).ok_or("missing subquery output")?;
-            let passes = if let Some(op) = &term.op {
+            let truth = if let Some(op) = &term.op {
                 let mut room = crate::sort::BYTES;
                 let computed = op.on_row(value, &mut room, |i| {
                     Ok(borrowed(row.get(i).ok_or("missing subquery input")?))
                 })?;
-                term.test.accepts(&computed)?
-            } else { term.test.accepts_cell(value)? };
+                term.test.truth(&computed)?
+            } else { term.test.outer_truth(value)? };
+            let passes = truth == Some(!term.inverted);
             let jump = if passes { term.pass } else { term.fail };
             let Some(next) = jump else { return Ok(passes); };
             at = next;
@@ -573,6 +575,11 @@ fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], typ
         if filters.len() == crate::filter::MAX_TERMS {
             return Err(PrepareError::Sql("too many conditions"));
         }
+        let mut inversions = 0;
+        while t.eat("not") {
+            inversions += 1;
+            if inversions > 16 { return Err(PrepareError::Sql("too many NOT operators")); }
+        }
         let start = filters.len();
         // Only a comparison after the closing parenthesis makes (x+?)
         // an operand. Look ahead without changing the parameter cursor.
@@ -582,10 +589,10 @@ fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], typ
             predicates(t, source, names, types, params, next, booleans, filters, depth + 1)?;
             t.expect(")")?;
         } else if let Some((slot, op, test)) = sql::result_modulo(t, source, names, types, params, next, booleans)? {
-            filters.push(Predicate { pass: None, fail: None, slot, op: Some(op), test });
+            filters.push(Predicate { inverted: false, pass: None, fail: None, slot, op: Some(op), test });
         } else if let Some((slot, op)) = arithmetic(t, source, names, params, next)? {
             let test = sql::numeric_test(t, params, next, booleans)?;
-            filters.push(Predicate { pass: None, fail: None, slot, op: Some(op), test });
+            filters.push(Predicate { inverted: false, pass: None, fail: None, slot, op: Some(op), test });
         } else {
             if t.eat("null") { return Err(PrepareError::Sql("expected a subquery column")); }
             let mut column = t.name()?;
@@ -597,7 +604,17 @@ fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], typ
             let slot = names.iter().position(|s| s.eq_ignore_ascii_case(&column)).ok_or("unknown subquery column")?;
             let domain = types.get(slot).ok_or("missing subquery comparison type")?;
             let test = sql::condition(t, domain, params, next, booleans)?;
-            filters.push(Predicate { pass: None, fail: None, slot, op: None, test });
+            filters.push(Predicate { inverted: false, pass: None, fail: None, slot, op: None, test });
+        }
+        // De Morgan: flip the leaf tests and exchange AND/OR continuations
+        // inside this operand before linking it to its siblings.
+        if inversions % 2 == 1 {
+            for term in &mut filters[start..] {
+                term.inverted = !term.inverted;
+                let pass = term.pass;
+                term.pass = term.fail;
+                term.fail = pass;
+            }
         }
         // AND continues on success of this operand. OR continues on
         // failure of any operand in the preceding conjunction. Leave

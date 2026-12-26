@@ -1459,7 +1459,9 @@ Each outer SELECT can apply the column functions above, rename columns with AS, 
 `*` or count the returned rows with `count(*)` or `count(1)`. On main, combine up to 64 tests
 with `AND` and `OR`. Each can check a column, an arithmetic expression or a
 [remainder](#floating-point-remainder). `AND` binds first. Use parentheses to group conditions
-up to 16 levels deep. `NOT` before a group is unsupported.
+up to 16 levels deep. `NOT` applies to a test or a whole group. For example,
+`WHERE NOT (parent=3 OR id=5)` skips rows with a NULL parent. A missing
+parent leaves `parent=3` unknown, and negating an unknown result still gives NULL.
 
 For example, keep the opener plus tracks of at least four minutes with IDs 2 through 10.
 

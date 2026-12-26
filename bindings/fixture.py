@@ -444,6 +444,11 @@ def parameter_cases(path):
             ("WITH path(node) AS (VALUES(?) UNION SELECT child FROM edge JOIN path ON edge.parent=path.node) "
              "SELECT node FROM path", [1]),
             ("WITH q AS (SELECT id,parent,name FROM folders ORDER BY id LIMIT ?) "
+             "SELECT name FROM q WHERE NOT (parent=? OR id BETWEEN ? AND ?) ORDER BY id",
+             [6, -9, 0, 5]),
+            ("SELECT id,r FROM (SELECT id,x,r FROM pairs) q WHERE NOT (x IN (?,NULL) AND NOT r>?) "
+             "ORDER BY id", [1, 1]),
+            ("WITH q AS (SELECT id,parent,name FROM folders ORDER BY id LIMIT ?) "
              "SELECT name FROM q WHERE (parent IS NULL OR id BETWEEN ? AND ?) AND parent<? ORDER BY id",
              [6, -1, 5, 0]),
             ("SELECT id,r FROM (SELECT id,x,r FROM pairs) q WHERE ((x%?)=? AND r>? OR r IS NULL) "
@@ -2854,6 +2859,8 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("WITH q AS (SELECT x FROM pairs) SELECT x FROM q WHERE NOT (x>? OR missing IS NULL)", [0]),
+    ("WITH q AS (SELECT x FROM pairs) SELECT x FROM q WHERE x>? AND NOT", [1]),
     ("WITH q AS (SELECT x FROM pairs) SELECT x FROM q WHERE (x>? OR missing IS NULL)", [0]),
     ("WITH q AS (SELECT x FROM pairs) SELECT x FROM q WHERE (x>? OR x<?", [1, 3]),
     ("WITH q AS (SELECT x FROM pairs) SELECT x FROM q WHERE x>? OR missing IS NULL", [0]),

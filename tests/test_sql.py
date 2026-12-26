@@ -65,6 +65,20 @@ class QueryTests(DatabaseCase):
             self.cli(f"SELECT id FROM (SELECT id,n,r FROM numbers) q WHERE {expr}>0", error=True)
         self.cli("WITH q(n) AS (VALUES('3')) SELECT n FROM q WHERE n*2>0", error=True)
 
+    def test_derived_not(self):
+        self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,x INTEGER,y INTEGER,s TEXT);
+            INSERT INTO t VALUES(1,NULL,1,NULL),(2,1,NULL,'yes'),(3,0,0,'no'),
+            (4,NULL,0,'yes'),(5,0,NULL,'no'),(6,1,0,NULL),(7,0,1,'yes'),(8,1,1,'no'),(9,NULL,NULL,NULL);""")
+        prefix = "SELECT id FROM (SELECT id,x,y,s FROM t ORDER BY id LIMIT 9) q WHERE "
+        for expr in ("NOT (x=1 AND y=1)", "NOT (x=1 OR y=1)", "NOT NOT (x=1 OR y=1)",
+                     "NOT (NOT x=1 OR y=1 AND NOT (x IS NULL OR y IS NULL))",
+                     "NOT (x IN (1,NULL))", "NOT (x BETWEEN NULL AND 0)", "NOT x IS 1",
+                     "NOT (s LIKE 'y%' OR s='no')", "NOT (x/y=1)", "NOT (x%2) OR NOT y IS NULL",
+                     "NOT " * 16 + "x=1"):
+            self.compare(prefix + expr + " ORDER BY id")
+        for expr in ("NOT", "NOT ()", "NOT " * 17 + "x=1"):
+            self.cli(prefix + expr, error=True)
+
     def test_derived_groups(self):
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,n INTEGER);
             INSERT INTO t VALUES(1,NULL),(2,0),(3,2),(4,-1),(5,2),(6,1);""")
@@ -74,7 +88,7 @@ class QueryTests(DatabaseCase):
                      "((n+1)>0 AND (n%2=0 OR n IS NULL)) OR (3-n)>2",
                      "(" * 16 + "id=2" + ")" * 16, "(" + " OR ".join(["id=1"] * 64) + ")"):
             self.compare(prefix + expr + " ORDER BY id")
-        for expr in ("()", "(id=1", "id=1)", "(id=1 OR)", "NOT (id=1 OR n=2)",
+        for expr in ("()", "(id=1", "id=1)", "(id=1 OR)", "NOT (id=1 OR)",
                      "(" * 17 + "id=2" + ")" * 17, "(n=2) AND (" + " OR ".join(["id=1"] * 64) + ")"):
             self.cli(prefix + expr, error=True)
 
