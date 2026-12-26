@@ -170,6 +170,9 @@ def preview_probes(app, db):
            "(SELECT d,count(*) FROM q GROUP BY d), large(level,size) AS "
            "(SELECT depth,people FROM levels WHERE people>=? ORDER BY depth LIMIT ?) "
            "SELECT level,size FROM large ORDER BY level DESC", [1, 2, 2, 2], [(2, 2), (1, 2)])
+    record("WITH RECURSIVE seq(x) AS (VALUES(?) UNION ALL SELECT x+1 FROM seq WHERE x<?), "
+           "scaled(y) AS (SELECT x*? FROM seq), labeled(z) AS (SELECT printf('v=%d',y) FROM scaled) "
+           "SELECT z FROM labeled", [1, 3, 10], [("v=10",), ("v=20",), ("v=30",)])
     for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED "):
         record(f"WITH page AS {hint}(SELECT id,parent FROM folders ORDER BY id LIMIT ? OFFSET ?) "
                "SELECT parent FROM page ORDER BY id DESC", [2, 0], [(-9,), (None,)], shared=not hint)

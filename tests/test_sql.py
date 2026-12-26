@@ -50,6 +50,24 @@ class QueryTests(DatabaseCase):
                         self.compare(prefix + "SELECT n FROM q ORDER BY n",
                                      prefix + "SELECT q.n AS k FROM q WHERE n>=0 ORDER BY k DESC LIMIT 3 OFFSET 1")
 
+    def test_derived_arithmetic(self):
+        self.create("""CREATE TABLE numbers(id INTEGER PRIMARY KEY,n INTEGER,r REAL);
+            INSERT INTO numbers VALUES(1,NULL,NULL),(2,0,0),(3,-3,2),(4,5,-1.5),
+            (5,9223372036854775807,0.5),(6,-9223372036854775808,-2);""")
+        for op in ("+", "-", "*", "/", "%", "&", "|", "<<", ">>"):
+            for value in ("0", "-1", "3", "2.5", "NULL"):
+                self.compare(f"SELECT q.n {op} {value},({value} {op} q.n),r {op} {value},{value} {op} r "
+                             "FROM (SELECT id,n,r FROM numbers) q ORDER BY q.id")
+        for hint in ("", "MATERIALIZED", "NOT MATERIALIZED"):
+            prefix = f"WITH q AS {hint} (SELECT id,n,r FROM numbers ORDER BY id DESC LIMIT 5) "
+            self.compare(prefix + "SELECT n*2 AS n,q.n FROM q ORDER BY n,q.id",
+                         prefix + "SELECT DISTINCT n%3 AS rem FROM q ORDER BY rem",
+                         prefix + ", p(x) AS (SELECT n*2 FROM q) SELECT x,typeof(x) FROM p ORDER BY x",
+                         prefix + "SELECT 10-n AS v FROM q WHERE id>1 ORDER BY v LIMIT 2 OFFSET 1")
+        for expr in ("n*2+3", "2*n*3", "n AS v+1", "missing*2", "numbers.n*2", "n+'3'", "n*"):
+            self.cli(f"SELECT {expr} FROM (SELECT n FROM numbers) q", error=True)
+        self.cli("WITH q(n) AS (VALUES('3')) SELECT n*2 FROM q", error=True)
+
     def test_recursive_chain(self):
         self.create("""CREATE TABLE edge(parent INTEGER,child INTEGER);
             INSERT INTO edge VALUES(1,2),(1,3),(2,4),(3,4),(4,1),(1,2);""")

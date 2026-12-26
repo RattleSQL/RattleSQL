@@ -350,6 +350,15 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("WITH RECURSIVE seq(x) AS (VALUES(?) UNION ALL SELECT x+1 FROM seq WHERE x<?), "
+             "scaled(y) AS (SELECT x*? FROM seq), labeled(z) AS (SELECT printf('v=%d',y) FROM scaled) "
+             "SELECT z FROM labeled", [1, 3, 10]),
+            ("WITH q AS MATERIALIZED (SELECT id,x,r FROM pairs WHERE id>? ORDER BY id LIMIT ?) "
+             "SELECT x*? AS scaled,?-r AS diff,?/x AS ratio FROM q ORDER BY id", [0, 7, 2, 10, 4]),
+            ("SELECT ?-n AS delta,n%? AS rem FROM (SELECT id AS n FROM pairs WHERE id>?) q "
+             "ORDER BY delta LIMIT ? OFFSET ?", [100, 3, 1, 4, 1]),
+            ("WITH q AS (SELECT r,id FROM pairs) SELECT r*? AS product,?/r AS ratio FROM q ORDER BY id",
+             [None, 0]),
             ("WITH seq(x) AS (VALUES(?) UNION ALL SELECT x+? FROM seq WHERE x<? "
              "UNION ALL SELECT x+? FROM seq WHERE x<?) SELECT x FROM seq", [0, 1, 2, 10, 20]),
             ("WITH RECURSIVE q(n,d) AS (VALUES(?,0) UNION ALL SELECT child,d+1 FROM edge "
@@ -2724,6 +2733,7 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("WITH q(n) AS (VALUES(?)) SELECT n*2 AS product FROM q", ["3"], "product"),
     ("WITH p(n) AS (VALUES(?) UNION SELECT child FROM broken_edge e JOIN p ON e.parent=p.n) "
      "SELECT f.name FROM p JOIN folders f ON p.n=f.id LIMIT 1", [1], "name"),
     ("WITH p(n,d) AS (VALUES(?,0) UNION SELECT child,d+1 FROM edge JOIN p "
@@ -2825,6 +2835,9 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("WITH q AS (SELECT x FROM pairs) SELECT x*? FROM q", ["2"]),
+    ("WITH q AS (SELECT x FROM pairs) SELECT ?-x FROM q", [b"1"]),
+    ("WITH q AS (SELECT x FROM pairs) SELECT x*?+? FROM q", [3, 1]),
     ("WITH q AS (SELECT id FROM sample WHERE id>?), p AS (SELECT id FROM q), "
      "r AS (SELECT id FROM q) SELECT id FROM r", [0]),
     ("WITH q AS (SELECT id FROM sample), p AS (SELECT id FROM q), "

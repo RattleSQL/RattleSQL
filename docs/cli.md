@@ -1413,6 +1413,23 @@ Each materialized page holds up to 65,536 rows, 1,048,576 fields and
 Use `AS NOT MATERIALIZED` or plain `AS` to let the reader stream when it can.
 Each CTE in a chain can use a different hint.
 
+On main, a SELECT over a CTE or subquery can combine a numeric column
+with a constant or parameter on either side. For example, convert track
+lengths to whole seconds and rank the first ten tracks on album 1.
+
+```sql
+WITH tracks AS (
+  SELECT TrackId, Name, Milliseconds FROM Track
+  WHERE AlbumId=1 ORDER BY TrackId LIMIT 10
+)
+SELECT Name, Milliseconds / 1000 AS seconds FROM tracks
+ORDER BY seconds DESC, TrackId LIMIT 3;
+```
+
+Use one of `+`, `-`, `*`, `/`, `%`, `&`, `|`, `<<` or `>>` per expression.
+Sort by the result alias. Repeating the expression in ORDER BY is unsupported.
+Use `1000.0` for fractional seconds. Text and blob operands raise an error.
+
 A CTE can assign up to 64 unique column names. The list must name every output.
 For example, number repeat requests while keeping the original queue order.
 

@@ -140,6 +140,12 @@ Python, Node and pyturso 0.8.4. It also runs two [Turso alias queries](https://g
 Both return 1 through 4 under the column name `x`, even when the recursive
 queue orders by the seed alias descending.
 
+The pinned Turso test `recursive-cte-dependency-chain` runs unchanged.
+It generates 1 through 3, multiplies by 10 and formats the results as
+`v=10`, `v=20`, `v=30`. The [Chinook example](cli.md#reading-a-query-result)
+returns 343, 270 and 263 seconds with either materialization hint or none.
+These four checks run separately from the fixed 450 queries.
+
 Two more pinned queries qualify the column with the CTE name or a table alias.
 For a step of `cnt.x + 1`, all engines accept `ORDER BY cnt.x + 1` and reject
 `ORDER BY cnt.x` because the input column alone is absent from the output.

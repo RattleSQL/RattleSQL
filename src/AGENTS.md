@@ -419,6 +419,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   include operand order, storage class and REAL bits in Key::same. Keep the probe for a leading number
   separate from a signed aggregate. Check for an operator before treating a number as an ordinal or
   NULL as a tie. Test bound positions, aliases and repeated expressions in test_numeric_key_pages.
+  For outer projections share leading_column and scalar::calculation with table reads. The incoming
+  cells already have logical types. Check test_derived_arithmetic_pages and the pinned dependency chain.
   Share bound_arithmetic between sort keys and predicates. Distinguish (x+y)>0 from (x+y>0) and
   reserve -> and ->> for JSON. Remap both Fields in Step::Arithmetic with Step::Columns. Keep
   SQL UNKNOWN until the final truth test. Run test_numeric_predicate_pages and test_arrows.

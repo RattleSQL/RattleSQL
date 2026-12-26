@@ -1527,6 +1527,21 @@ class TypedParameters(unittest.TestCase):
                     args.append(rng.choice([args[0], args[1], 11]))
                 self.compare_page(ref, db, sql, args + [rng.randrange(9), rng.randrange(5)])
 
+    def test_derived_arithmetic_pages(self):
+        rng = random.Random(518)
+        values = [None, 0, 1, -1, 3, -7, 64, -64, -(2**63), 2**63 - 1]
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for _ in range(1000):
+                op = rng.choice(["+", "-", "*", "/", "%", "&", "|", "<<", ">>"])
+                col = rng.choice(["x", "y", "r"])
+                hint = rng.choice(["", "MATERIALIZED", "NOT MATERIALIZED"])
+                sql = (f"WITH q AS {hint} (SELECT id,{col} AS n FROM pairs ORDER BY id LIMIT ? OFFSET ?) "
+                       f"SELECT q.n {op} ? AS a,(? {op} q.n) AS b,id FROM q ORDER BY a,b,id LIMIT ? OFFSET ?")
+                args = [rng.randrange(1, 9), rng.randrange(3), rng.choice(values), rng.choice(values),
+                        rng.randrange(8), rng.randrange(3)]
+                self.compare_page(ref, db, sql, args)
+
     def test_arithmetic_pages(self):
         # A right-hand qualifier picks a key on a later arm. Distinguish
         # both inputs and the operator from other projected calculations.

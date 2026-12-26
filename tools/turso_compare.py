@@ -199,6 +199,12 @@ def recursive_series(app, env, node, wheel, path, graph):
     url = f"tursodatabase/turso/{dialect.PIN}/sqlite/conformance/sqlite-sqltests/recursive-cte.sqltest"
     digest = "4b48a63581af3c80e3bb87f4cfa783c0bf5a5808d785e7b84cffe90a5ae04e21"
     text = corpus.source(url, digest).read_text(encoding="utf-8")
+    durations = [(f"{hint}track seconds", f"WITH tracks AS {hint}(SELECT TrackId,Name,Milliseconds "
+                  "FROM Track WHERE AlbumId=? ORDER BY TrackId LIMIT ?) SELECT Name,Milliseconds / ? AS seconds "
+                  "FROM tracks ORDER BY seconds DESC,TrackId LIMIT ?", [1, 10, 1000, 3])
+                 for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
+    if check(app, env, node, wheel, "Track seconds", path, durations) != 9:
+        raise ValueError("changed track durations")
     # Chinook stores EmployeeId in the rowid and leaves the top manager's ReportsTo NULL.
     hierarchy = [
         ("team", "WITH team(n) AS (VALUES(?) UNION SELECT e.EmployeeId FROM Employee e JOIN team "
@@ -304,7 +310,7 @@ def recursive_series(app, env, node, wheel, path, graph):
              "recursive-cte-multiple-recursive-arms",
              "recursive-cte-union-stops-cycle", "recursive-cte-large-union-cycle-uses-global-distinct-index",
              "recursive-cte-order-alias-from-anchor", "recursive-cte-order-alias-from-recursive-term",
-             "recursive-cte-order-qualified-expression", "recursive-cte-aliased-self-reference",
+             "recursive-cte-order-qualified-expression", "recursive-cte-dependency-chain", "recursive-cte-aliased-self-reference",
              "recursive-cte-order-is-priority-queue-not-final-sort"]
     pinned = [(name, query, []) for name, _, query in dialect.queries(text) if name in names]
     if [case[0] for case in pinned] != names:
@@ -331,7 +337,7 @@ def recursive_series(app, env, node, wheel, path, graph):
             raise ValueError("SDK accepted a non-result recursive order key")
     if before != corpus.fingerprint(path) or any(path.parent.glob(path.name + "-*")):
         raise ValueError("recursive page snapshot changed")
-    print("Recursive series · CLI, Python, Node and pyturso matched SQLite on 5 pages and 10 queries · 1 invalid checked")
+    print("Recursive series · CLI, Python, Node and pyturso matched SQLite on 5 pages and 11 queries · 1 invalid checked")
 
 
 def sample(wheel, path):

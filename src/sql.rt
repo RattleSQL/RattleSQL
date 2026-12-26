@@ -4450,14 +4450,14 @@ pub(crate) fn projections(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut us
             if !t.eat(",") { break; }
             continue;
         }
-        if !outer {
-            if let Some((field, op)) = leading_column(t, params, next)? {
-                let expression = start[..start.len()-t.rest.len()].to_string();
-                let item = Item::key(field, expression, alias(t, false)?);
-                projected.push((item, None, Some(Calculation::Arithmetic(op)), None));
-                if !t.eat(",") { break; }
-                continue;
-            }
+        // Derived rows already expose logical cells. Share the numeric
+        // parser with table projections, including the written operand order.
+        if let Some((field, op)) = leading_column(t, params, next)? {
+            let expression = start[..start.len()-t.rest.len()].to_string();
+            let item = Item::key(field, expression, alias(t, false)?);
+            projected.push((item, None, Some(Calculation::Arithmetic(op)), None));
+            if !t.eat(",") { break; }
+            continue;
         }
         if let Some((left, operator, right)) = column_pair(t) {
             let expression = start[..start.len()-t.rest.len()].to_string();
@@ -4520,7 +4520,7 @@ pub(crate) fn projections(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut us
             continue;
         }
         let pair = if output.kind.operand() { aggregate_rhs(t, params, next)? } else { None };
-        let op = if pair.is_none() && (!outer || output.kind.operand()) {
+        let op = if pair.is_none() {
             scalar::calculation(t, params, next, output.kind.operand())?
         } else { None };
         let compare = if matches!(output.kind, Kind::Key) && output.field.column.is_some()
