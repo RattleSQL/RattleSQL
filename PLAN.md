@@ -13,8 +13,8 @@ M15 reads views, recursive series and [graphs](docs/cli.md#following-edges). Def
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Add `weekday N` to date() in src/time.rt. Keep one modifier per call.
-Compare next-Monday invoice dates, same-day matches and UTC rollovers. Reject out-of-range weekdays.
+**Next action.** Support a day offset followed by weekday N in date() in src/time.rt and src/sql.rt.
+Compare Monday payments after 14 days on Chinook. Check bind order, range limits and unsupported chains.
 Run make verify bindings-test turso-compare preview-upgrade.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
@@ -61,7 +61,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,722 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,726 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality and text ranges](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. Byte seeks need BINARY.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.

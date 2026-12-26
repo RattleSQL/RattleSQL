@@ -1222,8 +1222,23 @@ GROUP BY 1 HAVING count(*) < 7
 ORDER BY 1;
 ```
 
+### Monday payments
+
+Suppose you pay invoices every Monday. An invoice issued on Monday
+gets paid that day. Which invoices would you pay on December 8, 2025?
+
+```sql
+SELECT InvoiceId, InvoiceDate, date(InvoiceDate, 'weekday 1') AS monday
+FROM Invoice
+WHERE date(InvoiceDate, 'weekday 1') = '2025-12-08'
+ORDER BY InvoiceId;
+```
+
+Chinook returns invoices 406 through 409. Use `weekday 0` for Sunday
+through `weekday 6` for Saturday.
+
 Use one [date modifier](dialect.md#calendar-dates) per call. Choose
-`start of day`, `start of month`, `start of year` or a whole-day shift.
+`start of day`, `start of month`, `start of year`, `weekday N` or a whole-day shift.
 Clock reads, numeric Julian dates, BLOBs
 and fractions finer than milliseconds are unsupported. NULL stays NULL.
 

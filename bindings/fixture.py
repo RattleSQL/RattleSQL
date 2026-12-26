@@ -1262,6 +1262,13 @@ def parameter_cases(path):
             ("SELECT id,date(stamp) AS day FROM dates WHERE date(stamp)>=? ORDER BY id", ["2024-02-01"]),
             ("WITH q AS (SELECT id,stamp FROM dates ORDER BY id LIMIT ?) SELECT id,date(stamp) AS day FROM q "
              "WHERE date(stamp) BETWEEN ? AND ? ORDER BY id", [7, "2024-01-01", "2024-02-29"]),
+            ("SELECT date(?,?) AS monday,date(?,?) AS sunday",
+             ["2024-01-01", "weekday 1", "2024-01-01T00:01+01:00", "WEEKDAY 0"]),
+            ("SELECT date(stamp,?) AS monday,count(*) AS n FROM dates GROUP BY 1 ORDER BY 1", ["weekday 1"]),
+            ("SELECT id,date(stamp,?) AS sat,date(stamp,?) AS sun FROM dates ORDER BY id",
+             ["weekday 6", "weekday 0"]),
+            ("WITH q AS (SELECT id,stamp FROM dates ORDER BY id LIMIT ?) SELECT id,date(stamp,?) AS monday FROM q "
+             "WHERE date(q.stamp,?)=? ORDER BY id", [7, "weekday 1", "weekday 4", "2024-02-29"]),
             ("SELECT date(?,?) AS period", ["2024-01-01T00:15+01:00", "start of year"]),
             ("SELECT date(stamp,?) AS period,count(*) AS n FROM dates GROUP BY 1 ORDER BY 1", ["start of month"]),
             ("SELECT id,date(stamp,?) AS day,date(stamp,?) AS year FROM dates ORDER BY id",
@@ -3369,6 +3376,9 @@ REJECTED = [
     ("SELECT * FROM visible_again WHERE key=?", [2]),
     ("SELECT date(?)", ["2024-01-01 12:00:00.1234"]),
     ("SELECT id FROM dates WHERE date(stamp,?) IS NULL", ["unixepoch"]),
+    ("SELECT date(stamp,?) FROM dates WHERE id<0", ["weekday 7"]),
+    ("SELECT id FROM dates WHERE date(stamp,?) IS NULL", ["weekday -1"]),
+    ("SELECT date(?,?)", ["2024-01-01", "weekday 1.5"]),
     ("SELECT date(stamp,?) FROM dates WHERE id<0", ["start of week"]),
     ("SELECT date(stamp,?,?) FROM dates", ["start of month", "1 day"]),
     ("SELECT date(stamp,?) FROM dates WHERE id<0", ["+1 month"]),

@@ -353,6 +353,21 @@ class Functions(DatabaseCase):
         for arg in ("'start of week'", "'start of'", "'start of month','1 day'", "'start of months'"):
             self.cli(f"SELECT date(s,{arg}) FROM t WHERE id<0", error=True)
 
+    def test_date_weekday(self):
+        stamps = [f"2023-01-0{day}" for day in range(1, 8)]
+        stamps += ["2023-05-18", "2024-01-01T24:00", "2024-02-31",
+                  "2024-03-01T00:30+01:00", "2023-12-31 23:59:59.999-01:00",
+                  "9999-12-31", "0000-01-01T00:01+01:00", "2024-01-32", None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", rows=list(enumerate(stamps)))
+        for day in range(7):
+            self.compare(f"SELECT date('2023-01-01','WEEKDAY {day}'),date('2023-05-18','weekday {day}')",
+                         f"SELECT id,date(s,'weekday {day}') FROM t ORDER BY id",
+                         f"SELECT date(s,'weekday {day}'),count(*) FROM t GROUP BY 1 ORDER BY 1")
+        self.compare("SELECT date(s,'weekday 1'),date(s,'weekday 0') FROM t ORDER BY 1,2,id",
+                     "SELECT id FROM t WHERE date(s,'weekday 1')='2024-01-01' ORDER BY id")
+        for arg in ("weekday", "weekday -1", "weekday 7", "weekday 1.5", "weekday 10", "weekday x"):
+            self.cli(f"SELECT date(s,'{arg}') FROM t WHERE id<0", error=True)
+
     def test_date_errors(self):
         for args in ("", "'now'", "'2024-01-01 12:00:00.1234'", "2460082", "'2024-01-01','1.5 days'",
                      "'2024-01-01','1 month'", "'2024-01-01','1 day','2 days'", "'2024-01-01','--1 day'"):

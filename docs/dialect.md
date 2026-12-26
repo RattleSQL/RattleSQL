@@ -333,6 +333,14 @@ to January. A nonzero zone converts the timestamp to UTC first, so
 `2024-01-31 24:00-00:01` belongs to February. Even `2024-02-31` keeps its
 written day with `start of day`. Use these modifiers for grouping, not validation.
 
+`weekday N` selects the first matching UTC date on or after the input.
+RattleSQL accepts integers from 0 (Sunday) through 6 (Saturday). It rejects
+out-of-range arguments during preparation. At `2024-01-01 24:00` the UTC
+day is already Tuesday, so `weekday 1` returns January 8.
+The [Monday payment queries](cli.md#monday-payments) group Chinook into
+202 payment dates and list four invoices for December 8, 2025.
+These 206 rows run separately from the fixed comparison.
+
 The [invoice reports](cli.md#monthly-invoice-counts) group 412 invoices
 into 354 days, 60 months and five years. A fourth query selects six months
 with fewer than seven invoices. `make turso-compare` checks all 425 rows

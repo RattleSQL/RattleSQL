@@ -143,6 +143,7 @@ pub enum Shift {
     Unmodified,
     Null,
     Days(i64),
+    Weekday(i64),
     StartDay,
     StartMonth,
     StartYear,
@@ -155,8 +156,13 @@ pub fn shift(modifier: Value) -> Check<Shift> {
             if m.eq_ignore_ascii_case("start of day") { return Ok(Shift::StartDay); }
             if m.eq_ignore_ascii_case("start of month") { return Ok(Shift::StartMonth); }
             if m.eq_ignore_ascii_case("start of year") { return Ok(Shift::StartYear); }
-            let error = "date supports one whole-day offset or start of day, month or year";
+            let error = "expected a day offset, weekday N or start of day, month or year";
             let (count, unit) = m.split_once(' ').ok_or(error)?;
+            if count.eq_ignore_ascii_case("weekday") {
+                let target = unit.parse::<i64>().map_err(|_| "expected weekday 0 through 6")?;
+                if !(0..=6).contains(&target) { return Err("expected weekday 0 through 6"); }
+                return Ok(Shift::Weekday(target));
+            }
             if !unit.eq_ignore_ascii_case("day") && !unit.eq_ignore_ascii_case("days") {
                 return Err(error);
             }
@@ -178,7 +184,6 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
     if bytes.len() < 10 || !bytes[..10].iter().enumerate().all(|(i, b)| {
         if i == 4 || i == 7 { *b == b'-' } else { b.is_ascii_digit() }
     }) { return Err("date needs YYYY-MM-DD text"); }
-    let offset = match modifier { Shift::Days(n) => n, _ => 0 };
     let mut input = Input { bytes, fine: false };
     let result = input.clock();
     if input.fine { return Err("date supports up to millisecond precision"); }
@@ -193,6 +198,16 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
             _ => s[..10].to_string(),
         }));
     }
+    let offset = match modifier {
+        Shift::Days(n) => n,
+        Shift::Weekday(target) => {
+            // Julian days start at noon. At UTC midnight the civil day
+            // number modulo seven is zero for Monday, SQLite's weekday 1.
+            let today = ((instant + DAY / 2) / DAY + 1) % 7;
+            (target + 7 - today) % 7
+        }
+        _ => 0,
+    };
     let shifted = instant + offset * DAY;
     if !(0..END_MS / 1000).contains(&shifted) { return Ok(Value::Null); }
     // SQLite keeps the written YMD for unmodified days 1..28 unless

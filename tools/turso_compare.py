@@ -329,6 +329,14 @@ def recursive_series(app, env, node, wheel, path, graph):
                     "GROUP BY 1 HAVING count(*)<? ORDER BY 1", ["start of month", 7]))
     if check(app, env, node, wheel, "Invoice periods", path, periods) != 354 + 60 + 5 + 6:
         raise ValueError("changed Chinook invoice periods")
+    mondays = [
+        ("Monday batches", "SELECT date(InvoiceDate,?) AS monday,count(*) AS n FROM Invoice "
+         "GROUP BY 1 ORDER BY 1", ["weekday 1"]),
+        ("December batch", "SELECT InvoiceId,InvoiceDate,date(InvoiceDate,?) AS monday FROM Invoice "
+         "WHERE date(InvoiceDate,?)=? ORDER BY InvoiceId", ["weekday 1", "weekday 1", "2025-12-08"]),
+    ]
+    if check(app, env, node, wheel, "Monday batches", path, mondays) != 202 + 4:
+        raise ValueError("changed Monday invoice batches")
     # Chinook stores EmployeeId in the rowid and leaves the top manager's ReportsTo NULL.
     hierarchy = [
         ("team", "WITH team(n) AS (VALUES(?) UNION SELECT e.EmployeeId FROM Employee e JOIN team "
