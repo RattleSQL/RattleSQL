@@ -936,8 +936,8 @@ fn date_shift(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prep
     let first = crate::time::shift(modifier).map_err(|e| operand_error(before, *next, e))?;
     if !t.eat(",") { return Ok(first); }
     let second = *next;
-    let weekday = comparison_value(t, params, next)?;
-    crate::time::then_weekday(first, weekday).map_err(|e| operand_error(second, *next, e))
+    let modifier_arg = comparison_value(t, params, next)?;
+    crate::time::chain(first, modifier_arg).map_err(|e| operand_error(second, *next, e))
 }
 
 fn temporal_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope,

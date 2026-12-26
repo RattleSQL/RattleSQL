@@ -145,6 +145,7 @@ pub enum Shift {
     Days(i64),
     Weekday(i64),
     DaysThenWeekday(i64, i64),
+    MonthThenDays(i64),
     StartDay,
     StartMonth,
     StartYear,
@@ -175,11 +176,13 @@ pub fn shift(modifier: Value) -> Check<Shift> {
     }
 }
 
-pub fn then_weekday(first: Shift, second: Value) -> Check<Shift> {
+pub fn chain(first: Shift, second: Value) -> Check<Shift> {
     match (first, shift(second)?) {
         (Shift::Days(days), Shift::Weekday(target)) => Ok(Shift::DaysThenWeekday(days, target)),
-        (Shift::Null, Shift::Weekday(_)) | (Shift::Days(_) | Shift::Null, Shift::Null) => Ok(Shift::Null),
-        _ => Err("expected a day offset followed by weekday N"),
+        (Shift::StartMonth, Shift::Days(days)) => Ok(Shift::MonthThenDays(days)),
+        (Shift::Null, Shift::Weekday(_) | Shift::Days(_)) |
+        (Shift::Days(_) | Shift::StartMonth | Shift::Null, Shift::Null) => Ok(Shift::Null),
+        _ => Err("unsupported date modifier sequence"),
     }
 }
 
@@ -212,6 +215,18 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
         _ => 0,
     };
     let mut shifted = instant + offset * DAY;
+    if let Shift::MonthThenDays(days) = modifier {
+        // Without zone conversion, SQLite keeps the written day even
+        // for hour 24 and excess days in February. Reset to midnight
+        // before backing up to the first and applying the offset.
+        let day = if written {
+            i64::from(bytes[8] - b'0') * 10 + i64::from(bytes[9] - b'0')
+        } else {
+            if !(0..END_MS / 1000).contains(&instant) { return Ok(Value::Null); }
+            civil_date((instant + DAY / 2) / DAY).2
+        };
+        shifted = instant - seconds + (1 - day + days) * DAY;
+    }
     if !(0..END_MS / 1000).contains(&shifted) { return Ok(Value::Null); }
     // SQLite 3.46 and 3.53 can choose different weeks after a shift
     // into a negative year. JD 1721060 is 0000-01-01 at noon.
@@ -234,6 +249,15 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
     }
     let jd = (shifted + DAY / 2) / DAY;
 
+    let (year, month, day) = civil_date(jd);
+    let month = if modifier == Shift::StartYear { 1 } else { month };
+    let day = if matches!(modifier, Shift::StartMonth | Shift::StartYear) { 1 } else { day };
+    let sign = if year < 0 { "-" } else { "" };
+    crate::function::charge(room, 10 + sign.len())?;
+    Ok(Value::Text(format!("{}{:04}-{:02}-{:02}", sign, year.abs(), month, day)))
+}
+
+fn civil_date(jd: i64) -> (i64, i64, i64) {
     // Invert the March-based calendar above by 400-year and 4-year cycles.
     // The shifted epoch keeps every division nonnegative even before year 0.
     let a = jd + 32044;
@@ -245,9 +269,5 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
     let year = 100*b + d - 4800 + m/10;
     let month = m + 3 - 12*(m/10);
     let day = e - (153*m + 2)/5 + 1;
-    let month = if modifier == Shift::StartYear { 1 } else { month };
-    let day = if matches!(modifier, Shift::StartMonth | Shift::StartYear) { 1 } else { day };
-    let sign = if year < 0 { "-" } else { "" };
-    crate::function::charge(room, 10 + sign.len())?;
-    Ok(Value::Text(format!("{}{:04}-{:02}-{:02}", sign, year.abs(), month, day)))
+    (year, month, day)
 }

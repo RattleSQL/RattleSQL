@@ -186,6 +186,8 @@ def preview_probes(app, db):
            ["weekday 1", "weekday 4", "2024-02-29"], [(1, "2024-03-04")])
     record("SELECT id,date(stamp,?,?) AS due FROM dates WHERE date(stamp,?,?)=? ORDER BY id",
            ["+14 days", "weekday 1", "-1 day", "weekday 3", "2024-02-28"], [(1, "2024-03-18")])
+    record("SELECT id,date(stamp,?,?) AS prior FROM dates ORDER BY id",
+           ["start of month", "-1 day"], [(1, "2024-01-31"), (2, "2024-02-29"), (3, None)])
     db.executescript("""CREATE TABLE times(id INTEGER PRIMARY KEY,stamp TEXT);
         INSERT INTO times VALUES(1,'23:30-01:00'),(2,'00:15+01:00'),(3,'bad'),(4,NULL);""")
     db.executescript("""CREATE TABLE bands(id INTEGER PRIMARY KEY,label TEXT,lo TEXT,hi TEXT);

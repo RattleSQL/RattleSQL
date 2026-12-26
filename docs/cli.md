@@ -1249,9 +1249,23 @@ WHERE date(InvoiceDate, '+14 days', 'weekday 1') = '2025-12-22'
 ORDER BY InvoiceId;
 ```
 
-A whole-day shift followed by `weekday N` is the only supported
-[two-modifier sequence](dialect.md#calendar-dates). Each also works alone,
-as do `start of day`, `start of month` and `start of year`.
+### Previous month end
+
+Which Chinook invoices came in the month after February 29, 2024?
+Start at the first day of each invoice month and step back one day.
+The query returns invoices 264 through 270.
+
+```sql
+SELECT InvoiceId, InvoiceDate, date(InvoiceDate, 'start of month', '-1 day') AS prior
+FROM Invoice
+WHERE date(InvoiceDate, 'start of month', '-1 day') = '2024-02-29'
+ORDER BY InvoiceId;
+```
+
+The two supported [modifier sequences](dialect.md#calendar-dates) are
+`start of month` followed by a whole-day shift, and a whole-day shift
+followed by `weekday N`. Each modifier also works alone, as do
+`start of day` and `start of year`.
 Clock reads, numeric Julian dates, BLOBs
 and fractions finer than milliseconds are unsupported. NULL stays NULL.
 

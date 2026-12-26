@@ -532,9 +532,9 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
             }
             if t.eat(",") {
                 let second = *next;
-                let weekday = evaluate(t, params, next, state, depth+1, active)?;
+                let modifier_arg = evaluate(t, params, next, state, depth+1, active)?;
                 if active && !matches!(value, Value::Null) {
-                    modifier = crate::time::then_weekday(modifier, weekday)
+                    modifier = crate::time::chain(modifier, modifier_arg)
                         .map_err(|e| crate::sql::operand_error(second, *next, e))?;
                 }
             }

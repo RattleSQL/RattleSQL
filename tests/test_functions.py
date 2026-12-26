@@ -350,7 +350,7 @@ class Functions(DatabaseCase):
                          f"SELECT id FROM t WHERE date(s,'start of {unit}')='2024-02-01' ORDER BY id")
         self.compare("SELECT date(s,'start of year'),date(s,'start of month'),date(s,'start of day'),"
                      "date(s,'0 days') FROM t ORDER BY 1,2,3,4,id")
-        for arg in ("'start of week'", "'start of'", "'start of month','1 day'", "'start of months'"):
+        for arg in ("'start of week'", "'start of'", "'start of month','1 hour'", "'start of months'"):
             self.cli(f"SELECT date(s,{arg}) FROM t WHERE id<0", error=True)
 
     def test_date_weekday(self):
@@ -386,6 +386,22 @@ class Functions(DatabaseCase):
                      "SELECT date(s,NULL,'weekday 1'),date(s,'1 day',NULL) FROM t ORDER BY id",
                      "SELECT CASE WHEN 0 THEN date('now','1 day','weekday 8') ELSE 'skip' END")
         for args in ("'weekday 1','1 day'", "'1 day','weekday 7'", "'1 day','weekday 1','weekday 2'"):
+            self.cli(f"SELECT date(s,{args}) FROM t WHERE id<0", error=True)
+
+    def test_month_end(self):
+        stamps = ["2024-03-01", "1900-03-01", "2000-03-31", "2024-02-31", "2024-01-31 24:00",
+                  "2024-03-01T00:30+01:00", "2024-02-29 23:59:59.999-01:00",
+                  "9999-12-31 24:00", "9999-12-31 23:59-01:00", "0000-01-01 00:00+01:00",
+                  "2024-13-01", None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", rows=list(enumerate(stamps)))
+        for n in (-5373484, -1, 0, 1, 31, 5373484):
+            args = f"'START OF MONTH','{n:+} days'"
+            self.compare(f"SELECT id,date(s,{args}) FROM t ORDER BY id",
+                         f"SELECT date(s,{args}),count(*) FROM t GROUP BY 1 ORDER BY 1")
+        self.compare("SELECT date('2024-03-01','start of month','-1 day')",
+                     "SELECT date(s,'start of month','-1 day'),date(s,'start of month','1 day') FROM t ORDER BY 1,2",
+                     "SELECT id FROM t WHERE date(s,'start of month','-1 day')='2024-02-29' ORDER BY id")
+        for args in ("'1 day','start of month'", "'start of month','-1 day','1 day'"):
             self.cli(f"SELECT date(s,{args}) FROM t WHERE id<0", error=True)
 
     def test_date_errors(self):

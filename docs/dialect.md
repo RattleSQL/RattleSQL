@@ -343,7 +343,14 @@ The [14-day terms](cli.md#monday-payments-after-14-days) move those four
 payments to December 22. Each pair of queries compares 206 rows outside
 the fixed comparison.
 
-The only supported chain applies a whole-day offset before `weekday N`.
+With `start of month` followed by a whole-day offset, the shift begins
+at midnight on the first. For example, `2024-03-01T00:30+01:00` falls in
+February UTC, so subtracting one day from the first gives January 31.
+The [previous month end](cli.md#previous-month-end) comparison checks
+60 groups and seven March invoices against SQLite through the CLI,
+Python, Node and pinned pyturso.
+
+The other supported chain applies a whole-day offset before `weekday N`.
 If the intermediate instant falls outside the Julian range, the result is
 NULL. For an in-range intermediate year before 0000, the reader refuses
 the chain. Try `date('1965-01-17','-1849548 days','weekday 6')` in SQLite.
