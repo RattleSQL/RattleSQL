@@ -146,8 +146,10 @@ It generates 1 through 3, multiplies by 10 and formats the results as
 returns 343, 270 and 263 seconds with either materialization hint or none.
 Move the division into `ORDER BY` and select just the titles. All three
 variants return “For Those About To Rock (We Salute You)”, “Spellbound”
-and “Evil Walks” in that order. These seven checks run separately from
-the fixed 450 queries.
+and “Evil Walks” in that order. At a cutoff of 270 seconds only the first
+two qualify. The [Turso filter chain](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/cte_expressions.sqltest)
+keeps even numbers from 1 through 6, then drops 2. The CLI, Python, Node and
+pyturso return 4 and 6. These eleven checks run separately from the fixed 450 queries.
 
 Two more pinned queries qualify the column with the CTE name or a table alias.
 For a step of `cnt.x + 1`, all engines accept `ORDER BY cnt.x + 1` and reject

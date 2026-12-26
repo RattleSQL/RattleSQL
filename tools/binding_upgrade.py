@@ -175,6 +175,8 @@ def preview_probes(app, db):
            "SELECT z FROM labeled", [1, 3, 10], [("v=10",), ("v=20",), ("v=30",)])
     for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED "):
         record(f"WITH page AS {hint}(SELECT id,parent FROM folders ORDER BY id LIMIT ?) "
+               "SELECT id FROM page WHERE ?-parent>? ORDER BY id", [3, 1, 2], [(0,)])
+        record(f"WITH page AS {hint}(SELECT id,parent FROM folders ORDER BY id LIMIT ?) "
                "SELECT id FROM page ORDER BY ?-parent NULLS LAST,id", [3, 1], [(5,), (0,), (-9,)])
         record(f"WITH page AS {hint}(SELECT id,parent FROM folders ORDER BY id LIMIT ? OFFSET ?) "
                "SELECT parent FROM page ORDER BY id DESC", [2, 0], [(-9,), (None,)], shared=not hint)

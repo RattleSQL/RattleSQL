@@ -1527,6 +1527,22 @@ class TypedParameters(unittest.TestCase):
                     args.append(rng.choice([args[0], args[1], 11]))
                 self.compare_page(ref, db, sql, args + [rng.randrange(9), rng.randrange(5)])
 
+    def test_derived_arithmetic_filter(self):
+        rng = random.Random(712)
+        values = [None, 0, 1, -1, 3, -7, 64, -64, -(2**63), 2**63 - 1]
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for _ in range(1200):
+                op = rng.choice(["+", "-", "*", "/", "%", "&", "|", "<<", ">>"])
+                col = rng.choice(["x", "y", "r"])
+                hint = rng.choice(["", "MATERIALIZED", "NOT MATERIALIZED"])
+                expr = rng.choice([f"q.n {op} ?", f"(? {op} n)", f"q.n {op} q.y"])
+                predicate = rng.choice(["", " IS NULL", ">=?", "<?", " BETWEEN ? AND ?"])
+                sql = (f"WITH q AS {hint} (SELECT id,{col} AS n,y FROM pairs ORDER BY id LIMIT ?) "
+                       f"SELECT id,n FROM q WHERE {expr}{predicate} ORDER BY ?-n,id LIMIT ? OFFSET ?")
+                args = [rng.randrange(2, 8)] + [rng.choice(values) for _ in range((expr + predicate).count("?"))]
+                self.compare_page(ref, db, sql, args + [3, rng.randrange(1, 8), rng.randrange(3)])
+
     def test_derived_arithmetic_order(self):
         rng = random.Random(619)
         values = [None, 0, 1, -1, 3, -7, 64, -64, -(2**63), 2**63 - 1]

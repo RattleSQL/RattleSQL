@@ -53,16 +53,10 @@ impl Outer {
     fn order_key(&mut self, t: &mut Tokens<'_>, source: &Option<String>, names: &[String],
                  params: &[Cell<'_>], next: &mut usize) -> Prepared<usize> {
         // Inside an expression the input wins over a shadowing output alias.
-        let expression = if let Some((field, operator, rhs)) = sql::column_pair(t) {
-            Some((field, pair_key(&operator, &rhs, source, names)?))
-        } else if let Some((field, op)) = sql::column_arithmetic(t, params, next)? {
-            Some((field, Calculation::Arithmetic(op)))
-        } else { None };
-        if let Some((field, calc)) = expression {
-            let slot = input_slot(&field, source, names)?;
+        if let Some((slot, op)) = arithmetic(t, source, names, params, next)? {
             let i = self.slots.len();
             self.slots.push(slot);
-            self.calculations.push((i, calc));
+            self.calculations.push((i, Calculation::Key(op)));
             return Ok(i);
         }
         if let Some(i) = sql::ordinal(t, self.names.len())? { return Ok(i); }
@@ -201,10 +195,20 @@ fn input_slot(rhs: &sql::Reference, source: &Option<String>, inner: &[String]) -
 
 // Inner rows already have their logical types. Resolve the right column
 // in this name space even if the left output hides it under an alias.
-fn pair_key(operator: &str, rhs: &sql::Reference, source: &Option<String>, inner: &[String]) -> Check<Calculation> {
+fn pair_key(operator: &str, rhs: &sql::Reference, source: &Option<String>, inner: &[String]) -> Check<Key> {
     let right = input_slot(rhs, source, inner)?;
-    Ok(Calculation::Key(Key::Pair { op: crate::function::PairOp::Arithmetic(operator.to_string()),
-                                    right, left_real: false, right_real: false }))
+    Ok(Key::Pair { op: crate::function::PairOp::Arithmetic(operator.to_string()),
+                   right, left_real: false, right_real: false })
+}
+
+// WHERE and hidden ORDER BY keys read the same row before projection.
+fn arithmetic(t: &mut Tokens<'_>, source: &Option<String>, names: &[String],
+              params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<(usize, Key)>> {
+    if let Some((field, operator, rhs)) = sql::column_pair(t) {
+        return Ok(Some((input_slot(&field, source, names)?, pair_key(&operator, &rhs, source, names)?)));
+    }
+    let Some((field, op)) = sql::column_arithmetic(t, params, next)? else { return Ok(None); };
+    Ok(Some((input_slot(&field, source, names)?, Key::Arithmetic(op, false))))
 }
 
 fn bind(items: Vec<sql::Projection>, source: &Option<String>, inner: &[String],
@@ -250,7 +254,7 @@ fn bind(items: Vec<sql::Projection>, source: &Option<String>, inner: &[String],
             slots.push(i);
             if let Some(mut calc) = calc {
                 if let Calculation::Key(Key::PairName(operator, rhs)) = &calc {
-                    calc = pair_key(operator, rhs, source, inner)?;
+                    calc = Calculation::Key(pair_key(operator, rhs, source, inner)?);
                 }
                 calculations.push((slots.len()-1, calc));
                 names.push(match label { Some(name) => name, None => expression });
@@ -552,6 +556,9 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
         let booleans = unshadowed;
         if let Some((slot, op, test)) = sql::result_modulo(&mut t, &source, names, types, params, &mut next, booleans)? {
             filter = Some((slot, Some(op), test));
+        } else if let Some((slot, op)) = arithmetic(&mut t, &source, names, params, &mut next)? {
+            let test = sql::numeric_test(&mut t, params, &mut next, booleans)?;
+            filter = Some((slot, Some(op), test));
         } else {
             if t.eat("null") { return Err(PrepareError::Sql("expected a subquery column")); }
             let mut column = t.name()?;
@@ -598,7 +605,7 @@ fn layer(mut t: Tokens<'_>, (items, distinct): Outputs, source: Option<String>, 
             }
             let bound;
             let op = if let Some(Calculation::Key(Key::PairName(operator, rhs))) = op {
-                bound = pair_key(operator, rhs, &source, names).ok()?;
+                bound = Calculation::Key(pair_key(operator, rhs, &source, names).ok()?);
                 Some(&bound)
             } else { op };
             (0..outer.names.len()).find(|&i| {
@@ -639,6 +646,22 @@ struct Chain {
 }
 
 impl Chain {
+    // SQLite can push a filter below DISTINCT or GROUP BY. Integer 1 and
+    // REAL 1.0 collapse together but disagree on x/2 > 0. Only evaluate
+    // after that collapse when a materialization or page fences the input.
+    fn may_push_through_ties(&self) -> bool {
+        let ties = |plan: &Plan| {
+            plan.groups.as_ref().is_some_and(|g| g.explicit && g.order.take == usize::MAX)
+                || plan.sort.as_ref().is_some_and(|s| s.distinct && s.take == usize::MAX)
+        };
+        for layer in self.layers.iter().rev() {
+            if !layer.unique.is_empty() && layer.take == usize::MAX { return true; }
+            if layer.computed.as_ref().is_some_and(|p| ties(p)) { return true; }
+            if layer.materialized || layer.take != usize::MAX { return false; }
+        }
+        ties(&self.result.plan)
+    }
+
     fn add(&mut self, t: Tokens<'_>, items: Outputs, source: Option<String>,
            params: &[Cell<'_>], next: usize, materialized: bool, more: bool, columns: Option<Vec<String>>,
            target: Target<'_>) -> Prepared<()> {
@@ -650,6 +673,10 @@ impl Chain {
         let output = if more { Target::Derived(&mut types) } else { target };
         let mut outer = layer(t, items, source, names, &self.result.types, params, next, output)?;
         outer.materialized = materialized;
+        if !materialized && matches!(&outer.filter, Some((_, Some(Key::Arithmetic(..) |
+                Key::Pair { op: crate::function::PairOp::Arithmetic(_), .. }), _))) && self.may_push_through_ties() {
+            return Err(PrepareError::Sql("arithmetic filter needs a materialized grouped or distinct input"));
+        }
         if more {
             let names = match &mut outer.computed {
                 Some(plan) => &mut plan.column_names,

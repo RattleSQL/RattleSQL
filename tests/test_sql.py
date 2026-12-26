@@ -50,6 +50,29 @@ class QueryTests(DatabaseCase):
                         self.compare(prefix + "SELECT n FROM q ORDER BY n",
                                      prefix + "SELECT q.n AS k FROM q WHERE n>=0 ORDER BY k DESC LIMIT 3 OFFSET 1")
 
+    def test_derived_arithmetic_filter(self):
+        self.create("""CREATE TABLE numbers(id INTEGER PRIMARY KEY,n INTEGER,r REAL);
+            INSERT INTO numbers VALUES(1,NULL,NULL),(2,0,0),(3,-3,2),(4,5,-1.5),
+            (5,9223372036854775807,0.5),(6,-9223372036854775808,-2);""")
+        for hint in ("", "MATERIALIZED", "NOT MATERIALIZED"):
+            prefix = f"WITH q AS {hint} (SELECT id,n,r FROM numbers ORDER BY id LIMIT 5) "
+            self.compare(prefix + "SELECT id FROM q WHERE q.n%2 ORDER BY id",
+                         prefix + "SELECT count(*) FROM q WHERE 10/n IS NULL",
+                         prefix + "SELECT id AS n FROM q WHERE (n-r) BETWEEN -5 AND 8 ORDER BY id",
+                         prefix + "SELECT id FROM q WHERE r/2<1 ORDER BY 3-n LIMIT 2 OFFSET 1",
+                         prefix + ", p AS (SELECT n FROM q WHERE n*2>0) SELECT n FROM p ORDER BY n")
+        for expr in ("other.n/2", "n+other.r", "n+missing", "n*2+3", "n+'2'", "n*"):
+            self.cli(f"SELECT id FROM (SELECT id,n,r FROM numbers) q WHERE {expr}>0", error=True)
+        self.cli("WITH q(n) AS (VALUES('3')) SELECT n FROM q WHERE n*2>0", error=True)
+
+    def test_derived_filter_numeric_ties(self):
+        self.create("CREATE TABLE t(x); INSERT INTO t VALUES(1),(1.0);")
+        for body in ("SELECT DISTINCT x FROM t", "SELECT x FROM t GROUP BY x"):
+            tail = " SELECT x FROM q WHERE x/2>0"
+            self.cli(f"WITH q AS ({body})" + tail, error=True)
+            self.compare(f"WITH q AS MATERIALIZED ({body})" + tail,
+                         f"WITH q AS ({body} LIMIT 2)" + tail)
+
     def test_derived_arithmetic(self):
         self.create("""CREATE TABLE numbers(id INTEGER PRIMARY KEY,n INTEGER,r REAL);
             INSERT INTO numbers VALUES(1,NULL,NULL),(2,0,0),(3,-3,2),(4,5,-1.5),

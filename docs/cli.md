@@ -1430,7 +1430,14 @@ Use one of `+`, `-`, `*`, `/`, `%`, `&`, `|`, `<<` or `>>` per expression.
 To return just the titles, select only `Name` and sort by
 `ORDER BY Milliseconds / 1000 DESC, TrackId`. The sort expression can also
 combine two numeric input columns. A bare alias such as `seconds` still works.
-Use `1000.0` for fractional seconds. Text and blob operands raise an error.
+Add `WHERE Milliseconds / 1000 >= 270` before the sort to keep tracks
+at least four and a half minutes long. Use `1000.0` for fractional seconds.
+Text and blob operands raise an error.
+
+For arithmetic filters over `DISTINCT` or `GROUP BY`, use `AS MATERIALIZED`
+to filter the completed result. SQLite may otherwise filter before grouping.
+For example, `1` and `1.0` group together but only `1.0` passes `x/2 > 0`.
+RattleSQL rejects these filters on unbounded, unmaterialized groups.
 
 A CTE can assign up to 64 unique column names. The list must name every output.
 For example, number repeat requests while keeping the original queue order.
@@ -1450,7 +1457,7 @@ expressions (CTEs) on main. Each step reads the immediately preceding result.
 The first can be a [recursive walk](#how-large-is-each-level).
 Each outer SELECT can apply the column functions above, rename columns with AS, expand
 `*` or count the returned rows with `count(*)` or `count(1)`. It accepts one
-WHERE test on an inner result column or a [remainder](#floating-point-remainder)
+WHERE test on a column, an arithmetic expression or a [remainder](#floating-point-remainder)
 of projected values, followed by an optional LIMIT and OFFSET.
 Bind parameters in the order written. An outer projection can use DISTINCT
 and ORDER BY. To list the five largest albums in ID order, choose them

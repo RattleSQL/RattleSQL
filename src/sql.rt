@@ -963,7 +963,7 @@ fn bare_test(t: &Tokens<'_>) -> bool {
     }
 }
 
-fn numeric_test(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool) -> Prepared<Test> {
+pub fn numeric_test(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool) -> Prepared<Test> {
     let test = if bare_test(t) { Test::Different(Number::Int(0)) } else {
         condition(t, &Domain::expression(false), params, next, booleans)?
     };

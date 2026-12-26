@@ -211,6 +211,18 @@ def recursive_series(app, env, node, wheel, path, graph):
               for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
     if check(app, env, node, wheel, "Hidden seconds", path, hidden) != 9:
         raise ValueError("changed track order")
+    filtered = [(f"{hint}long tracks", f"WITH tracks AS {hint}(SELECT TrackId,Name,Milliseconds "
+                 "FROM Track WHERE AlbumId=? ORDER BY TrackId LIMIT ?) SELECT Name "
+                 "FROM tracks WHERE Milliseconds / ? >= ? ORDER BY Milliseconds / ? DESC,TrackId LIMIT ?",
+                 [1, 10, 1000, 270, 1000, 3]) for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
+    if check(app, env, node, wheel, "Long tracks", path, filtered) != 6:
+        raise ValueError("changed duration cutoff")
+    source = f"tursodatabase/turso/{dialect.PIN}/sqlite/conformance/sqlite-sqltests/cte_expressions.sqltest"
+    sha = "dccffb87e6ffaca72306a6cdffad278f6b77133cb5d12375de7ace029c0f657d"
+    chain = [(name, query, []) for name, _, query in dialect.queries(corpus.source(source, sha).read_text())
+             if name == "cte-multi-cte-filter-chain"]
+    if len(chain) != 1:
+        raise ValueError("changed filtered CTE chain")
     # Chinook stores EmployeeId in the rowid and leaves the top manager's ReportsTo NULL.
     hierarchy = [
         ("team", "WITH team(n) AS (VALUES(?) UNION SELECT e.EmployeeId FROM Employee e JOIN team "
@@ -322,6 +334,7 @@ def recursive_series(app, env, node, wheel, path, graph):
     if [case[0] for case in pinned] != names:
         raise ValueError("changed recursive query selection")
     cases.extend(pinned)
+    cases.extend(chain)  # VALUES has no table page statistics.
     invalid = "recursive-cte-order-qualified-non-result-column-errors"
     bad_sql, = [query for name, _, query in dialect.queries(text, errors=True) if name == invalid]
     before = corpus.fingerprint(path)
@@ -343,7 +356,7 @@ def recursive_series(app, env, node, wheel, path, graph):
             raise ValueError("SDK accepted a non-result recursive order key")
     if before != corpus.fingerprint(path) or any(path.parent.glob(path.name + "-*")):
         raise ValueError("recursive page snapshot changed")
-    print("Recursive series · CLI, Python, Node and pyturso matched SQLite on 5 pages and 11 queries · 1 invalid checked")
+    print("Recursive series · CLI, Python, Node and pyturso matched SQLite on 5 pages and 12 queries · 1 invalid checked")
 
 
 def sample(wheel, path):
