@@ -1527,6 +1527,19 @@ class TypedParameters(unittest.TestCase):
                     args.append(rng.choice([args[0], args[1], 11]))
                 self.compare_page(ref, db, sql, args + [rng.randrange(9), rng.randrange(5)])
 
+    def test_derived_patterns(self):
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint in ("", "MATERIALIZED", "NOT MATERIALIZED"):
+                for lhs, rhs in (("q.city", "state"), ("state", "q.city")):
+                    for op in ("LIKE", "NOT LIKE", "GLOB", "NOT GLOB"):
+                        for prefix in ("", "NOT "):
+                            sql = (f"WITH q AS {hint} (SELECT id,state,city FROM regions ORDER BY id LIMIT ?) "
+                                   f"SELECT id,state,city FROM q WHERE {prefix}({lhs} {op} {rhs} OR id=?) "
+                                   "ORDER BY id LIMIT ? OFFSET ?")
+                            for size in (0, 7, 48):
+                                self.compare_page(ref, db, sql, [size, 3, 12, size % 3])
+
     def test_derived_in_columns(self):
         columns = ("x", "y", "r", "id")
         with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as ref, \

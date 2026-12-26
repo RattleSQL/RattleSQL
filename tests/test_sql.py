@@ -65,6 +65,22 @@ class QueryTests(DatabaseCase):
             self.cli(f"SELECT id FROM (SELECT id,n,r FROM numbers) q WHERE {expr}>0", error=True)
         self.cli("WITH q(n) AS (VALUES('3')) SELECT n FROM q WHERE n*2>0", error=True)
 
+    def test_derived_patterns(self):
+        schema = "CREATE TABLE t(id INTEGER PRIMARY KEY,x TEXT,p TEXT,c TEXT COLLATE NOCASE)"
+        self.create(schema, 512, [(1,"Hat","h%","a"), (2,"雪🪐","雪_",None), (3,"é","É",""),
+                                  (4,"a\0b","a\0c",""), (5,None,"%",""), (6,"abc",None,""),
+                                  (7,"abc","[ab]?*",""), (8,"","",None), (9,"a","a"+"%"*49999,None)])
+        q = "SELECT id FROM (SELECT id,x,p,c FROM t ORDER BY id LIMIT 9) q WHERE "
+        for op in ("LIKE", "GLOB", "NOT LIKE", "NOT GLOB"):
+            for expr in (f"x {op} q.p", f"NOT (q.x {op} p OR id=1)", f"p {op} x", f"x {op} 'a%'"):
+                self.compare(q + expr + " ORDER BY id")
+        for expr in ("x LIKE c", "c GLOB p", "x LIKE bad.p", "id LIKE p", "x NOT LIKE id", "x LIKE p ESCAPE '!'"):
+            self.cli(q + expr, error=True)
+        for x, pattern, reason in (("a","雪"*16667,"50000"), ("a",b"a","stored text"),
+                                   (b"a","%","stored text"), ("a"*6000,"%"+"a"*2000+"b","work limit")):
+            self.create(schema, rows=[(1,x,pattern,None)])
+            self.assertIn(reason, self.cli(q + "x LIKE p", error=True))
+
     def test_derived_in_columns(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,x INTEGER,r REAL,a TEXT,b TEXT,c TEXT COLLATE NOCASE)",
                     rows=[(1,None,None,None,None,None),(2,1,None,"a\0b","a\0c","a"),

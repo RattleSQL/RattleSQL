@@ -194,6 +194,11 @@ With `EmployeeId NOT IN (ReportsTo, ?)` bound to 6, the CLI, Python, Node
 and pyturso match SQLite on IDs 2, 3, 4, 5, 7 and 8. Employee 1 drops out
 because the manager is NULL. These three runs also sit outside the fixed set.
 
+The [self-titled album query](cli.md#reading-a-query-result) finds 12 titles
+with `LIKE` and 11 with `GLOB`. Only `LIKE` matches “House of Pain” to
+“House Of Pain”. The CLI, Python, Node and pyturso check these 69 rows
+against SQLite across both hints and the default, outside the fixed set.
+
 Two additional Chinook queries each run with both join orders and reversed
 equality operands. Employee 2’s team includes 2, 3, 4 and 5. The [chain](cli.md#following-edges)
 from employee 8 returns 1, 6 and 8 in ID order. Both run separately from

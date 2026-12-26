@@ -445,6 +445,10 @@ def parameter_cases(path):
              "SELECT node FROM path", [1]),
             ("SELECT id,state,city FROM (SELECT id,state,city FROM regions) q "
              "WHERE NOT (q.state<city OR city IS NULL) ORDER BY id LIMIT ?", [12]),
+            ("WITH q AS (SELECT id,state,city FROM regions ORDER BY id LIMIT ?) "
+             "SELECT id,state FROM q WHERE state LIKE q.city ORDER BY id", [48]),
+            ("SELECT id FROM (SELECT id,state,city FROM regions) q "
+             "WHERE city NOT GLOB state ORDER BY id LIMIT ?", [12]),
             ("WITH q AS (SELECT id,x,y,r FROM pairs ORDER BY id LIMIT ?) "
              "SELECT id,x FROM q WHERE x IN (NULL,y,q.r,?) ORDER BY id", [7, 1]),
             ("SELECT id,city FROM (SELECT id,state,city FROM regions) q "
@@ -2881,6 +2885,8 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("WITH q AS (SELECT id,name FROM folders) SELECT id FROM q WHERE name LIKE id LIMIT ?", [5]),
+    ("WITH q AS (SELECT name FROM folders) SELECT name FROM q WHERE name GLOB bad.name LIMIT ?", [1]),
     ("WITH q AS (SELECT id,name FROM folders) SELECT id FROM q WHERE id IN (name,?)", [5]),
     ("WITH q AS (SELECT x,y FROM pairs) SELECT x FROM q WHERE x NOT IN (?,bad.y)", [1]),
     ("WITH q AS (SELECT city,state FROM regions) SELECT city FROM q WHERE city BETWEEN state AND ?", [1]),

@@ -446,6 +446,9 @@
         <a href="#library">search results</a>, <a href="#inventory">table sizes</a>
         and the <a href="#spelling">spelling</a> of all 3,503 titles.
         See why one <a href="#title-range">equals sign</a> adds five tracks.</p>
+      <p>Is “House of Pain” a self-titled album? Chinook lists the artist as “House Of Pain”.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#reading-a-query-result"><code>Title LIKE Name</code></a>
+        counts it among 12 matches. Switch to <code>GLOB</code> and the capital O drops the count to 11.</p>
       <p>One NULL can hide <a href="#album-sizes">five albums</a>.
         A single pair of parentheses can disqualify a <a href="#credit-rule">12-track album</a>.
         Change <a href="#credits-true"><code>IS TRUE</code></a> to <code>= TRUE</code>

@@ -24,6 +24,7 @@ impl Operand {
 
 enum Condition {
     Single(Option<Key>, Test),
+    Pattern { slot: usize, glob: bool, negated: bool },
     List { items: Vec<Operand>, negated: bool, rowid: bool },
     Between { lo: Operand, hi: Operand, text: bool, negated: bool },
 }
@@ -68,6 +69,10 @@ impl Outer {
                     test.truth(&computed)?
                 }
                 Condition::Single(None, test) => test.outer_truth(value)?,
+                Condition::Pattern { slot, glob, negated } => {
+                    let pattern = row.get(*slot).ok_or("missing subquery pattern")?;
+                    crate::filter::pattern_truth(value, pattern, *glob)?.map(|matched| matched != *negated)
+                }
                 Condition::List { items, negated, rowid } => {
                     let mut result = Some(*negated);
                     for item in items {
@@ -716,7 +721,16 @@ fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], typ
             let domain = types.get(slot).ok_or("missing subquery comparison type")?;
             let mut probe = Tokens { rest: t.rest };
             let negate = probe.eat("not");
-            let condition = if (domain.numeric_column() || domain.binary_text()) && probe.eat("in") {
+            let mut pattern = Tokens { rest: probe.rest };
+            let glob = pattern.eat("glob");
+            let condition = if (glob || pattern.eat("like")) && !crate::scalar::starts(&pattern, booleans) {
+                let right = filter_column(&mut pattern, source, names)?;
+                if !domain.binary_text() || !types.get(right).ok_or("missing pattern type")?.binary_text() {
+                    return Err(PrepareError::Sql("expected BINARY TEXT columns for pattern matching"));
+                }
+                t.rest = pattern.rest;
+                Condition::Pattern { slot: right, glob, negated: negate }
+            } else if (domain.numeric_column() || domain.binary_text()) && probe.eat("in") {
                 t.rest = probe.rest;
                 membership(t, source, names, types, domain, params, next, booleans, negate)?
             } else if (domain.numeric_column() || domain.binary_text()) && probe.eat("between") {

@@ -1481,6 +1481,22 @@ columns. For example, `EmployeeId NOT IN (ReportsTo, 6)` excludes employee 6
 and anyone with a NULL manager. A match wins even if an earlier item
 was NULL. Without a match, a NULL item makes the result unknown.
 
+On main, `LIKE` and `GLOB` can take a pattern from another BINARY TEXT
+column in the same result row. Try this on Chinook to find self-titled albums.
+
+```sql
+WITH q AS (
+  SELECT AlbumId, Title, Name FROM Album
+  JOIN Artist ON Album.ArtistId = Artist.ArtistId
+  ORDER BY AlbumId LIMIT 347
+)
+SELECT AlbumId, Title FROM q WHERE Title LIKE q.Name ORDER BY AlbumId;
+```
+
+The artist name acts as a pattern, so any wildcard in it is active.
+Use `=` for exact equality. A NULL pattern makes even `NOT LIKE` unknown.
+Patterns over 50,000 bytes and BLOB patterns raise an error.
+
 On main, either bound in `score BETWEEN minimum AND maximum` can come from
 a column on the same row. Use INTEGER and REAL columns together, or use
 TEXT columns with BINARY collation. For example, `label BETWEEN lo AND hi`

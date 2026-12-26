@@ -649,8 +649,8 @@ require a different link for this shared object. No verdict covers the
 library loaded by Python. Its callers must uphold the C contract.
 
 `make bindings-test` builds the shared library and C consumer and runs
-the Python tests. Python and Node share [1,696 parameter cases](fixture.py)
-compared with SQLite 3.46 or later, 775 rejected queries and 91 data errors.
+the Python tests. Python and Node share [1,698 parameter cases](fixture.py)
+compared with SQLite 3.46 or later, 777 rejected queries and 91 data errors.
 For grouped scans, [Python](test_parameters.py) checks the value and type of
 each key on 2,376 pages. SQLite can group 1 and 1.0 together and return
 either an integer or a float depending on which row supplied an extremum.
