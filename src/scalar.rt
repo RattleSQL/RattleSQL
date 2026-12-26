@@ -537,7 +537,7 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
                     let third = *next;
                     let last = evaluate(t, params, next, state, depth+1, active)?;
                     if active && !matches!(value, Value::Null) {
-                        let prefix = crate::time::next_month(modifier, modifier_arg)
+                        let prefix = crate::time::month_offset(modifier, modifier_arg)
                             .map_err(|e| crate::sql::operand_error(second, third, e))?;
                         modifier = crate::time::month_end(prefix, last)
                             .map_err(|e| crate::sql::operand_error(third, *next, e))?;

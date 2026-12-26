@@ -415,8 +415,26 @@ class Functions(DatabaseCase):
                      f"SELECT id FROM t WHERE date(s,{args})='2024-02-29' ORDER BY id",
                      f"SELECT date('9999-12-01',{args}),date('2024-02-01',{args})",
                      "SELECT date(s,'START OF MONTH','1 MONTH','-1 DAYS') FROM t ORDER BY id")
-        for bad in ("'start of month','+1 month'", "'start of month','+2 months','-1 day'",
+        for bad in ("'start of month','1.5 months'", "'start of month','+2 months','1 day'",
                     "'start of month','+1 month','-2 days'", "'start of year','+1 month','-1 day'", args + ",'1 day'"):
+            self.cli(f"SELECT date(s,{bad}) FROM t WHERE id<0", error=True)
+
+    def test_month_offsets(self):
+        stamps = ["2024-01-31", "2024-02-31", "2024-12-31 24:00", "2024-03-01T00:30+01:00",
+                  "2023-12-31 23:30-01:00", "0000-01-01", "9999-12-01", "2024-13-01", None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", rows=list(enumerate(stamps)))
+        self.cli("SELECT date('0000-04-01','start of month','-55200 months')", error=True)
+        self.compare("SELECT date('0000-01-01','start of month','-56546 months')")
+        for n in (-176546, -13, -1, 0, 1, 2, 12, 119999, 176546):
+            args = f"'start of month','{n:+} MONTHS'"
+            if n in (-13, -1):
+                self.compare(f"SELECT id,date(s,{args}),date(s,{args},'-1 day') FROM t WHERE id<5 ORDER BY id")
+                continue
+            self.compare(f"SELECT id,date(s,{args}),date(s,{args},'-1 day') FROM t ORDER BY id",
+                         f"SELECT date('2024-01-31',{args}),date('0000-01-01',{args})")
+        self.compare("SELECT date(s,'start of month','-1 month'),date(s,'start of month','1 month') "
+                     "FROM t WHERE id<5 ORDER BY 1,2,id")
+        for bad in ("'1 month'", "'start of year','1 month'", "'start of month','176547 months'"):
             self.cli(f"SELECT date(s,{bad}) FROM t WHERE id<0", error=True)
 
     def test_date_errors(self):

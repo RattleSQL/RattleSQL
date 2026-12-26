@@ -84,10 +84,7 @@ impl Input<'_> {
         let month = self.digits(2, 1, 12)?;
         if !self.eat(b'-') { return None; }
         let day = self.digits(2, 1, 31)?;
-        let jan_feb = (14 - month) / 12;
-        let y = year + 4800 - jan_feb;
-        let m = month + 12 * jan_feb - 3;
-        Some(day + (153*m + 2)/5 + 365*y + y/4 - y/100 + y/400 - 32045)
+        Some(julian_day(year, month, day))
     }
 
     fn offset(&mut self) -> Option<i64> {
@@ -146,7 +143,7 @@ pub enum Shift {
     Weekday(i64),
     DaysThenWeekday(i64, i64),
     MonthThenDays(i64),
-    MonthEnd,
+    MonthOffset(i64, bool),
     StartDay,
     StartMonth,
     StartYear,
@@ -177,30 +174,42 @@ pub fn shift(modifier: Value) -> Check<Shift> {
     }
 }
 
-// The three-argument modifier sequence is valid only from a month
-// boundary. Keep +1 month out of the general modifier parser.
-pub fn next_month(first: Shift, second: Value) -> Check<Shift> {
+// Only a first-of-month anchor avoids ambiguous short-month rollover.
+fn months(text: &str) -> Option<&str> {
+    let (count, unit) = text.split_once(' ')?;
+    if unit.eq_ignore_ascii_case("month") || unit.eq_ignore_ascii_case("months") {
+        Some(count)
+    } else { None }
+}
+
+pub fn month_offset(first: Shift, second: Value) -> Check<Shift> {
     if !matches!(first, Shift::StartMonth | Shift::Null) {
         return Err("expected start of month");
     }
+    let error = "expected an integer month offset";
     match second {
         Value::Null => Ok(Shift::Null),
-        Value::Text(m) if m.eq_ignore_ascii_case("+1 month") || m.eq_ignore_ascii_case("1 month") => {
-            Ok(if first == Shift::Null { Shift::Null } else { Shift::MonthEnd })
+        Value::Text(m) => {
+            let n = months(&m).ok_or(error)?.parse::<i64>().map_err(|_| error)?;
+            if !(-176546..=176546).contains(&n) { return Err(error); }
+            Ok(if first == Shift::Null { Shift::Null } else { Shift::MonthOffset(n, false) })
         }
-        _ => Err("expected +1 month"),
+        _ => Err(error),
     }
 }
 
 pub fn month_end(prefix: Shift, third: Value) -> Check<Shift> {
-    match shift(third)? {
-        Shift::Null => Ok(Shift::Null),
-        Shift::Days(-1) => Ok(prefix),
+    match (prefix, shift(third)?) {
+        (_, Shift::Null) | (Shift::Null, Shift::Days(-1)) => Ok(Shift::Null),
+        (Shift::MonthOffset(n, _), Shift::Days(-1)) => Ok(Shift::MonthOffset(n, true)),
         _ => Err("expected -1 day"),
     }
 }
 
 pub fn chain(first: Shift, second: Value) -> Check<Shift> {
+    if matches!(&second, Value::Text(m) if months(m).is_some()) {
+        return month_offset(first, second);
+    }
     match (first, shift(second)?) {
         (Shift::Days(days), Shift::Weekday(target)) => Ok(Shift::DaysThenWeekday(days, target)),
         (Shift::StartMonth, Shift::Days(days)) => Ok(Shift::MonthThenDays(days)),
@@ -239,7 +248,7 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
         _ => 0,
     };
     let mut shifted = instant + offset * DAY;
-    if matches!(modifier, Shift::MonthThenDays(_) | Shift::MonthEnd) {
+    if matches!(modifier, Shift::MonthThenDays(_) | Shift::MonthOffset(_, _)) {
         // Without zone conversion, SQLite keeps the written day even
         // for hour 24 and excess days in February. Reset to midnight
         // before backing up to the first and applying the offset.
@@ -250,16 +259,20 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
             civil_date((instant + DAY / 2) / DAY).2
         };
         let first = instant - seconds + (1 - day) * DAY;
-        shifted = if let Shift::MonthThenDays(days) = modifier {
-            first + days * DAY
-        } else {
-            // Day 32 always lands in the following month. Back up to
-            // its first day and check the range before subtracting one.
-            let probe = first + 31 * DAY;
-            let next = probe - (civil_date((probe + DAY / 2) / DAY).2 - 1) * DAY;
-            if next >= END_MS / 1000 { return Ok(Value::Null); }
-            next - DAY
-        };
+        if let Shift::MonthOffset(months, end) = modifier {
+            let (year, month, _) = civil_date((first + DAY / 2) / DAY);
+            // Count from January -4713 so division stays nonnegative.
+            let index = (year + 4713) * 12 + month - 1 + months;
+            if !(0..14713 * 12).contains(&index) { return Ok(Value::Null); }
+            let jd = julian_day(index / 12 - 4713, index % 12 + 1, 1);
+            shifted = jd * DAY - DAY / 2;
+            if shifted < 0 { return Ok(Value::Null); }
+            // SQLite 3.46 and 3.53 disagree on negative century years.
+            if index < 4713 * 12 { return Err("month offset requires year 0000 or later"); }
+            if end { shifted -= DAY; }
+        } else if let Shift::MonthThenDays(days) = modifier {
+            shifted = first + days * DAY;
+        }
     }
     if !(0..END_MS / 1000).contains(&shifted) { return Ok(Value::Null); }
     // SQLite 3.46 and 3.53 can choose different weeks after a shift
@@ -304,4 +317,11 @@ fn civil_date(jd: i64) -> (i64, i64, i64) {
     let month = m + 3 - 12*(m/10);
     let day = e - (153*m + 2)/5 + 1;
     (year, month, day)
+}
+
+fn julian_day(year: i64, month: i64, day: i64) -> i64 {
+    let jan_feb = (14 - month) / 12;
+    let y = year + 4800 - jan_feb;
+    let m = month + 12 * jan_feb - 3;
+    day + (153*m + 2)/5 + 365*y + y/4 - y/100 + y/400 - 32045
 }

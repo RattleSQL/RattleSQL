@@ -1276,10 +1276,23 @@ WHERE date(InvoiceDate, 'start of month', '+1 month', '-1 day') = '2024-02-29'
 ORDER BY InvoiceId;
 ```
 
-This is the only supported [three-modifier sequence](dialect.md#calendar-dates).
-Two modifiers can combine `start of month` with a whole-day shift, or a
-whole-day shift with `weekday N`. Those modifiers also work alone, as do
-`start of day` and `start of year`.
+### Adjacent months
+
+When does the next billing period start? For Chinook’s final seven
+invoices, December rolls into January 2026.
+
+```sql
+SELECT InvoiceId, date(InvoiceDate, 'start of month', '+1 month') AS following
+FROM Invoice
+WHERE date(InvoiceDate, 'start of month', '-1 month') = '2025-11-01'
+ORDER BY InvoiceId;
+```
+
+Use a [whole-month offset](dialect.md#calendar-dates) after `start of month`.
+Append `-1 day` to get the preceding close. A whole-day shift can also
+follow `start of month` or precede `weekday N`.
+Standalone modifiers include day shifts, `weekday N`, `start of day`,
+`start of month` and `start of year`.
 Clock reads, numeric Julian dates, BLOBs
 and fractions finer than milliseconds are unsupported. NULL stays NULL.
 

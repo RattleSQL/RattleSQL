@@ -356,7 +356,17 @@ the next month starts outside SQLite’s date range. The comparison checks
 60 closing dates and seven invoices from February 2024. These reports
 run separately from the fixed comparison.
 
-The other two-modifier chain applies a whole-day offset before `weekday N`.
+For [adjacent months](cli.md#adjacent-months), follow `start of month` with
+an integer offset of up to 176,546 months in either direction. An optional
+`-1 day` selects the day before the resulting month starts. The comparison
+checks 60 groups in each direction and seven December invoices.
+
+Month starts outside the Julian range return NULL. For in-range targets
+before year 0000 the reader refuses the shift. For example,
+`date('0000-04-01','start of month','-55200 months')` gives April 1
+of year -4600 in SQLite 3.53.1 and April 2 in SQLite 3.46.1.
+
+A whole-day offset can also precede `weekday N`.
 If the intermediate instant falls outside the Julian range, the result is
 NULL. For an in-range intermediate year before 0000, the reader refuses
 the chain. Try `date('1965-01-17','-1849548 days','weekday 6')` in SQLite.
