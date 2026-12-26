@@ -14,18 +14,17 @@ enum Endpoint {
 }
 
 impl Endpoint {
-    fn compare(&self, op: ComparisonOp, value: &Cell<'_>, row: &[Cell<'_>]) -> Check<Option<bool>> {
-        let cmp = ColumnOp::Compare(op);
+    fn cell<'a>(&'a self, row: &[Cell<'a>]) -> Check<Cell<'a>> {
         Ok(match self {
-            Endpoint::Column(i) => cmp.compare(value, row.get(*i).ok_or("missing range bound")?),
-            Endpoint::Constant(bound) => cmp.compare(value, &bound.cell()),
+            Endpoint::Column(i) => borrowed(row.get(*i).ok_or("missing range bound")?),
+            Endpoint::Constant(bound) => bound.cell(),
         })
     }
 }
 
 enum Condition {
     Single(Option<Key>, Test),
-    Between(Endpoint, Endpoint),
+    Between { lo: Endpoint, hi: Endpoint, text: bool, negated: bool },
 }
 
 struct Predicate {
@@ -68,10 +67,22 @@ impl Outer {
                     test.truth(&computed)?
                 }
                 Condition::Single(None, test) => test.outer_truth(value)?,
-                Condition::Between(lo, hi) => {
-                    let lower = lo.compare(ComparisonOp::Ge, value, row)?;
-                    let upper = hi.compare(ComparisonOp::Le, value, row)?;
-                    crate::filter::combine_truth(lower, upper, false)
+                Condition::Between { lo, hi, text, negated } => {
+                    let low = lo.cell(row)?;
+                    let high = hi.cell(row)?;
+                    if *text {
+                        // Match Test::filter_range. A stored BLOB can only
+                        // be excluded directly from a bounded text span.
+                        let bounded = !*negated && matches!(low, Cell::Text(_)) && matches!(high, Cell::Text(_));
+                        let valid = |v: &Cell<'_>| matches!(v, Cell::Text(_) | Cell::Null);
+                        let above = bounded && matches!(value, Cell::Blob(_));
+                        if !valid(&low) || !valid(&high) || (!valid(value) && !above) {
+                            return Err("text range requires stored text");
+                        }
+                    }
+                    let lower = ColumnOp::Compare(ComparisonOp::Ge).compare(value, &low);
+                    let upper = ColumnOp::Compare(ComparisonOp::Le).compare(value, &high);
+                    crate::filter::combine_truth(lower, upper, false).map(|inside| inside != *negated)
                 }
             };
             let passes = truth == Some(!term.inverted);
@@ -607,6 +618,7 @@ fn filter_column(t: &mut Tokens<'_>, source: &Option<String>, names: &[String]) 
 fn endpoint(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], types: &[sql::Domain],
             domain: &sql::Domain, params: &[Cell<'_>], next: &mut usize, booleans: bool) -> Prepared<Endpoint> {
     if crate::scalar::starts(t, booleans) {
+        if domain.binary_text() { return Ok(Endpoint::Constant(sql::text_bound(t, params, next)?)); }
         let number = sql::range_bound(t, params, next, booleans)?;
         return Ok(Endpoint::Constant(match number { Some(n) => n.value(), None => Value::Null }));
     }
@@ -650,13 +662,16 @@ fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], typ
             let domain = types.get(slot).ok_or("missing subquery comparison type")?;
             let mut probe = Tokens { rest: t.rest };
             let negate = probe.eat("not");
-            let condition = if domain.numeric_column() && probe.eat("between") {
+            let condition = if (domain.numeric_column() || domain.binary_text()) && probe.eat("between") {
                 t.rest = probe.rest;
                 let lo = endpoint(t, source, names, types, domain, params, next, booleans)?;
                 t.expect("and")?;
                 let hi = endpoint(t, source, names, types, domain, params, next, booleans)?;
-                if negate { inversions += 1; }
-                Condition::Between(lo, hi)
+                match (lo, hi) {
+                    (Endpoint::Constant(a), Endpoint::Constant(b)) if domain.binary_text() =>
+                        Condition::Single(None, Test::text_between(a, b, negate)),
+                    (lo, hi) => Condition::Between { lo, hi, text: domain.binary_text(), negated: negate },
+                }
             } else if let Some(operator) = sql::column_operator(t, booleans)? {
                 let right = filter_column(t, source, names)?;
                 if !domain.comparable(types.get(right).ok_or("missing subquery comparison type")?) {

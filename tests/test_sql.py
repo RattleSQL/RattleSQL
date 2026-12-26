@@ -65,6 +65,23 @@ class QueryTests(DatabaseCase):
             self.cli(f"SELECT id FROM (SELECT id,n,r FROM numbers) q WHERE {expr}>0", error=True)
         self.cli("WITH q(n) AS (VALUES('3')) SELECT n FROM q WHERE n*2>0", error=True)
 
+    def test_derived_text_bounds(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,x TEXT,lo TEXT,hi TEXT,c TEXT COLLATE NOCASE)",
+                    512, [(1, "a\0b", "a\0a", "a\0c", "A"), (2, "é", "é", "雪", "x"),
+                          (3, "z", None, "a", ""), (4, None, "A", "Z", ""), (5, "a", "b", None, ""),
+                          (6, "a", "z", "a", ""), (7, "甲"*800, "", "甲"*800, "")])
+        q = "SELECT id FROM (SELECT id,x,lo,hi,c FROM t ORDER BY id LIMIT 7) q WHERE "
+        for expr in ("x BETWEEN lo AND q.hi", "x NOT BETWEEN lo AND hi", "NOT (x BETWEEN hi AND lo)",
+                     "x BETWEEN lo AND 'z'", "x NOT BETWEEN NULL AND hi", "x BETWEEN '' AND hi AND id>1"):
+            self.compare(q + expr + " ORDER BY id")
+        for bad in ("lo AND id", "c AND hi", "lo AND c", "lo AND x'41'", "lo AND bad.hi"):
+            self.cli(q + "x BETWEEN " + bad, error=True)
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,x TEXT,lo TEXT,hi TEXT,c TEXT);"
+                    "INSERT INTO t VALUES(1,x'42','A','Z','c');")
+        self.compare(q + "x BETWEEN lo AND hi")
+        for expr in ("x NOT BETWEEN lo AND hi", "lo BETWEEN x AND hi", "hi BETWEEN lo AND x"):
+            self.assertIn("stored text", self.cli(q + expr, error=True))
+
     def test_derived_between_columns(self):
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY,x INTEGER,lo REAL,hi INTEGER,label TEXT);
             INSERT INTO t VALUES(1,3,NULL,2,'3'),(2,3,NULL,4,'3'),(3,3,4,NULL,'3'),(4,3,2,NULL,'3'),

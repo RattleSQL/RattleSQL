@@ -256,6 +256,12 @@ def recursive_series(app, env, node, wheel, path, graph):
               for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
     if check(app, env, node, wheel, "Staff range", path, ranges) != 15:
         raise ValueError("changed employee range")
+    surnames = [(f"{hint}surnames", f"WITH staff AS {hint}(SELECT EmployeeId,FirstName,LastName "
+                 "FROM Employee ORDER BY EmployeeId LIMIT ?) SELECT EmployeeId,LastName FROM staff "
+                 "WHERE LastName BETWEEN FirstName AND ? ORDER BY EmployeeId LIMIT ?", [8, "T", 8])
+                for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
+    if check(app, env, node, wheel, "Surname range", path, surnames) != 9:
+        raise ValueError("changed surname range")
     # Chinook stores EmployeeId in the rowid and leaves the top manager's ReportsTo NULL.
     hierarchy = [
         ("team", "WITH team(n) AS (VALUES(?) UNION SELECT e.EmployeeId FROM Employee e JOIN team "

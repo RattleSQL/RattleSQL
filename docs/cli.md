@@ -1476,8 +1476,13 @@ in any combination, or two TEXT columns. Mixed text and numeric comparisons
 and columns computed by arithmetic are unsupported here.
 
 On main, either bound in `score BETWEEN minimum AND maximum` can come from
-an INTEGER or REAL column on the same row. You can also mix a column with
-a parameter, as in `EmployeeId BETWEEN ReportsTo AND ?`. A score of 8
+a column on the same row. Use INTEGER and REAL columns together, or use
+TEXT columns with BINARY collation. For example, `label BETWEEN lo AND hi`
+compares the full text, including bytes after an embedded NUL. A BLOB
+stored in a text bound raises an error.
+
+A parameter can replace either bound, as in `EmployeeId BETWEEN ReportsTo AND ?`.
+A score of 8
 passes `NOT BETWEEN minimum AND maximum` when the maximum is 7, even
 if the minimum is NULL. The known upper bound rules out a match.
 

@@ -1527,6 +1527,23 @@ class TypedParameters(unittest.TestCase):
                     args.append(rng.choice([args[0], args[1], 11]))
                 self.compare_page(ref, db, sql, args + [rng.randrange(9), rng.randrange(5)])
 
+    def test_derived_text_ranges(self):
+        bounds = ("q.state", "city", "?")
+        values = [None, "", "a", "a\0b", "a\0c", "é", "雪🪐", "甲"*800]
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as ref, \
+                closing(rattlesql.connect_image(self.image)) as db:
+            for hint in ("", "MATERIALIZED", "NOT MATERIALIZED"):
+                for value in ("state", "q.city"):
+                    for lo in bounds:
+                        for hi in bounds:
+                            for prefix, op in (("", ""), ("NOT ", ""), ("", "NOT "), ("NOT ", "NOT ")):
+                                sql = (f"WITH q AS {hint} (SELECT id,state,city FROM regions ORDER BY id LIMIT ?) "
+                                       f"SELECT id,state,city FROM q WHERE {prefix}({value} {op}BETWEEN {lo} AND {hi}) "
+                                       "AND id>=? ORDER BY id LIMIT ? OFFSET ?")
+                                for i, bound in enumerate(values):
+                                    args = [48] + ([bound] if lo == "?" else []) + ([values[-1-i]] if hi == "?" else [])
+                                    self.compare_page(ref, db, sql, args + [i, 12, i % 3])
+
     def test_derived_column_ranges(self):
         columns = ("id", "x", "q.y", "r")
         bounds = (*columns, "?")

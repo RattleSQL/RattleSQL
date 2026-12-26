@@ -567,7 +567,7 @@ pub fn range_bound(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, bo
     Ok(Some(numeric_bound(t, params, next, booleans)?))
 }
 
-fn text_bound(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Value> {
+pub fn text_bound(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Value> {
     checked_text_bound(projected_bound(t, params, next)?)
 }
 
@@ -1104,6 +1104,8 @@ impl Domain {
 
     // Derived expressions can accept numeric parameters without having
     // numeric affinity. Only compare known, compatible column affinities.
+    pub fn binary_text(&self) -> bool { self.text && self.binary() }
+
     pub fn numeric_column(&self) -> bool { self.integer || self.real }
 
     pub fn comparable(&self, other: &Domain) -> bool {

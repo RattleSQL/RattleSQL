@@ -445,6 +445,10 @@ def parameter_cases(path):
              "SELECT node FROM path", [1]),
             ("SELECT id,state,city FROM (SELECT id,state,city FROM regions) q "
              "WHERE NOT (q.state<city OR city IS NULL) ORDER BY id LIMIT ?", [12]),
+            ("WITH q AS (SELECT id,state,city FROM regions ORDER BY id LIMIT ?) "
+             "SELECT id FROM q WHERE state BETWEEN city AND ? ORDER BY id", [48, "a\0c"]),
+            ("SELECT id,city FROM (SELECT id,state,city FROM regions) q "
+             "WHERE city NOT BETWEEN ? AND state ORDER BY id LIMIT ?", [None, 10]),
             ("WITH q AS (SELECT id,x,y,r FROM pairs ORDER BY id LIMIT ?) "
              "SELECT id,x FROM q WHERE x BETWEEN y AND q.r ORDER BY id", [7]),
             ("SELECT id,r FROM (SELECT id,x,y,r FROM pairs) q WHERE r NOT BETWEEN ? AND x ORDER BY id", [None]),
@@ -2779,6 +2783,7 @@ DATA_ERRORS = [
      "SELECT n FROM q LIMIT 1", [0], "n"),
     ("WITH p(n) AS (VALUES(?) UNION SELECT child FROM broken_edge e JOIN p ON e.parent=p.n) "
      "SELECT n FROM p LIMIT 1", [1], "n"),
+    ("SELECT count(*) AS n FROM (SELECT state FROM mixed_states) q WHERE state BETWEEN state AND ?", ["Z"], "n"),
     ("SELECT sum(state BETWEEN ? AND ?) AS n FROM mixed_states", ["", "Z"], "n"),
     ("SELECT DISTINCT state>? AS later FROM mixed_states ORDER BY 1", ["CA"], "later"),
     ("SELECT count(*) AS n FROM mixed_states WHERE state>=?", ["CA"], "n"),
@@ -2870,6 +2875,8 @@ DATA_ERRORS = [
 
 
 REJECTED = [
+    ("WITH q AS (SELECT city,state FROM regions) SELECT city FROM q WHERE city BETWEEN state AND ?", [1]),
+    ("WITH q AS (SELECT city,state FROM regions) SELECT city FROM q WHERE city BETWEEN ? AND state", [b"a"]),
     ("WITH q AS (SELECT id,name FROM folders) SELECT id FROM q WHERE id BETWEEN name AND ?", [5]),
     ("WITH q AS (SELECT x,y FROM pairs) SELECT x FROM q WHERE x BETWEEN ? AND bad.y", [1]),
     ("WITH q AS (SELECT id,name FROM folders) SELECT id FROM q WHERE id=name LIMIT ?", [1]),

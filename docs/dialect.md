@@ -186,8 +186,9 @@ The [manager ID comparison](cli.md#reading-a-query-result) returns employees 2 t
 Employee 1 has a NULL manager. The CLI, Python, Node and pyturso match SQLite
 on all seven rows with either materialization hint or none.
 With `EmployeeId BETWEEN ReportsTo AND ?` and an upper bound of 6,
-each returns employees 2 through 6. The three range checks run separately
-from the fixed comparison.
+each returns employees 2 through 6. With `LastName BETWEEN FirstName AND 'T'`,
+the matches in employee ID order are Peacock, Park and Mitchell. These six
+range checks run separately from the fixed comparison.
 
 Two additional Chinook queries each run with both join orders and reversed
 equality operands. Employee 2’s team includes 2, 3, 4 and 5. The [chain](cli.md#following-edges)

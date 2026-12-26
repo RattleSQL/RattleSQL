@@ -173,6 +173,10 @@ def preview_probes(app, db):
     record("WITH RECURSIVE seq(x) AS (VALUES(?) UNION ALL SELECT x+1 FROM seq WHERE x<?), "
            "scaled(y) AS (SELECT x*? FROM seq), labeled(z) AS (SELECT printf('v=%d',y) FROM scaled) "
            "SELECT z FROM labeled", [1, 3, 10], [("v=10",), ("v=20",), ("v=30",)])
+    db.executescript("""CREATE TABLE bands(id INTEGER PRIMARY KEY,label TEXT,lo TEXT,hi TEXT);
+        INSERT INTO bands VALUES(1,'a','A','a'),(2,'b',NULL,'a'),(3,'é','a','雪');""")
+    record("WITH q AS (SELECT id,label,lo,hi FROM bands ORDER BY id LIMIT ?) "
+           "SELECT id FROM q WHERE label BETWEEN lo AND hi ORDER BY id", [3], [(1,), (3,)])
     for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED "):
         record(f"WITH page AS {hint}(SELECT id,parent FROM folders ORDER BY id LIMIT ?) "
                "SELECT id FROM page WHERE id BETWEEN parent AND ? ORDER BY id", [3, 1], [(0,)])
