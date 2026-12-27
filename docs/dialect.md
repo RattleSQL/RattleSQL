@@ -454,6 +454,14 @@ uses the same integer limits. It accepts the seven clock formats below
 and `%Y-%m-%d %H:%M`, `%Y-%m-%d %H:%M:%S` and `%Y-%m-%dT%H:%M:%S`.
 All 16 [calendar formats](#invoice-labels) also accept Unix seconds.
 
+[`strftime('%s', stamp)`](cli.md#export-unix-seconds) returns Unix seconds
+as text. It accepts the same inputs as `time()`, including Julian days.
+Use `'unixepoch'` for integer seconds. A timestamp one millisecond before
+1970 returns `'-1'`. Hour 24 advances the date once, so
+`1969-12-31 24:00` returns `'0'`. The reader rejects `subsec`, clock reads,
+fractions finer than milliseconds and disputed negative-century inputs.
+Text ordering of these results can differ from chronological order.
+
 SQLite versions disagree on some negative years. For Unix timestamp
 `-156805121932` (January 16, year −2999), SQLite 3.46.1 gives day 015
 and ISO week 02. SQLite 3.53.1 gives 016 and 03. RattleSQL rejects
@@ -469,6 +477,8 @@ The Unix clock checks add two Chinook queries (3 rows) and eleven
 event queries (115 rows), including a NULL group for missing or
 out-of-range timestamps. [Unix calendar reports](cli.md#find-the-week-of-a-unix-timestamp)
 add three Chinook queries (70 rows) and 18 event queries (189 rows).
+Exporting seconds adds two Chinook queries (356 rows) and three event
+queries (21 rows), including a round trip through integer timestamps.
 
 [Clock labels](cli.md#clock-labels) use the same inputs as `time()`.
 Choose `%H` for hours (00–24), `%M` for minutes and `%S` for whole seconds.

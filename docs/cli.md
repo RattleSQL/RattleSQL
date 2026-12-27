@@ -1443,6 +1443,22 @@ Invoices 350 and 351 both match midnight on March 31, 2025.
 Bind the timestamp as an integer. For just the clock reading,
 `time(-1, 'unixepoch')` returns `23:59:59`, one second before 1970.
 
+### Export Unix seconds
+
+A log records the timestamp `1743379200`. Which invoices share it?
+Convert the invoice dates to the same unit as the log.
+
+```sql
+SELECT InvoiceId, strftime('%s', InvoiceDate) AS seconds
+FROM Invoice
+WHERE strftime('%s', InvoiceDate) = '1743379200'
+ORDER BY InvoiceId;
+```
+
+Invoices 350 and 351 both return `'1743379200'`. Bind the log value as
+text for this comparison. Lowercase `%s` counts whole seconds since 1970.
+Uppercase `%S` gives the second within the minute, here `'00'`.
+
 ### Match an event by day
 
 What if the log records noon and the invoices record midnight? Compare

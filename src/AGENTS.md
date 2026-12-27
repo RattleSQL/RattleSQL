@@ -268,6 +268,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Share render_calendar between text and Unix inputs. Check disputed_century against the March-based
   year of January 1, using Thursday’s year for ISO weeks. Keep test_unix_calendar_century.
   Refuse conflicting negative century conversions in both. Check test_datetime_negative_century.
+  Normalize hour 24 before rendering %s. Drop fractions before subtracting the epoch so the last
+  millisecond of 1969 returns text "-1". Keep %s distinct from %S in test_strftime_epoch_seconds.
   Share render_clock with time() for strftime clock fields. Keep %M (minutes) separate from %m (months).
   Parse the format before the value and unixepoch after it, including lag offsets. Keep the modifier
   in grouping keys to distinguish Unix seconds from Julian days. Check test_strftime_unixepoch.

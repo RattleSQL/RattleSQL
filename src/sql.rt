@@ -2905,6 +2905,7 @@ pub(crate) fn time_format(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut us
         Value::Text(m) if m == "%Y-%m-%dT%H:%M:%S" => Shift::ClockLabel(Clock::IsoSecond),
         Value::Text(m) if m == "%H" => Shift::ClockLabel(Clock::Hour),
         Value::Text(m) if m == "%M" => Shift::ClockLabel(Clock::Minute),
+        Value::Text(m) if m == "%s" => Shift::ClockLabel(Clock::EpochSeconds),
         Value::Text(m) if m == "%S" => Shift::ClockLabel(Clock::Second),
         Value::Text(m) if m == "%H:%M" || m == "%R" => Shift::ClockLabel(Clock::Short),
         Value::Text(m) if m == "%H:%M:%S" || m == "%T" => Shift::ClockLabel(Clock::Full),

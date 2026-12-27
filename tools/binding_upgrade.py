@@ -221,6 +221,8 @@ def preview_probes(app, db):
            [-1, "unixepoch", 1709164800, "unixepoch"], [("1969-12-31 23:59:59", "00:00:00")])
     record("SELECT date(?,?) AS previous,date(?,?) AS leap",
            [-1, "unixepoch", 1709164800, "unixepoch"], [("1969-12-31", "2024-02-29")])
+    record("SELECT strftime(?,?) AS before_epoch,strftime(?,?) AS midnight",
+           ["%s", "1969-12-31 23:59:59.999", "%s", "1969-12-31 24:00"], [("-1", "0")])
     record("SELECT strftime(?,?,?) AS month,strftime(?,?,?) AS ordinal",
            ["%Y-%m", -1, "unixepoch", "%j", 1709164800, "unixepoch"], [("1969-12", "060")])
     record("SELECT strftime(?,?,?) AS issued,strftime(?,?,?) AS clock",

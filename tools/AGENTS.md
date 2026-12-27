@@ -226,6 +226,8 @@
   Compare both driver sources and CLI statistics with `make catalogue` before reporting their costs.
   Exclude schema traversal and distinguish logical page visits from disk I/O. Compare [the rows](../site/rows.json)
   with SQLite, including headers when the result is empty. Keep Chinook attribution with the published data.
+- In turso_compare.py, run check() against a table on a disposable snapshot. Constant-only SELECTs
+  lack the page statistics required by catalogue.measure. See the midnight case in clock_reports.
 - Use the same `catalogue.measure` checks for [issues and airports](workloads.py). Keep previous requests
   fixed. Run `make workloads-record`, inspect results and counters in `site/workloads.json`, then run
   `make workloads` on the recorded report. The first failed request must never hide a later wrong answer.

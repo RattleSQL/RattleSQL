@@ -310,6 +310,25 @@ class Functions(DatabaseCase):
         for group in ("time(s)", "time(s,'0 seconds')", "datetime(s,'unixepoch')"):
             self.cli(f"SELECT time(s,'unixepoch'),count(*) FROM t GROUP BY {group}", error=True)
 
+    def test_strftime_epoch_seconds(self):
+        # Turso's strftime-seconds-since-epoch and strftime-at-1-millisecond-before-epochtime.
+        stamps = ["2025-01-23T13:14:30.567", "1969-12-31T23:59:59.999", "1970-01-01 00:00:00.001",
+                  "1970-01-01 00:59:59.999+01:00", "1969-12-31 23:00-01:00", "24:00", "24:59:59Z",
+                  "2024-01-28 24:00", "2024-01-29 24:00", "2024-02-29 24:00", "0000-01-01",
+                  "-4713-11-24 12:00", "9999-12-31 23:59:59", "9999-12-31 24:00",
+                  0, 2440587.5, 2460083, 5373484.5, "bad", None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(stamps)))
+        self.compare("SELECT strftime('%s','1969-12-31T23:59:59.999'),typeof(strftime('%s',0))",
+                     "SELECT id,strftime('%s',s),strftime('%S',s) FROM t ORDER BY id",
+                     "SELECT strftime('%s',s),count(*) FROM t GROUP BY strftime('%s',s) ORDER BY 1",
+                     "SELECT id FROM t WHERE strftime('%s',s)='-1' ORDER BY id",
+                     "SELECT strftime('%s',max(s)) FROM t WHERE id<3",
+                     "SELECT id,strftime('%s',lag(s) OVER (ORDER BY id)) FROM t ORDER BY id",
+                     "SELECT strftime('%s',-1,'unixepoch'),strftime('%s',253402300800,'unixepoch')")
+        for arg in ("'now'", "'-0200-03-01'", "'23:59:59.9995'", "x'31'", "0,'subsec'"):
+            self.cli(f"SELECT strftime('%s',{arg})", error=True)
+        self.cli("SELECT strftime('%s',s),count(*) FROM t GROUP BY strftime('%S',s)", error=True)
+
     def test_strftime_unixepoch(self):
         stamps = [-(2**63), -210866760001, -210866760000, -62167219201, -62167219200, -1, 0,
                   3661, 86399, 86400, 1709164800, 253402300799, 253402300800, 2**63-1, None]

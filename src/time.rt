@@ -2,11 +2,15 @@
 // Julian day, explicit Unix seconds, a clock reading or a calendar date with an optional time.
 use crate::{Cell, Check, Value};
 
+const EPOCH: i64 = 210_866_760_000; // seconds from Julian day zero to 1970-01-01 UTC
 const DAY: i64 = 86_400;
 const END_MS: i64 = 464_269_060_800_000; // midnight after 9999-12-31
 
 #[derive(PartialEq, Clone, Copy)]
-pub enum Clock { Hour, Minute, Second, Short, Full, DateMinute, DateSecond, IsoSecond, Date, Time(Option<i64>), DateTime(Option<i64>) }
+pub enum Clock {
+    Hour, Minute, Second, EpochSeconds, Short, Full, DateMinute, DateSecond, IsoSecond,
+    Date, Time(Option<i64>), DateTime(Option<i64>),
+}
 
 pub const TIME: Shift = Shift::ClockLabel(Clock::Time(None));
 pub const DATETIME: Shift = Shift::ClockLabel(Clock::DateTime(None));
@@ -53,7 +57,12 @@ pub fn clock_offset(base: Shift, modifier: Value) -> Check<Shift> {
 
 fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value> {
     // An explicit zero normalizes hour 24, unlike an omitted modifier.
-    let offset = match format { Clock::Time(seconds) | Clock::DateTime(seconds) => seconds, _ => None };
+    let offset = match format {
+        Clock::Time(seconds) | Clock::DateTime(seconds) => seconds,
+        // %s needs the normalized instant even when SQLite displays hour 24.
+        Clock::EpochSeconds => Some(0),
+        _ => None,
+    };
     let reading = match cell {
         Cell::Null => None,
         Cell::Integer(n) => julian(*n as f64, offset)?,
@@ -73,7 +82,7 @@ fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value>
                 // SQLite versions disagree on rounding .9995 with offsets.
                 if input.fine { return Err("time supports up to millisecond precision"); }
                 if input.negative_century && matches!(result, Some((_, _, written)) if offset.is_some() || !written || !input.early_day)
-                    && matches!(format, Clock::DateTime(_) | Clock::DateMinute | Clock::DateSecond | Clock::IsoSecond) {
+                    && matches!(format, Clock::EpochSeconds | Clock::DateTime(_) | Clock::DateMinute | Clock::DateSecond | Clock::IsoSecond) {
                     return Err("SQLite versions disagree on this negative century date");
                 }
                 result.and_then(|(instant, seconds, _)| {
@@ -114,6 +123,8 @@ fn render_clock(format: Clock, jd: i64, n: i64, room: &mut usize) -> Check<Value
             let sep = if format == Clock::IsoSecond { 'T' } else { ' ' };
             format!("{:04}-{:02}-{:02}{}{:02}:{:02}:{:02}", year, month, day, sep, hour, minute, second)
         }
+        // Drop milliseconds before subtracting the epoch so 1969-12-31 23:59:59.999 yields -1.
+        Clock::EpochSeconds => (jd * DAY + n - DAY / 2 - EPOCH).to_string(),
         Clock::Hour => format!("{:02}", hour),
         Clock::Minute => format!("{:02}", minute),
         Clock::Second => format!("{:02}", second),
@@ -368,7 +379,6 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
         let Cell::Integer(seconds) = value else { return Err("unixepoch requires integer seconds"); };
         // Julian days start at noon. Check the input before adding the epoch
         // so even i64 extremes return NULL without overflow or float rounding.
-        const EPOCH: i64 = 210_866_760_000;
         if !(-EPOCH..END_MS / 1000 - EPOCH).contains(seconds) { return Ok(Value::Null); }
         let midnight = *seconds + EPOCH + DAY / 2;
         let (jd, clock) = (midnight / DAY, midnight % DAY);

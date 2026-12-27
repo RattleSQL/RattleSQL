@@ -273,6 +273,14 @@ def clock_reports(app, env, node, wheel, music, path):
                      ["%Y-%m-%d", "%G-W%V", "%G-W%V", 1609459200, "unixepoch"]))
     if check(app, env, node, wheel, "Unix invoices", music, calendar) != 70:
         raise ValueError("changed Unix calendar invoice results")
+    exported = [
+        ("totals", "SELECT strftime(?,InvoiceDate) AS seconds,count(*) AS n FROM Invoice GROUP BY 1 ORDER BY 1",
+         ["%s"]),
+        ("match", "SELECT InvoiceId,strftime(?,InvoiceDate) AS seconds FROM Invoice "
+         "WHERE strftime(?,InvoiceDate)=? ORDER BY InvoiceId", ["%s", "%s", "1743379200"]),
+    ]
+    if check(app, env, node, wheel, "Invoice seconds", music, exported) != 356:
+        raise ValueError("changed invoice seconds")
     stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "23:30-01:00",
               "24:00", "24:59:59Z", "00:30:15", "2024-02-29", None, "bad"]
     with closing(sqlite3.connect(path)) as db:
@@ -282,6 +290,8 @@ def clock_reports(app, env, node, wheel, music, path):
         seconds = [-210866760001, -210866760000, -62167219200, -1, 0, 1, 2460083,
                    1709164800, 253402300799, 253402300800, None]
         db.executemany("INSERT INTO epochs(stamp) VALUES(?)", [(s,) for s in seconds])
+        db.execute("CREATE TABLE boundary(id INTEGER PRIMARY KEY,prior TEXT,midnight TEXT)")
+        db.execute("INSERT INTO boundary VALUES(1,'1969-12-31T23:59:59.999','1969-12-31 24:00')")
         db.execute("CREATE TABLE historical(id INTEGER PRIMARY KEY,stamp TEXT)")
         db.execute("INSERT INTO historical VALUES(1,'-0001-06-15 12:30:45')")
         db.commit()
@@ -359,6 +369,14 @@ def clock_reports(app, env, node, wheel, music, path):
                   "GROUP BY 1 ORDER BY 1", [fmt, "unixepoch"]) for fmt in ("%Y-%m", "%w"))
     if check(app, env, node, wheel, "Unix calendar", path, dates) != 189:
         raise ValueError("changed Unix calendar results")
+    exported = [
+        ("events", "SELECT id,strftime(?,stamp) AS seconds FROM events ORDER BY id", ["%s"]),
+        ("round trip", "SELECT id,strftime(?,stamp,?) AS seconds FROM epochs ORDER BY id", ["%s", "unixepoch"]),
+        ("midnight", "SELECT strftime(?,prior) AS before_epoch,strftime(?,midnight) AS at_epoch FROM boundary",
+         ["%s", "%s"]),
+    ]
+    if check(app, env, node, wheel, "Event seconds", path, exported) != 21:
+        raise ValueError("changed event seconds")
 
 
 def recursive_series(app, env, node, wheel, path, graph):
