@@ -310,6 +310,28 @@ class Functions(DatabaseCase):
         for group in ("time(s)", "time(s,'0 seconds')", "datetime(s,'unixepoch')"):
             self.cli(f"SELECT time(s,'unixepoch'),count(*) FROM t GROUP BY {group}", error=True)
 
+    def test_strftime_unixepoch(self):
+        stamps = [-(2**63), -210866760001, -210866760000, -62167219201, -62167219200, -1, 0,
+                  3661, 86399, 86400, 1709164800, 253402300799, 253402300800, 2**63-1, None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s INTEGER)", rows=list(enumerate(stamps)))
+        formats = ["%H", "%M", "%S", "%H:%M", "%H:%M:%S", "%Y-%m-%d %H:%M",
+                   "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"]
+        if sqlite3.sqlite_version_info >= (3, 46):
+            formats.extend(["%R", "%T"])
+        for fmt in formats:
+            self.compare(f"SELECT id,strftime('{fmt}',s,'unixepoch') FROM t ORDER BY id")
+        self.compare("SELECT strftime('%H',0,'UNIXEPOCH'),strftime('%H',0),strftime(NULL,0,'unixepoch')",
+                     "SELECT strftime('%H',s,'unixepoch'),count(*) FROM t GROUP BY strftime('%H',s,'unixepoch') ORDER BY 1",
+                     "SELECT id FROM t WHERE strftime('%M',s,'unixepoch')='00' ORDER BY strftime('%S',s,'unixepoch'),id",
+                     "SELECT strftime('%H:%M',max(s),'unixepoch') FROM t WHERE s<0",
+                     "SELECT id,strftime('%S',lag(s) OVER (ORDER BY id),'unixepoch') FROM t ORDER BY id")
+        for group in ("strftime('%H',s)", "strftime('%M',s,'unixepoch')", "time(s,'unixepoch')"):
+            self.cli(f"SELECT strftime('%H',s,'unixepoch'),count(*) FROM t GROUP BY {group}", error=True)
+        for args in ("'%H',s,'auto'", "'%H',s,'1 hour'", "'%H',s,'unixepoch','1 hour'", "'%m',s,'unixepoch'"):
+            self.cli(f"SELECT strftime({args}) FROM t WHERE id<0", error=True)
+        for arg in ("'1'", "1.5", "x'31'"):
+            self.cli(f"SELECT strftime('%H',{arg},'unixepoch')", error=True)
+
     def test_unixepoch_dates(self):
         stamps = [-(2**63), -210866760001, -210866760000, -62167219201, -62167219200, -1, 0,
                   86399, 86400, 1709164800, 253402300799, 253402300800, 2**63-1, None]

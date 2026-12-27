@@ -527,7 +527,7 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
             else { crate::sql::time_format(t, params, next)? };
         let before = *next;
         let value = evaluate(t, params, next, state, depth+1, active)?;
-        if (datetime || time) && t.eat(",") {
+        if t.eat(",") {
             let start = *next;
             let modifier = evaluate(t, params, next, state, depth+1, active)?;
             if active {

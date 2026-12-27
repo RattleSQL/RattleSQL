@@ -1444,6 +1444,24 @@ The noon event still matches invoices 350 and 351 on March 31.
 For a daily report, group by `date(InvoiceDate)`. The 412 invoices
 fall on 354 different dates.
 
+### Match an event by minute
+
+A log entry arrives 59 seconds after midnight. Which Chinook invoices
+were issued in the same UTC minute? Include the date in both formats
+so midnight on another day cannot match.
+
+```sql
+SELECT InvoiceId, strftime('%Y-%m-%dT%H:%M:%S', InvoiceDate) AS issued
+FROM Invoice
+WHERE strftime('%Y-%m-%d %H:%M', InvoiceDate)
+    = strftime('%Y-%m-%d %H:%M', 1743379259, 'unixepoch')
+ORDER BY InvoiceId;
+```
+
+Invoices 350 and 351 both show `2025-03-31T00:00:00`.
+For an hourly count across days, group integer timestamps by
+`strftime('%H', stamp, 'unixepoch')`. The result uses UTC hours 00 to 23.
+
 ### Daily reminder schedule
 
 How many reminders go out at each hour and minute? Group by the UTC

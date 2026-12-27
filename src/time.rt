@@ -21,15 +21,19 @@ fn offset_count(count: &str, limit: i64) -> Option<i64> {
 const DAY_LIMIT: i64 = 5_373_485;
 
 pub fn clock_offset(base: Shift, modifier: Value) -> Check<Shift> {
-    let error = "time and datetime expect unixepoch or an integer day, hour, minute or second offset";
+    let clock = matches!(base, TIME | DATETIME);
+    let error = if clock { "time and datetime expect unixepoch or an integer day, hour, minute or second offset" }
+        else { "strftime supports unixepoch only for clock and timestamp formats" };
     if matches!(modifier, Value::Null) { return Ok(Shift::Null); }
     let Value::Text(text) = modifier else { return Err(error); };
     if text.eq_ignore_ascii_case("unixepoch") {
         return match base {
             Shift::ClockLabel(format) => Ok(Shift::UnixEpoch(format)),
+            Shift::Null => Ok(Shift::Null),
             _ => Err(error),
         };
     }
+    if !clock { return Err(error); }
     let (count, unit) = text.split_once(' ').ok_or(error)?;
     let unit = unit.strip_suffix('s').or_else(|| unit.strip_suffix('S')).unwrap_or(unit);
     let (scale, limit) = if unit.eq_ignore_ascii_case("day") { (DAY, DAY_LIMIT) }

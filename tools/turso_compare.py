@@ -255,6 +255,16 @@ def clock_reports(app, env, node, wheel, music, path):
     ]
     if check(app, env, node, wheel, "Unix invoice days", music, invoice_days) != 356:
         raise ValueError("changed daily invoice results")
+    invoice_hours = [
+        ("hourly", "SELECT strftime(?,InvoiceDate) AS hour,count(*) AS n FROM Invoice "
+         "WHERE strftime(?,InvoiceDate)>=strftime(?,?,?) GROUP BY 1 ORDER BY 1",
+         ["%H", minute, minute, 1743379200, "unixepoch"]),
+        ("same minute", "SELECT InvoiceId,strftime(?,InvoiceDate) AS issued FROM Invoice "
+         "WHERE strftime(?,InvoiceDate)=strftime(?,?,?) ORDER BY InvoiceId",
+         [iso, minute, minute, 1743379259, "unixepoch"]),
+    ]
+    if check(app, env, node, wheel, "Unix invoice hours", music, invoice_hours) != 3:
+        raise ValueError("changed hourly invoice results")
     stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "23:30-01:00",
               "24:00", "24:59:59Z", "00:30:15", "2024-02-29", None, "bad"]
     with closing(sqlite3.connect(path)) as db:
@@ -327,6 +337,12 @@ def clock_reports(app, env, node, wheel, music, path):
     ]
     if check(app, env, node, wheel, "Unix event days", path, days) != 21:
         raise ValueError("changed Unix event days")
+    labels = [(fmt, "SELECT id,strftime(?,stamp,?) AS label FROM epochs ORDER BY id", [fmt, "unixepoch"])
+              for fmt in ("%H", "%M", "%S", "%H:%M", "%H:%M:%S", "%R", "%T", minute, second, iso)]
+    labels.append(("hourly", "SELECT strftime(?,stamp,?) AS hour,count(*) AS n FROM epochs GROUP BY 1 ORDER BY 1",
+                   ["%H", "unixepoch"]))
+    if check(app, env, node, wheel, "Unix event hours", path, labels) != 115:
+        raise ValueError("changed Unix clock labels")
 
 
 def recursive_series(app, env, node, wheel, path, graph):

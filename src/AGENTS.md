@@ -266,7 +266,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Keep date and datetime distinct from strftime in key identity. Both pad the year magnitude after the sign.
   Check test_unixepoch_dates for the last second of year -0001 and grouping across UTC midnight.
   Refuse conflicting negative century conversions in both. Check test_datetime_negative_century.
-  Share clock_label with time() for strftime clock fields. Keep %M (minutes) separate from %m (months).
+  Share render_clock with time() for strftime clock fields. Keep %M (minutes) separate from %m (months).
+  Parse the format before the value and unixepoch after it, including lag offsets. Keep the modifier
+  in grouping keys to distinguish Unix seconds from Julian days. Check test_strftime_unixepoch.
   Keep the day and clock together through offset conversion. At hour 24 only explicit dates can retain
   days 1..28. Compare bare 24:00 with January 28 and 29 in test_strftime_timestamp.
   Compare %R and %T on SQLite 3.46+ in test_time_matrix and keep non-midnight events in clock_reports.

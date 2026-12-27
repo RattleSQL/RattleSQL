@@ -964,7 +964,7 @@ fn temporal_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope,
     let format = if strftime { Some(time_format(&mut probe, params, next)?) } else { None };
     if scalar::starts(&probe, visible.booleans && unshadowed(table)) { return Err(PrepareError::Sql("expected date or time column")); }
     let slot = key_slot(&mut probe, table, visible, KeyUse::Input)?;
-    let op = Key::Date(if let Some(fmt) = format { fmt }
+    let op = Key::Date(if let Some(fmt) = format { clock_shift(fmt, &mut probe, params, next)? }
         else if date { date_shift(&mut probe, params, next)? }
         else {
             let base = if datetime { crate::time::DATETIME } else { crate::time::TIME };
@@ -1110,7 +1110,7 @@ pub fn text_filter_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usiz
     if scalar::starts(&call, booleans) { return Err(PrepareError::Sql("expected a column argument")); }
     let slot = column(&mut call)?;
     let op = match op {
-        TextCall::Date(base @ (crate::time::DATETIME | crate::time::TIME)) =>
+        TextCall::Date(base) if !date =>
             TextCall::Date(clock_shift(base, &mut call, params, next)?),
         TextCall::Date(_) if date => TextCall::Date(date_shift(&mut call, params, next)?),
         other => other,
@@ -2409,7 +2409,7 @@ fn predicate_argument(t: &Tokens<'_>) -> bool {
 fn function_modifier(calc: &mut Calculation, t: &mut Tokens<'_>, params: &[Cell<'_>],
                      next: &mut usize) -> Prepared<()> {
     if let Calculation::Key(Key::Date(shift)) = calc {
-        if matches!(*shift, crate::time::DATETIME | crate::time::TIME) {
+        if matches!(*shift, crate::time::Shift::ClockLabel(_) | crate::time::Shift::Null) {
             *shift = clock_shift(*shift, t, params, next)?;
         } else if *shift == crate::time::Shift::Unmodified {
             *shift = date_shift(t, params, next)?;
@@ -2446,8 +2446,13 @@ fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pre
     let mut math = WindowCalc::Direct;
     let mut prefix = Tokens { rest: probe.rest };
     let mut first = used;
+    let mut formatted = Tokens { rest: probe.rest };
     if let Some(calc) = unary_function(&mut probe) {
         math = WindowCalc::Function(calc);
+    } else if formatted.eat("strftime") && formatted.eat("(") {
+        let format = time_format(&mut formatted, params, &mut used)?;
+        probe = formatted;
+        math = WindowCalc::Function(Calculation::Key(Key::Date(format)));
     } else if let Ok(other) = window_arg(&mut prefix, params, &mut first) {
         if let Ok(op) = prefix.next() {
             if scalar::arithmetic_op(op) {
@@ -3056,12 +3061,13 @@ pub fn projection(t: &mut Tokens<'_>, params: &[Cell<'_>],
     }
     let strftime = t.eat("strftime");
     if (strftime || t.eat("printf") || t.eat("format")) && t.eat("(") {
-        let calc = if strftime { Calculation::Key(Key::Date(time_format(t, params, next)?)) }
+        let mut calc = if strftime { Calculation::Key(Key::Date(time_format(t, params, next)?)) }
             else { Calculation::Format(integer_format(t, params, next)?) };
         let mut arg = projected_operand(t, params, next, false)?;
         if matches!(arg.kind, Kind::Key) && arg.field.column.is_none() {
             return Err(PrepareError::Sql("expected a column or aggregate"));
         }
+        function_modifier(&mut calc, t, params, next)?;
         t.expect(")")?;
         arg.expression = saved[..saved.len()-t.rest.len()].trim_start().to_string();
         arg.label = alias(t, false)?;

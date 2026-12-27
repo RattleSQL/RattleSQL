@@ -448,10 +448,18 @@ through 253402300799 return NULL. The reader rejects text, REAL and BLOB
 inputs in Unix mode, including numeric strings. Chained Unix modifiers
 and `auto` remain unsupported.
 
+[`strftime(format, seconds, 'unixepoch')`](cli.md#match-an-event-by-minute)
+uses the same integer limits. It accepts the seven clock formats below
+and `%Y-%m-%d %H:%M`, `%Y-%m-%d %H:%M:%S` and `%Y-%m-%dT%H:%M:%S`.
+Calendar-only formats such as `%m` still reject this modifier.
+
 Outside the fixed benchmark, `make turso-compare` compares two Chinook
 queries (5 rows) and three event queries (17 rows) with SQLite through
 the CLI, Python, Node and pyturso 0.8.4. [Matching by day](cli.md#match-an-event-by-day)
 adds two Chinook queries (356 rows) and three event queries (21 rows).
+The Unix clock checks add two Chinook queries (3 rows) and eleven
+event queries (115 rows), including a NULL group for missing or
+out-of-range timestamps.
 
 [Clock labels](cli.md#clock-labels) use the same inputs as `time()`.
 Choose `%H` for hours (00–24), `%M` for minutes and `%S` for whole seconds.
