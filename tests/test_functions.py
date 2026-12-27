@@ -293,6 +293,23 @@ class Functions(DatabaseCase):
         for arg in ("'now'", "'23:59:59.9995+02:00'", "x'00'", "s,'localtime'"):
             self.cli(f"SELECT strftime('%Y-%m-%d %H:%M:%S',{arg}) FROM t", error=True)
 
+    def test_unixepoch_modifier(self):
+        stamps = [-(2**63), -210866760001, -210866760000, -62167219200, -1, 0, 1, 2460083,
+                  1709164800, 253402300799, 253402300800, 2**63-1, None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s INTEGER)", rows=list(enumerate(stamps)))
+        self.compare("SELECT datetime(0,'unixepoch'),time(1,'UNIXEPOCH'),datetime(0),time(1)",
+                     "SELECT id,datetime(s,'unixepoch'),time(s,'unixepoch') FROM t ORDER BY id",
+                     "SELECT time(s,'unixepoch'),count(*) FROM t GROUP BY time(s,'unixepoch') ORDER BY 1",
+                     "SELECT id FROM t WHERE datetime(s,'unixepoch')<datetime(0,'unixepoch') ORDER BY id",
+                     "SELECT datetime(max(s),'unixepoch') FROM t WHERE s<0",
+                     "SELECT id,time(lag(s) OVER (ORDER BY id),'unixepoch') FROM t ORDER BY id")
+        for arg in ("'1'", "1.5", "x'31'", "'now'"):
+            self.cli(f"SELECT time({arg},'unixepoch')", error=True)
+        for args in ("'unixepoch','1 hour'", "'start of day','unixepoch'"):
+            self.cli(f"SELECT datetime(s,{args}) FROM t WHERE id<0", error=True)
+        for group in ("time(s)", "time(s,'0 seconds')", "datetime(s,'unixepoch')"):
+            self.cli(f"SELECT time(s,'unixepoch'),count(*) FROM t GROUP BY {group}", error=True)
+
     def test_datetime(self):
         stamps = ["-0001-06-15 12:30:45", "0000-01-01 00:00+01:00", "2024-01-28 24:30",
                   "2024-01-29 24:30", "2024-02-31", "2024-03-01T00:30:45+01:00",
@@ -304,7 +321,7 @@ class Functions(DatabaseCase):
                      "SELECT id FROM t WHERE datetime(s)=datetime('2024-02-29 23:30:45') ORDER BY id",
                      "SELECT id FROM t ORDER BY datetime(s),id LIMIT 5",
                      "SELECT datetime(max(s)) FROM t WHERE id<3")
-        for args in ("", "'now'", "'subsec'", "x'00'", "'23:59:59.9995+02:00'", "0,'unixepoch'"):
+        for args in ("", "'now'", "'subsec'", "x'00'", "'23:59:59.9995+02:00'", "0,'auto'"):
             self.cli(f"SELECT datetime({args})", error=True)
         self.cli("SELECT datetime(s,'start of day') FROM t WHERE id<0", error=True)
         self.cli("SELECT datetime(s),count(*) FROM t GROUP BY strftime('%Y-%m-%d %H:%M:%S',s)", error=True)
@@ -371,7 +388,7 @@ class Functions(DatabaseCase):
         self.compare("WITH q AS (SELECT id,time AS stamp FROM t ORDER BY id LIMIT 8 OFFSET 1) "
                      "SELECT id FROM q WHERE time(stamp) IS NULL OR time(stamp)>='22:30:45' ORDER BY id",
                      "SELECT id FROM (SELECT id,time FROM t) q WHERE time IS NULL")
-        for arg in ("bad.time", "rowid", "time,'unixepoch'", "", "NULL", "1+time"):
+        for arg in ("bad.time", "rowid", "time,'auto'", "", "NULL", "1+time"):
             self.cli(f"SELECT id FROM (SELECT id,time FROM t) q WHERE time({arg}) IS NULL", error=True)
         for value in ("now", "subsec", "12:00:00.1234", b"12:00"):
             self.create("CREATE TABLE t(s)", rows=[(value,)])
@@ -645,7 +662,7 @@ class Functions(DatabaseCase):
 
     def test_time_errors(self):
         for arg in ("", "'now'", "'NoW'", "'subsec'", "'subsecond'", "'23:59:59.9995+02:00'",
-                    "'12:00', '+0.5 hours'", "1,'unixepoch'", "X'31323A3030'", "0.000011568287037"):
+                    "'12:00', '+0.5 hours'", "1,'auto'", "X'31323A3030'", "0.000011568287037"):
             self.cli(f"SELECT time({arg})", error=True)
         for value in ["now", "subsec", "12:00:00.1234", b"12:00"]:
             self.create("CREATE TABLE t(s)", rows=[(value,)])

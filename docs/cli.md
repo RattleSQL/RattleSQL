@@ -1411,6 +1411,23 @@ ORDER BY InvoiceId;
 Chinook invoices 350 and 351 start at midnight. Both reminders fall on
 the previous day at `2025-03-30 23:00:00` UTC.
 
+### Unix seconds
+
+Which Chinook invoices match a timestamp from an event log? If the log
+stores seconds since January 1, 1970 UTC, use the `unixepoch` modifier.
+Convert both sides to UTC text before comparing them.
+
+```sql
+SELECT InvoiceId, InvoiceDate
+FROM Invoice
+WHERE datetime(InvoiceDate) = datetime(1743379200, 'unixepoch')
+ORDER BY InvoiceId;
+```
+
+Invoices 350 and 351 both match midnight on March 31, 2025.
+Bind the timestamp as an integer. For just the clock reading,
+`time(-1, 'unixepoch')` returns `23:59:59`, one second before 1970.
+
 ### Daily reminder schedule
 
 How many reminders go out at each hour and minute? Group by the UTC

@@ -308,6 +308,9 @@ def parameter_cases(path):
             CREATE TABLE dates(id INTEGER PRIMARY KEY,stamp TEXT);
             INSERT INTO dates VALUES(1,'2024-03-01T00:30+01:00'),(2,'2023-12-31 23:30-02:00'),
                 (3,'2024-02-29'),(4,NULL),(5,'2024-01-32'),(6,'2024-01-28 24:00'),(7,'2024-01-29 24:00');
+            CREATE TABLE epochs(id INTEGER PRIMARY KEY, stamp INTEGER);
+            INSERT INTO epochs(stamp) VALUES(-210866760001),(-210866760000),(-1),(0),(1),(2460083),
+                (1709164800),(253402300799),(253402300800),(NULL);
             CREATE TABLE clocks(id INTEGER PRIMARY KEY, stamp);
             INSERT INTO clocks VALUES(1,'23:30:45-03:00'),(2,'01:30:45+03:00'),(3,'2026-11-19'),
                 (4,NULL),(5,'invalid'),(6,2460082),(7,2460082.2),(8,'12:00:00.123Z'),(9,'24:00');
@@ -1285,6 +1288,13 @@ def parameter_cases(path):
             ("WITH q AS (SELECT id,stamp FROM dates ORDER BY id LIMIT ?) SELECT id,date(stamp,?,?,?) AS closing FROM q "
              "WHERE date(q.stamp,?,?)=? ORDER BY id LIMIT ?",
              [7, "start of month", "+2 months", "-1 day", "start of month", "-1 month", "2024-01-01", 2]),
+            ("SELECT datetime(?,?) AS issued,time(?,?) AS clock", [-1, "unixepoch", 1, "UNIXEPOCH"]),
+            ("SELECT datetime(?,?),datetime(?,?)", [-(2**63), "unixepoch", 2**63-1, "unixepoch"]),
+            ("SELECT id,datetime(stamp,?),time(stamp,?) FROM epochs ORDER BY id", ["unixepoch", "unixepoch"]),
+            ("SELECT time(stamp,?) AS clock,count(*) FROM epochs GROUP BY 1 ORDER BY 1", ["unixepoch"]),
+            ("WITH q AS (SELECT id,stamp FROM epochs ORDER BY id LIMIT ?) SELECT id,datetime(stamp,?) AS issued FROM q "
+             "WHERE time(q.stamp,?)=? ORDER BY id LIMIT ?", [9, "unixepoch", "unixepoch", "00:00:00", 3]),
+            ("SELECT id,datetime(lag(stamp,?) OVER (ORDER BY id),?) FROM epochs ORDER BY id", [1, "unixepoch"]),
             ("SELECT time(?,?) AS reminder", ["10:00", "+1 hour"]),
             ("SELECT time(?,?),time(?,?)", ["24:00", "0 days", "12:00", None]),
             ("SELECT id,time(stamp,?),time(stamp,?) FROM clocks ORDER BY id", ["+90 minutes", "-2 hours"]),
@@ -2944,6 +2954,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
+    ("WITH q AS (SELECT id,stamp FROM clocks) SELECT id FROM q WHERE time(stamp,?) IS NULL", ["unixepoch"], "id"),
+    ("SELECT datetime(stamp,?) AS issued FROM clocks WHERE id=7", ["unixepoch"], "issued"),
     ("WITH q AS (SELECT state FROM mixed_states WHERE state=?) "
      "SELECT state FROM q WHERE state LIKE concat('%',state,'%')", [b"CA"], "state"),
     ("WITH q(n) AS (VALUES(?)) SELECT n FROM q WHERE n*2>0", ["3"], "n"),
@@ -3058,7 +3070,7 @@ DATA_ERRORS = [
 
 
 REJECTED = [
-    ("WITH q AS (SELECT id,stamp FROM clocks) SELECT id FROM q WHERE time(stamp,?) IS NULL", ["unixepoch"]),
+    ("WITH q AS (SELECT id,stamp FROM clocks) SELECT id FROM q WHERE time(stamp,?) IS NULL", ["auto"]),
     ("WITH q AS (SELECT id,stamp FROM clocks) SELECT id FROM q WHERE time(stamp)>?", [42]),
     ("WITH q AS (SELECT id FROM pairs) SELECT id FROM q WHERE typeof(rowid)=?", ["integer"]),
     ("SELECT id FROM sample WHERE typeof(raw,id)=?", ["blob"]),
@@ -3514,7 +3526,10 @@ REJECTED = [
     ("SELECT datetime(?)", ["now"]),
     ("SELECT datetime(?)", ["-0200-03-29"]),
     ("SELECT datetime(?)", ["23:59:59.9995+02:00"]),
-    ("SELECT datetime(stamp,?) FROM clocks WHERE id<0", ["unixepoch"]),
+    ("SELECT datetime(?,?)", ["123", "unixepoch"]),
+    ("SELECT time(?,?)", [b"1", "unixepoch"]),
+    ("SELECT datetime(stamp,?,?) FROM epochs WHERE id<0", ["1 day", "unixepoch"]),
+    ("SELECT datetime(stamp,?) FROM clocks WHERE id<0", ["auto"]),
     ("SELECT id FROM dates WHERE datetime(stamp,?) IS NULL", ["start of day"]),
     ("SELECT date(?,?)", ["2024-01-01", "weekday 1.5"]),
     ("SELECT date(stamp,?) FROM dates WHERE id<0", ["start of week"]),

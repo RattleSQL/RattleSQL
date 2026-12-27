@@ -239,11 +239,23 @@ def clock_reports(app, env, node, wheel, music, path):
     ]
     if check(app, env, node, wheel, "Reminder clocks", music, schedule) != 4:
         raise ValueError("changed reminder clocks")
+    unix_cutoffs = [
+        ("date", "SELECT InvoiceId,InvoiceDate FROM Invoice WHERE datetime(InvoiceDate)=datetime(?,?) ORDER BY InvoiceId",
+         [1743379200, "unixepoch"]),
+        ("clock", "SELECT InvoiceId,time(InvoiceDate) AS issued FROM Invoice "
+         "WHERE time(InvoiceDate)=time(?,?) ORDER BY InvoiceId LIMIT ?", [0, "unixepoch", 3]),
+    ]
+    if check(app, env, node, wheel, "Unix cutoffs", music, unix_cutoffs) != 5:
+        raise ValueError("changed Unix invoice cutoffs")
     stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "23:30-01:00",
               "24:00", "24:59:59Z", "00:30:15", "2024-02-29", None, "bad"]
     with closing(sqlite3.connect(path)) as db:
         db.execute("CREATE TABLE events(id INTEGER PRIMARY KEY,stamp TEXT)")
         db.executemany("INSERT INTO events(stamp) VALUES(?)", [(s,) for s in stamps])
+        db.execute("CREATE TABLE epochs(id INTEGER PRIMARY KEY,stamp INTEGER)")
+        seconds = [-210866760001, -210866760000, -62167219200, -1, 0, 1, 2460083,
+                   1709164800, 253402300799, 253402300800, None]
+        db.executemany("INSERT INTO epochs(stamp) VALUES(?)", [(s,) for s in seconds])
         db.execute("CREATE TABLE historical(id INTEGER PRIMARY KEY,stamp TEXT)")
         db.execute("INSERT INTO historical VALUES(1,'-0001-06-15 12:30:45')")
         db.commit()
@@ -291,6 +303,15 @@ def clock_reports(app, env, node, wheel, music, path):
                    "WHERE time(stamp,?)=? ORDER BY id", ["-1 hour", "+30 minutes", "00:00:45"]))
     if check(app, env, node, wheel, "Shifted clocks", path, clocks) != 37:
         raise ValueError("changed shifted clocks")
+    epochs = [
+        ("labels", "SELECT id,time(stamp,?) AS clock,datetime(stamp,?) AS issued FROM epochs ORDER BY id",
+         ["unixepoch", "unixepoch"]),
+        ("before", "SELECT id FROM epochs WHERE datetime(stamp,?)<datetime(?,?) ORDER BY id",
+         ["unixepoch", 0, "unixepoch"]),
+        ("missing", "SELECT id FROM epochs WHERE time(stamp,?) IS NULL ORDER BY id", ["unixepoch"]),
+    ]
+    if check(app, env, node, wheel, "Unix seconds", path, epochs) != 17:
+        raise ValueError("changed Unix timestamp results")
 
 
 def recursive_series(app, env, node, wheel, path, graph):

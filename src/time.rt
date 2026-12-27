@@ -1,5 +1,5 @@
 // Deterministic SQLite time() and datetime(). The input can be a
-// Julian day, a clock reading or a calendar date with an optional time.
+// Julian day, explicit Unix seconds, a clock reading or a calendar date with an optional time.
 use crate::{Cell, Check, Value};
 
 const DAY: i64 = 86_400;
@@ -21,9 +21,15 @@ fn offset_count(count: &str, limit: i64) -> Option<i64> {
 const DAY_LIMIT: i64 = 5_373_485;
 
 pub fn clock_offset(base: Shift, modifier: Value) -> Check<Shift> {
-    let error = "time and datetime expect an integer day, hour, minute or second offset";
+    let error = "time and datetime expect unixepoch or an integer day, hour, minute or second offset";
     if matches!(modifier, Value::Null) { return Ok(Shift::Null); }
     let Value::Text(text) = modifier else { return Err(error); };
+    if text.eq_ignore_ascii_case("unixepoch") {
+        return match base {
+            Shift::ClockLabel(format) => Ok(Shift::UnixEpoch(format)),
+            _ => Err(error),
+        };
+    }
     let (count, unit) = text.split_once(' ').ok_or(error)?;
     let unit = unit.strip_suffix('s').or_else(|| unit.strip_suffix('S')).unwrap_or(unit);
     let (scale, limit) = if unit.eq_ignore_ascii_case("day") { (DAY, DAY_LIMIT) }
@@ -78,6 +84,10 @@ fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value>
         }
     };
     let Some((jd, n)) = reading else { return Ok(Value::Null); };
+    render_clock(format, jd, n, room)
+}
+
+fn render_clock(format: Clock, jd: i64, n: i64, room: &mut usize) -> Check<Value> {
     let (hour, minute, second) = (n / 3600, n / 60 % 60, n % 60);
     let label = match format {
         Clock::DateMinute => {
@@ -227,6 +237,7 @@ impl<'a> Input<'a> {
 #[derive(PartialEq, Clone, Copy)]
 pub enum Shift {
     ClockLabel(Clock),
+    UnixEpoch(Clock),
     YearText,
     MonthText,
     YearMonthText,
@@ -337,6 +348,15 @@ pub fn chain(first: Shift, second: Value) -> Check<Shift> {
 // can bring a timestamp just beyond year 9999 back into range.
 pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Value> {
     if matches!(value, Cell::Null) || matches!(modifier, Shift::Null) { return Ok(Value::Null); }
+    if let Shift::UnixEpoch(format) = modifier {
+        let Cell::Integer(seconds) = value else { return Err("unixepoch requires integer seconds"); };
+        // Julian days start at noon. Check the input before adding the epoch
+        // so even i64 extremes return NULL without overflow or float rounding.
+        const EPOCH: i64 = 210_866_760_000;
+        if !(-EPOCH..END_MS / 1000 - EPOCH).contains(seconds) { return Ok(Value::Null); }
+        let midnight = *seconds + EPOCH + DAY / 2;
+        return render_clock(format, midnight / DAY, midnight % DAY, room);
+    }
     if let Shift::ClockLabel(format) = modifier { return clock_label(value, format, room); }
     let Cell::Text(text) = value else { return Err("date needs YYYY-MM-DD text"); };
     let s = text.split('\0').next().unwrap_or("");

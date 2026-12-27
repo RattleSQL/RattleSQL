@@ -440,6 +440,17 @@ invoices in 2020-W53. These include 202 distinct weeks and 354 dates.
 
 ### Time of day
 
+With [`unixepoch`](cli.md#unix-seconds) as the only modifier, `time()`
+and `datetime()` read integer seconds since 1970-01-01 UTC. Without it,
+numeric inputs are Julian days. NULL and integers outside −210866760000
+through 253402300799 return NULL. The reader rejects text, REAL and BLOB
+inputs in Unix mode, including numeric strings. Chained modifiers,
+`auto` and `date(value, 'unixepoch')` remain unsupported.
+
+Outside the fixed benchmark, `make turso-compare` compares two Chinook
+queries (5 rows) and three event queries (17 rows) with SQLite through
+the CLI, Python, Node and pyturso 0.8.4.
+
 [Clock labels](cli.md#clock-labels) use the same inputs as `time()`.
 Choose `%H` for hours (00–24), `%M` for minutes and `%S` for whole seconds.
 Use `%H:%M` or `%H:%M:%S` for a complete reading. SQLite 3.46+ also
