@@ -510,7 +510,17 @@ These differences sit outside the fixed 450-query comparison.
 Choose `%H` for hours (00–24), `%M` for minutes and `%S` for whole seconds.
 Use `%H:%M` or `%H:%M:%S` for a complete reading. SQLite 3.46+ also
 recognizes their short forms `%R` and `%T`. A nonzero offset converts the
-clock to UTC. With no time zone or a zero time zone, `24:00` keeps hour 24.
+clock to UTC. With no time zone or a zero time zone, `24:00` keeps hour 24
+until a shift is applied.
+
+[Shifted clock labels](cli.md#reminder-times) accept one whole day, hour,
+minute or second adjustment on the same inputs as `time()`. This also
+works for the three combined date and time formats above and `%s`.
+Even `+0 seconds` changes `24:00` to `00:00`. Calendar-only formats
+such as `%Y-%m` still require Unix input for shifts.
+Outside the fixed comparison, `make turso-compare` checks two Chinook
+queries (356 rows) and 33 event queries (297 rows) against SQLite
+through the CLI, Python, Node and pyturso 0.8.4.
 
 [`time(value, modifier)`](cli.md#daily-reminder-schedule) accepts the same
 integer shifts as `datetime()` below and returns only `HH:MM:SS`. Even

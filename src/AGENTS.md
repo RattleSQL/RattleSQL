@@ -259,7 +259,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Check 2015-01-04 24:00 against 2015-01-05 00:00 in test_strftime_iso.
   Keep Unix seconds distinct from Julian days. Check the integer range before adding the epoch.
   Exercise both i64 extremes in test_unixepoch_modifier and reject noninteger storage classes.
-  Use clock_offset for time, datetime and unixepoch. Check unit limits before scaling to seconds.
+  Use clock_offset for time, datetime, unixepoch and strftime clock fields. Bound counts before scaling.
+  Keep ShiftedClock separate from ClockLabel even at zero. Check test_strftime_clock_shifts for hour 24.
   Keep the output format and offset in the grouping key. Check test_time_offsets.
   Preserve the difference between an omitted modifier and zero days. Shift the UTC instant before
   checking the result range. Keep test_datetime_days for hour 24 and both Julian boundaries.

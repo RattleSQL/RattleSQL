@@ -390,6 +390,25 @@ class Functions(DatabaseCase):
             self.cli(f"SELECT strftime('%s',{arg})", error=True)
         self.cli("SELECT strftime('%s',s),count(*) FROM t GROUP BY strftime('%S',s)", error=True)
 
+    def test_strftime_clock_shifts(self):
+        # Turso strftime-hour plus rollover, zone and Julian boundaries.
+        stamps = ["2025-01-23T13:10:30.567", "2024-03-01 00:30+01:00", "24:00", "2024-01-28 24:30",
+                  "1969-12-31 23:59:59.999", "9999-12-31 24:00", "bad", None, 0, 2440587.5]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(stamps)))
+        for delta in ("+1 second", "-90 minutes", "+0 days", "-24 hours"):
+            self.compare(f"SELECT id,strftime('%H',s,'{delta}'),strftime('%M',s,'{delta}'),"
+                         f"strftime('%S',s,'{delta}'),strftime('%s',s,'{delta}'),"
+                         f"strftime('%Y-%m-%dT%H:%M:%S',s,'{delta}') FROM t ORDER BY id")
+        self.compare("SELECT strftime('%H','24:00'),strftime('%H','24:00','0 seconds'),strftime('%H','12:00',NULL)",
+                     "SELECT strftime('%H',s,'+1 hour'),count(*) FROM t GROUP BY strftime('%H',s,'60 minutes') ORDER BY 1",
+                     "SELECT id FROM t WHERE strftime('%H:%M',s,'+1 hour')='01:00' ORDER BY strftime('%s',s,'-1 day'),id",
+                     "SELECT id,strftime('%H:%M:%S',lag(s) OVER (ORDER BY id),'-1 minute') FROM t ORDER BY id",
+                     "SELECT strftime('%Y-%m-%d %H:%M',max(s),'-1 hour') FROM t WHERE id<2")
+        for arg in ("'localtime'", "'+5373485 days'", "'1 day','1 hour'", "'1 hour','unixepoch'"):
+            self.cli(f"SELECT strftime('%H',s,{arg}) FROM t WHERE id<0", error=True)
+        for group in ("strftime('%H',s)", "strftime('%H',s,'+1 day')", "strftime('%M',s,'0 seconds')"):
+            self.cli(f"SELECT strftime('%H',s,'0 seconds'),count(*) FROM t GROUP BY {group}", error=True)
+
     def test_strftime_unixepoch(self):
         stamps = [-(2**63), -210866760001, -210866760000, -62167219201, -62167219200, -1, 0,
                   3661, 86399, 86400, 1709164800, 253402300799, 253402300800, 2**63-1, None]
@@ -407,7 +426,7 @@ class Functions(DatabaseCase):
                      "SELECT id,strftime('%S',lag(s) OVER (ORDER BY id),'unixepoch') FROM t ORDER BY id")
         for group in ("strftime('%H',s)", "strftime('%M',s,'unixepoch')", "time(s,'unixepoch')"):
             self.cli(f"SELECT strftime('%H',s,'unixepoch'),count(*) FROM t GROUP BY {group}", error=True)
-        for args in ("'%H',s,'auto'", "'%H',s,'1 hour'", "'%H',s,'unixepoch','1.5 hours'", "'%m',s,'auto'"):
+        for args in ("'%H',s,'auto'", "'%H',s,'1.5 hours'", "'%H',s,'unixepoch','1.5 hours'", "'%m',s,'auto'"):
             self.cli(f"SELECT strftime({args}) FROM t WHERE id<0", error=True)
         for arg in ("'1'", "1.5", "x'31'"):
             self.cli(f"SELECT strftime('%H',{arg},'unixepoch')", error=True)

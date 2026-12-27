@@ -315,6 +315,16 @@ def clock_reports(app, env, node, wheel, music, path):
     if check(app, env, node, wheel, "Due seconds", music, due) != 356:
         raise ValueError("changed invoice due seconds")
 
+    reminders = [
+        ("totals", "SELECT strftime(?,InvoiceDate,?) AS reminder,count(*) AS n FROM Invoice GROUP BY 1 ORDER BY 1",
+         [minute, "+90 minutes"]),
+        ("detail", "SELECT InvoiceId,strftime(?,InvoiceDate,?) AS reminder FROM Invoice "
+         "WHERE strftime(?,InvoiceDate,?)=? ORDER BY InvoiceId",
+         [iso, "+90 minutes", minute, "+90 minutes", "2025-03-31 01:30"]),
+    ]
+    if check(app, env, node, wheel, "Reminder labels", music, reminders) != 356:
+        raise ValueError("changed invoice reminder labels")
+
     stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "23:30-01:00",
               "24:00", "24:59:59Z", "00:30:15", "2024-02-29", None, "bad"]
     with closing(sqlite3.connect(path)) as db:
@@ -338,6 +348,11 @@ def clock_reports(app, env, node, wheel, music, path):
     ])
     if check(app, env, node, wheel, "Event clocks", path, labels) != 73:
         raise ValueError("changed event clocks")
+    adjusted = [(f"{fmt} {delta}", "SELECT id,strftime(?,stamp,?) AS label FROM events ORDER BY id", [fmt, delta])
+                for fmt in ("%H", "%M", "%S", "%s", "%R", "%T", "%H:%M", "%H:%M:%S", minute, second, iso)
+                for delta in ("+90 minutes", "-1 second", "+0 days")]
+    if check(app, env, node, wheel, "Adjusted clocks", path, adjusted) != 297:
+        raise ValueError("changed adjusted clock labels")
     combined = [(fmt, "SELECT id,strftime(?,stamp) AS issued FROM events ORDER BY id", [fmt])
                 for fmt in (minute, second, iso)]
     combined.extend([

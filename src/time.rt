@@ -9,13 +9,13 @@ const END_MS: i64 = 464_269_060_800_000; // midnight after 9999-12-31
 #[derive(PartialEq, Clone, Copy)]
 pub enum Clock {
     Hour, Minute, Second, EpochSeconds, Short, Full, DateMinute, DateSecond, IsoSecond,
-    Date, IntegerEpoch(i64), Time(Option<i64>), DateTime(Option<i64>),
+    Date, IntegerEpoch, Time, DateTime,
 }
 
 // Both epoch outputs normalize hour 24, even without a modifier.
-pub const INTEGER_EPOCH: Shift = Shift::ClockLabel(Clock::IntegerEpoch(0));
-pub const TIME: Shift = Shift::ClockLabel(Clock::Time(None));
-pub const DATETIME: Shift = Shift::ClockLabel(Clock::DateTime(None));
+pub const INTEGER_EPOCH: Shift = Shift::ClockLabel(Clock::IntegerEpoch);
+pub const TIME: Shift = Shift::ClockLabel(Clock::Time);
+pub const DATETIME: Shift = Shift::ClockLabel(Clock::DateTime);
 
 // SQLite's unit limits are exclusive. Bound the signed count before
 // scaling, including i64::MIN, so the UTC sum also fits in i64.
@@ -27,7 +27,7 @@ fn offset_count(count: &str, limit: i64) -> Option<i64> {
 const DAY_LIMIT: i64 = 5_373_485;
 
 pub fn clock_offset(base: Shift, modifier: Value) -> Check<Shift> {
-    let clock = matches!(base, TIME | DATETIME | INTEGER_EPOCH);
+    let clock = matches!(base, Shift::ClockLabel(_));
     let error = if clock { "clock functions expect unixepoch or an integer day, hour, minute or second offset" }
         else { "strftime expects the unixepoch modifier" };
     if matches!(modifier, Value::Null) { return Ok(Shift::Null); }
@@ -40,14 +40,8 @@ pub fn clock_offset(base: Shift, modifier: Value) -> Check<Shift> {
             _ => Err(error),
         };
     }
-    if !clock { return Err(error); }
-    let delta = whole_seconds(&text)?;
-    match base {
-        INTEGER_EPOCH => Ok(Shift::ClockLabel(Clock::IntegerEpoch(delta))),
-        TIME => Ok(Shift::ClockLabel(Clock::Time(Some(delta)))),
-        DATETIME => Ok(Shift::ClockLabel(Clock::DateTime(Some(delta)))),
-        _ => Err(error),
-    }
+    let Shift::ClockLabel(format) = base else { return Err(error); };
+    Ok(Shift::ShiftedClock(format, whole_seconds(&text)?))
 }
 
 fn whole_seconds(text: &str) -> Check<i64> {
@@ -78,14 +72,11 @@ pub fn unix_shift(base: Shift, modifier: Value) -> Check<Shift> {
     }
 }
 
-fn clock_reading(cell: &Cell<'_>, format: Clock) -> Check<Option<(i64, i64)>> {
-    // An explicit zero normalizes hour 24, unlike an omitted modifier.
+fn clock_reading(cell: &Cell<'_>, format: Clock, shift: Option<i64>) -> Check<Option<(i64, i64)>> {
+    // An explicit zero normalizes hour 24. Epoch outputs always need the normalized instant.
     let offset = match format {
-        Clock::Time(seconds) | Clock::DateTime(seconds) => seconds,
-        // %s needs the normalized instant even when SQLite displays hour 24.
-        Clock::EpochSeconds => Some(0),
-        Clock::IntegerEpoch(delta) => Some(delta),
-        _ => None,
+        Clock::EpochSeconds | Clock::IntegerEpoch => Some(shift.unwrap_or(0)),
+        _ => shift,
     };
     let reading = match cell {
         Cell::Null => None,
@@ -106,7 +97,7 @@ fn clock_reading(cell: &Cell<'_>, format: Clock) -> Check<Option<(i64, i64)>> {
                 // SQLite versions disagree on rounding .9995 with offsets.
                 if input.fine { return Err("time supports up to millisecond precision"); }
                 if input.negative_century && matches!(result, Some((_, _, written)) if offset.is_some() || !written || !input.early_day)
-                    && matches!(format, Clock::EpochSeconds | Clock::IntegerEpoch(_) | Clock::DateTime(_) | Clock::DateMinute | Clock::DateSecond | Clock::IsoSecond) {
+                    && matches!(format, Clock::EpochSeconds | Clock::IntegerEpoch | Clock::DateTime | Clock::DateMinute | Clock::DateSecond | Clock::IsoSecond) {
                     return Err("SQLite versions disagree on this negative century date");
                 }
                 result.and_then(|(instant, seconds, _)| {
@@ -127,8 +118,8 @@ fn clock_reading(cell: &Cell<'_>, format: Clock) -> Check<Option<(i64, i64)>> {
 // Drop milliseconds before subtracting the epoch so 1969-12-31 23:59:59.999 yields -1.
 fn epoch_seconds(jd: i64, n: i64) -> i64 { jd * DAY + n - DAY / 2 - EPOCH }
 
-fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value> {
-    let Some((jd, n)) = clock_reading(cell, format)? else { return Ok(Value::Null); };
+fn clock_label(cell: &Cell<'_>, format: Clock, shift: Option<i64>, room: &mut usize) -> Check<Value> {
+    let Some((jd, n)) = clock_reading(cell, format, shift)? else { return Ok(Value::Null); };
     render_clock(format, jd, n, room)
 }
 
@@ -139,7 +130,7 @@ fn render_clock(format: Clock, jd: i64, n: i64, room: &mut usize) -> Check<Value
             let (year, month, day) = civil_date(jd);
             format!("{:04}-{:02}-{:02} {:02}:{:02}", year, month, day, hour, minute)
         }
-        Clock::Date | Clock::DateTime(_) => {
+        Clock::Date | Clock::DateTime => {
             let (year, month, day) = civil_date(jd);
             // date and datetime pad the magnitude to four digits. %Y includes the sign in its width.
             let sign = if year < 0 { "-" } else { "" };
@@ -154,13 +145,13 @@ fn render_clock(format: Clock, jd: i64, n: i64, room: &mut usize) -> Check<Value
             let sep = if format == Clock::IsoSecond { 'T' } else { ' ' };
             format!("{:04}-{:02}-{:02}{}{:02}:{:02}:{:02}", year, month, day, sep, hour, minute, second)
         }
-        Clock::IntegerEpoch(_) => return Ok(Value::Integer(epoch_seconds(jd, n))),
+        Clock::IntegerEpoch => return Ok(Value::Integer(epoch_seconds(jd, n))),
         Clock::EpochSeconds => epoch_seconds(jd, n).to_string(),
         Clock::Hour => format!("{:02}", hour),
         Clock::Minute => format!("{:02}", minute),
         Clock::Second => format!("{:02}", second),
         Clock::Short => format!("{:02}:{:02}", hour, minute),
-        Clock::Full | Clock::Time(_) => format!("{:02}:{:02}:{:02}", hour, minute, second),
+        Clock::Full | Clock::Time => format!("{:02}:{:02}:{:02}", hour, minute, second),
     };
     crate::function::charge(room, label.len())?;
     Ok(Value::Text(label))
@@ -308,6 +299,7 @@ pub enum Calendar {
 #[derive(PartialEq, Clone, Copy)]
 pub enum Shift {
     ClockLabel(Clock),
+    ShiftedClock(Clock, i64),
     UnixEpoch(Clock, i64),
     Calendar(Calendar),
     UnixCalendar(Calendar, i64),
@@ -420,7 +412,8 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
             _ => Err("expected Unix timestamp format"),
         };
     }
-    if let Shift::ClockLabel(format) = modifier { return clock_label(value, format, room); }
+    if let Shift::ClockLabel(format) = modifier { return clock_label(value, format, None, room); }
+    if let Shift::ShiftedClock(format, delta) = modifier { return clock_label(value, format, Some(delta), room); }
     let Cell::Text(text) = value else { return Err("date needs YYYY-MM-DD text"); };
     let s = text.split('\0').next().unwrap_or("");
     let bytes = s.as_bytes();

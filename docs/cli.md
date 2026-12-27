@@ -1586,6 +1586,22 @@ For seconds, use `%Y-%m-%d %H:%M:%S` or `%Y-%m-%dT%H:%M:%S`.
 The latter puts a literal T between the date and time. Neither adds a zone suffix.
 See [time inputs and hour 24](dialect.md#time-of-day).
 
+### Reminder times
+
+A billing job schedules reminders 90 minutes after each invoice.
+Which reminders go out on March 31, 2025 at 01:30 UTC?
+
+```sql
+SELECT InvoiceId, strftime('%Y-%m-%dT%H:%M:%S', InvoiceDate, '+90 minutes') AS reminder
+FROM Invoice
+WHERE strftime('%Y-%m-%d %H:%M', InvoiceDate, '+90 minutes') = '2025-03-31 01:30'
+ORDER BY InvoiceId;
+```
+
+Invoices 350 and 351 both return `2025-03-31T01:30:00`. The filter
+compares whole minutes while the result includes seconds. A shift
+applies after conversion to UTC, even when it crosses midnight.
+
 ### Clock labels
 
 Which hour gets a payment made at 11:30 pm in a zone one hour behind UTC?
