@@ -1285,6 +1285,12 @@ def parameter_cases(path):
             ("WITH q AS (SELECT id,stamp FROM dates ORDER BY id LIMIT ?) SELECT id,date(stamp,?,?,?) AS closing FROM q "
              "WHERE date(q.stamp,?,?)=? ORDER BY id LIMIT ?",
              [7, "start of month", "+2 months", "-1 day", "start of month", "-1 month", "2024-01-01", 2]),
+            ("SELECT datetime(?,?) AS due", ["2024-03-01T00:30+01:00", "+1800 seconds"]),
+            ("SELECT datetime(?,?),datetime(?,?)", [None, "-2 hours", "12:00", None]),
+            ("SELECT id,datetime(stamp,?),datetime(stamp,?) FROM clocks ORDER BY id", ["+90 minutes", "-2 hours"]),
+            ("SELECT datetime(stamp,?) AS due,count(*) FROM dates GROUP BY 1 ORDER BY 1", ["+1 hour"]),
+            ("WITH q AS (SELECT id,stamp FROM dates ORDER BY id LIMIT ?) SELECT id,datetime(stamp,?) AS due FROM q "
+             "WHERE datetime(q.stamp,?)>=? ORDER BY id LIMIT ?", [7, "+1 hour", "-30 minutes", "2024-02-29 23:00:00", 3]),
             ("SELECT datetime(?,?) AS due", ["2024-02-28 12:30:45.999", "+1 day"]),
             ("SELECT datetime(?,?) AS due", ["9999-12-31 24:00", "-1 day"]),
             ("SELECT datetime(?,?) AS due", [0, "1 day"]),
@@ -3489,6 +3495,10 @@ REJECTED = [
     ("SELECT date(?,?,?,?)", ["2024-01-01", "14 days", "weekday 1", "1 day"]),
     ("SELECT date(stamp,?) FROM dates WHERE id<0", ["weekday 7"]),
     ("SELECT id FROM dates WHERE date(stamp,?) IS NULL", ["weekday -1"]),
+    ("SELECT datetime(?,?)", ["12:00", "+1.5 hours"]),
+    ("SELECT datetime(?,?)", ["12:00", "+30 mins"]),
+    ("SELECT datetime(stamp,?) FROM dates WHERE id<0", ["464270000000000 seconds"]),
+    ("SELECT datetime(stamp,?),count(*) FROM dates GROUP BY datetime(stamp,?)", ["1 hour", "1 minute"]),
     ("SELECT datetime(?,?)", ["-0200-03-01", "0 days"]),
     ("SELECT datetime(?,?)", ["2024-02-29", "0.5 days"]),
     ("SELECT datetime(stamp,?) FROM clocks WHERE id<0", ["5373485 days"]),

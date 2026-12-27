@@ -223,6 +223,14 @@ def clock_reports(app, env, node, wheel, music, path):
     ]
     if check(app, env, node, wheel, "Invoice deadlines", music, due) != 356:
         raise ValueError("changed invoice deadlines")
+    cutoffs = [
+        ("totals", "SELECT datetime(InvoiceDate,?) AS due,count(*) AS n FROM Invoice GROUP BY 1 ORDER BY 1",
+         ["+90 minutes"]),
+        ("reminders", "SELECT InvoiceId,datetime(InvoiceDate,?) AS reminder FROM Invoice "
+         "WHERE datetime(InvoiceDate,?)=? ORDER BY InvoiceId", ["-1 hour", "+90 minutes", "2025-03-31 01:30:00"]),
+    ]
+    if check(app, env, node, wheel, "Invoice reminders", music, cutoffs) != 356:
+        raise ValueError("changed invoice reminders")
     stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "23:30-01:00",
               "24:00", "24:59:59Z", "00:30:15", "2024-02-29", None, "bad"]
     with closing(sqlite3.connect(path)) as db:
@@ -263,6 +271,12 @@ def clock_reports(app, env, node, wheel, music, path):
                     "WHERE datetime(stamp,?)=? ORDER BY id", ["1 day", "-1 day", "2024-02-28 23:30:45"]))
     if check(app, env, node, wheel, "Event deadlines", path, shifted) != 28:
         raise ValueError("changed event deadlines")
+    reminders = [(mod, "SELECT id,datetime(stamp,?) AS due FROM events ORDER BY id", [mod])
+                 for mod in ("+2 hours", "-45 minutes", "+62 seconds")]
+    reminders.append(("midnight", "SELECT id,datetime(stamp,?) AS reminder FROM events "
+                      "WHERE datetime(stamp,?)=? ORDER BY id", ["-1 hour", "+30 minutes", "2024-03-01 00:00:45"]))
+    if check(app, env, node, wheel, "Event reminders", path, reminders) != 28:
+        raise ValueError("changed event reminders")
 
 
 def recursive_series(app, env, node, wheel, path, graph):

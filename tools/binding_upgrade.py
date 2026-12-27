@@ -213,6 +213,8 @@ def preview_probes(app, db):
            ["2000-01-01"], [(1, "2000-01-02 00:30:00")])
     record("SELECT id,datetime(stamp,?) AS due FROM times WHERE datetime(stamp,?)>=? ORDER BY id",
            ["+1 day", "-1 day", "2000-01-01"], [(1, "2000-01-03 00:30:00")])
+    record("SELECT id,datetime(stamp,?) AS due FROM times WHERE datetime(stamp,?)>=? ORDER BY id",
+           ["+90 minutes", "-30 minutes", "2000-01-01"], [(1, "2000-01-02 02:00:00")])
     db.executescript("""CREATE TABLE bands(id INTEGER PRIMARY KEY,label TEXT,lo TEXT,hi TEXT);
         INSERT INTO bands VALUES(1,'a','A','a'),(2,'b',NULL,'a'),(3,'é','a','雪');""")
     record("WITH q AS (SELECT id,label,lo,hi FROM bands ORDER BY id LIMIT ?) "

@@ -1396,6 +1396,21 @@ Invoices 350 and 351 both qualify. Bind the offset as text to change the
 terms without changing the SQL. Use a negative [whole-day offset](dialect.md#time-of-day)
 to count back from a deadline.
 
+### Invoice reminders
+
+Which invoices have a 90-minute grace period ending at 01:30 UTC on March 31?
+Schedule a reminder an hour before each invoice starts.
+
+```sql
+SELECT InvoiceId, datetime(InvoiceDate, '-1 hour') AS reminder
+FROM Invoice
+WHERE datetime(InvoiceDate, '+90 minutes') = '2025-03-31 01:30:00'
+ORDER BY InvoiceId;
+```
+
+Chinook invoices 350 and 351 start at midnight. Both reminders fall on
+the previous day at `2025-03-30 23:00:00` UTC.
+
 ### Timestamps across midnight
 
 A payment recorded just after midnight on March 1 can land on leap day in UTC.

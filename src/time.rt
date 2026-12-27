@@ -14,17 +14,33 @@ pub enum Clock { Hour, Minute, Second, Short, Full, DateMinute, DateSecond, IsoS
 
 pub const DATETIME: Shift = Shift::ClockLabel(Clock::DateTime(None));
 
+// SQLite's unit limits are exclusive. Bound the signed count before
+// scaling, including i64::MIN, so the UTC sum also fits in i64.
+fn offset_count(count: &str, limit: i64) -> Option<i64> {
+    let n = count.parse::<i64>().ok()?;
+    if n <= -limit || n >= limit { None } else { Some(n) }
+}
+
+const DAY_LIMIT: i64 = 5_373_485;
+
 pub fn datetime_offset(modifier: Value) -> Check<Shift> {
-    match shift(modifier) {
-        Ok(Shift::Days(n)) => Ok(Shift::ClockLabel(Clock::DateTime(Some(n)))),
-        Ok(Shift::Null) => Ok(Shift::Null),
-        _ => Err("datetime expects a whole-day offset"),
-    }
+    let error = "datetime expects an integer day, hour, minute or second offset";
+    if matches!(modifier, Value::Null) { return Ok(Shift::Null); }
+    let Value::Text(text) = modifier else { return Err(error); };
+    let (count, unit) = text.split_once(' ').ok_or(error)?;
+    let unit = unit.strip_suffix('s').or_else(|| unit.strip_suffix('S')).unwrap_or(unit);
+    let (scale, limit) = if unit.eq_ignore_ascii_case("day") { (DAY, DAY_LIMIT) }
+        else if unit.eq_ignore_ascii_case("hour") { (3600, 128_970_000_000) }
+        else if unit.eq_ignore_ascii_case("minute") { (60, 7_737_900_000_000) }
+        else if unit.eq_ignore_ascii_case("second") { (1, 464_270_000_000_000) }
+        else { return Err(error); };
+    let n = offset_count(count, limit).ok_or(error)?;
+    Ok(Shift::ClockLabel(Clock::DateTime(Some(n * scale))))
 }
 
 fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value> {
     // An explicit zero normalizes hour 24, unlike an omitted modifier.
-    let offset = match format { Clock::DateTime(days) => days, _ => None };
+    let offset = match format { Clock::DateTime(seconds) => seconds, _ => None };
     let reading = match cell {
         Cell::Null => None,
         Cell::Integer(n) => julian(*n as f64, offset)?,
@@ -48,7 +64,7 @@ fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value>
                     return Err("SQLite versions disagree on this negative century date");
                 }
                 result.and_then(|(instant, seconds, _)| {
-                    if let Some(days) = offset { return shifted_clock(instant, days); }
+                    if let Some(delta) = offset { return shifted_clock(instant, delta); }
                     if !(0..END_MS / 1000).contains(&instant) { return None; }
                     let mut jd = (instant + DAY / 2) / DAY;
                     // Hour 24 survives without a nonzero offset. Only an
@@ -87,10 +103,10 @@ fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value>
     Ok(Value::Text(label))
 }
 
-fn shifted_clock(instant: i64, days: i64) -> Option<(i64, i64)> {
-    // shift() bounds the offset. A day shift can bring an out-of-range
+fn shifted_clock(instant: i64, delta_seconds: i64) -> Option<(i64, i64)> {
+    // datetime_offset bounds the shift. It can bring an out-of-range
     // calendar timestamp back into SQLite's Julian interval.
-    let shifted = instant + days * DAY;
+    let shifted = instant + delta_seconds;
     if !(0..END_MS / 1000).contains(&shifted) { return None; }
     let midnight = shifted + DAY / 2;
     Some((midnight / DAY, midnight % DAY))
@@ -255,9 +271,7 @@ pub fn shift(modifier: Value) -> Check<Shift> {
             if !unit.eq_ignore_ascii_case("day") && !unit.eq_ignore_ascii_case("days") {
                 return Err(error);
             }
-            let n = count.parse::<i64>().map_err(|_| error)?;
-            if !(-5373484..=5373484).contains(&n) { return Err(error); }
-            Ok(Shift::Days(n))
+            Ok(Shift::Days(offset_count(count, DAY_LIMIT).ok_or(error)?))
         }
         _ => Err("date needs a text modifier"),
     }

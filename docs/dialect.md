@@ -449,8 +449,11 @@ clock to UTC. With no offset or a zero offset, `24:00` keeps hour 24.
 [`datetime(value)`](cli.md#matching-invoices-by-timestamp) returns date and
 time text to whole seconds. It accepts the inputs of `time()`, including
 Julian days. NULL and malformed timestamps return NULL. An optional text
-modifier shifts the UTC instant by whole days, from `-5373484 days` to
-`+5373484 days`. Both `day` and `days` work. A NULL modifier returns NULL.
+modifier shifts the UTC instant by an integer number of days, hours,
+minutes or seconds. Use one space before the singular or plural unit,
+as in `-1 hour` or `+90 minutes`. A NULL modifier returns NULL.
+The absolute count must be less than 5,373,485 days, 128,970,000,000 hours,
+7,737,900,000,000 minutes or 464,270,000,000,000 seconds.
 The reader rejects other modifiers, live clock reads, BLOBs and fractions
 finer than milliseconds.
 
@@ -458,7 +461,8 @@ Even `0 days` normalizes hour 24. For example, `2024-01-28 24:30` becomes
 `2024-01-29 00:30:00`. The range check follows the shift, so subtracting
 one day from `9999-12-31 24:00` gives midnight on December 31, 9999.
 Two [invoice deadline queries](cli.md#invoice-deadlines) and four event
-queries compare 384 shifted rows in addition to the unmodified cases below.
+queries compare 384 shifted rows. The [reminder queries](cli.md#invoice-reminders)
+check another 356 invoice and 28 event rows across the same engines.
 
 The CLI, Python, Node and pinned pyturso match SQLite on two Chinook
 queries (356 rows) and three event queries (11 rows) in `make turso-compare`.

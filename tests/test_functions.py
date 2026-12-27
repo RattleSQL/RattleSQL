@@ -311,6 +311,31 @@ class Functions(DatabaseCase):
         for args in ("'1.5 days'", "'5373485 days'", "'weekday 1'", "'1 day','-1 day'", "1"):
             self.cli(f"SELECT datetime(s,{args}) FROM t WHERE id<0", error=True)
 
+    def test_datetime_clock_offsets(self):
+        stamps = ["2024-03-01 00:30:45+01:00", "2024-02-29 23:30:45Z", "2024-12-31 23:59:59.999",
+                  "2024-01-28 24:00", "23:30-01:00", "9999-12-31 24:00", "-4713-11-24 11:59:59",
+                  0, 2460082.2, None, "bad"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(stamps)))
+        self.compare("SELECT datetime('2024-01-01 10:00','+13 hours'),datetime('23:59:59','1 second')",
+                     "SELECT id,datetime(s,'+1 Hour'),datetime(s,'-45 MINUTES'),datetime(s,'62 seconds'),"
+                     "datetime(s,'0 minutes') FROM t ORDER BY id",
+                     "SELECT datetime(s,'1 hour'),count(*) FROM t GROUP BY datetime(s,'1 hour') ORDER BY 1",
+                     "SELECT id FROM t WHERE datetime(s,'30 minutes')=datetime('2024-03-01','45 seconds') "
+                     "ORDER BY datetime(s,'-1 hour'),id",
+                     "SELECT datetime(max(s),'-1 minute') FROM t WHERE id<3")
+        for unit, scale, limit in (("hours", 3600, 128970000000), ("minutes", 60, 7737900000000),
+                                   ("seconds", 1, 464270000000000)):
+            last = 464269060799 // scale
+            self.compare(f"SELECT datetime(0,'{last} {unit}'),datetime(0,'{last+1} {unit}'),"
+                         f"datetime(0,'{limit-1} {unit}'),datetime(0,'-{limit-1} {unit}')")
+            for n in (limit, -limit, -9223372036854775808, 9223372036854775807):
+                self.cli(f"SELECT datetime(s,'{n} {unit}') FROM t WHERE id<0", error=True)
+        for mod in ("+0.5 hours", "+30.5 minutes", "2 seconds extra", "1 hr", "1  hour"):
+            self.cli(f"SELECT datetime(s,'{mod}') FROM t WHERE id<0", error=True)
+        self.cli("SELECT datetime(s,'1 hour','5 minutes') FROM t WHERE id<0", error=True)
+        self.cli("SELECT datetime(s,'1 hour'),count(*) FROM t GROUP BY datetime(s,'1 minute')", error=True)
+        self.cli("SELECT date(s,'1 hour') FROM t WHERE id<0", error=True)
+
     def test_datetime_negative_century(self):
         self.compare("SELECT datetime('-0200-03-01'),datetime('-0400-03-31'),datetime('-0200-02-28')",
                      "SELECT time('-0200-03-01 01:00+01:00')")
