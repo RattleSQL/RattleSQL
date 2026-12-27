@@ -10,7 +10,9 @@ pub fn read(cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
 }
 
 #[derive(PartialEq, Clone, Copy)]
-pub enum Clock { Hour, Minute, Second, Short, Full, DateMinute, DateSecond, IsoSecond }
+pub enum Clock { Hour, Minute, Second, Short, Full, DateMinute, DateSecond, IsoSecond, DateTime }
+
+pub const DATETIME: Shift = Shift::ClockLabel(Clock::DateTime);
 
 fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value> {
     let reading = match cell {
@@ -27,21 +29,20 @@ fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value>
             if !number.is_empty() && crate::scalar::decimal(number) == number.len() {
                 julian(number.parse::<f64>().map_err(|_| "invalid Julian day")?)?
             } else {
-                let mut input = Input { bytes: s.as_bytes(), fine: false };
+                let mut input = Input::new(s.as_bytes());
                 let result = input.clock();
                 // SQLite versions disagree on rounding .9995 with offsets.
                 if input.fine { return Err("time supports up to millisecond precision"); }
+                if input.negative_century && matches!(result, Some((_, _, written)) if !written || !input.early_day)
+                    && matches!(format, Clock::DateTime | Clock::DateMinute | Clock::DateSecond | Clock::IsoSecond) {
+                    return Err("SQLite versions disagree on this negative century date");
+                }
                 result.and_then(|(instant, seconds, _)| {
                     if !(0..END_MS / 1000).contains(&instant) { return None; }
                     let mut jd = (instant + DAY / 2) / DAY;
                     // Hour 24 survives without a nonzero offset. Only an
                     // explicit date on days 1..28 retains the written day.
-                    if seconds >= DAY {
-                        let date = s.strip_prefix('-').unwrap_or(s).as_bytes();
-                        if date.get(2) != Some(&b':') && date.get(8..10).is_some_and(|d| d <= b"28") {
-                            jd -= 1;
-                        }
-                    }
+                    if seconds >= DAY && input.early_day { jd -= 1; }
                     Some((jd, seconds))
                 })
             }
@@ -53,6 +54,12 @@ fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value>
         Clock::DateMinute => {
             let (year, month, day) = civil_date(jd);
             format!("{:04}-{:02}-{:02} {:02}:{:02}", year, month, day, hour, minute)
+        }
+        Clock::DateTime => {
+            let (year, month, day) = civil_date(jd);
+            // datetime pads the magnitude to four digits. %Y includes the sign in its width.
+            let sign = if year < 0 { "-" } else { "" };
+            format!("{}{:04}-{:02}-{:02} {:02}:{:02}:{:02}", sign, year.abs(), month, day, hour, minute, second)
         }
         Clock::DateSecond | Clock::IsoSecond => {
             let (year, month, day) = civil_date(jd);
@@ -86,9 +93,15 @@ fn julian(n: f64) -> Check<Option<(i64, i64)>> {
 struct Input<'a> {
     bytes: &'a [u8],
     fine: bool,
+    early_day: bool,
+    negative_century: bool,
 }
 
-impl Input<'_> {
+impl<'a> Input<'a> {
+    fn new(bytes: &'a [u8]) -> Self {
+        Self { bytes, fine: false, early_day: false, negative_century: false }
+    }
+
     fn eat(&mut self, ch: u8) -> bool {
         if self.bytes.first() != Some(&ch) { return false; }
         self.bytes = &self.bytes[1..];
@@ -119,6 +132,11 @@ impl Input<'_> {
         let month = self.digits(2, 1, 12)?;
         if !self.eat(b'-') { return None; }
         let day = self.digits(2, 1, 31)?;
+        self.early_day = day <= 28;
+        // SQLite 3.45/3.46 truncate the March-based century toward zero.
+        // 3.53 corrects the extra day in negative non-leap centuries.
+        let march_year = if month <= 2 { year - 1 } else { year };
+        self.negative_century = march_year < 0 && march_year % 100 == 0 && march_year % 400 != 0;
         Some(julian_day(year, month, day))
     }
 
@@ -292,7 +310,7 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
     if bytes.len() < 10 || !bytes[..10].iter().enumerate().all(|(i, b)| {
         if i == 4 || i == 7 { *b == b'-' } else { b.is_ascii_digit() }
     }) { return Err("date needs YYYY-MM-DD text"); }
-    let mut input = Input { bytes, fine: false };
+    let mut input = Input::new(bytes);
     let result = input.clock();
     if input.fine { return Err("date supports up to millisecond precision"); }
     let Some((instant, seconds, written)) = result else { return Ok(Value::Null); };

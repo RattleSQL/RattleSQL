@@ -951,9 +951,11 @@ fn temporal_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope,
     let mut probe = Tokens { rest: t.rest };
     let date = probe.eat("date");
     let strftime = !date && probe.eat("strftime");
-    if !date && !strftime && !probe.eat("time") { return Ok(None); }
+    let datetime = !date && !strftime && probe.eat("datetime");
+    if !date && !strftime && !datetime && !probe.eat("time") { return Ok(None); }
     if !probe.eat("(") { return Ok(None); }
-    let format = if strftime { Some(time_format(&mut probe, params, next)?) } else { None };
+    let format = if datetime { Some(crate::time::DATETIME) }
+        else if strftime { Some(time_format(&mut probe, params, next)?) } else { None };
     if scalar::starts(&probe, visible.booleans && unshadowed(table)) { return Err(PrepareError::Sql("expected date or time column")); }
     let slot = key_slot(&mut probe, table, visible, KeyUse::Input)?;
     let op = if let Some(fmt) = format { Key::Date(fmt) }
@@ -1088,16 +1090,14 @@ pub fn text_filter_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usiz
                     column: impl Fn(&mut Tokens<'_>) -> Check<usize>) -> Prepared<Option<(usize, TextCall, Test)>> {
     let mut call = Tokens { rest: t.rest };
     let date = call.eat("date");
-    let op = if date { TextCall::Date(crate::time::Shift::Unmodified) }
+    let strftime = !date && call.eat("strftime");
+    let op = if date || strftime { TextCall::Date(crate::time::Shift::Unmodified) }
+        else if call.eat("datetime") { TextCall::Date(crate::time::DATETIME) }
         else if call.eat("typeof") { TextCall::Storage }
         else if call.eat("time") { TextCall::Time }
-        else if call.eat("strftime") {
-            if !call.eat("(") { return Ok(None); }
-            TextCall::Date(time_format(&mut call, params, next)?)
-        } else { return Ok(None); };
-    if !matches!(op, TextCall::Date(_)) || date {
-        if !call.eat("(") { return Ok(None); }
-    }
+        else { return Ok(None); };
+    if !call.eat("(") { return Ok(None); }
+    let op = if strftime { TextCall::Date(time_format(&mut call, params, next)?) } else { op };
     if scalar::starts(&call, booleans) { return Err(PrepareError::Sql("expected a column argument")); }
     let slot = column(&mut call)?;
     let op = match op {
@@ -1490,7 +1490,7 @@ fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
                 let mut start = Tokens { rest: t.rest };
                 if start.eat("case") {
                     case_filter(t, table, visible, params, next, program, depth)?;
-                } else if start.eat("time") || start.eat("date") || start.eat("typeof") {
+                } else if start.eat("datetime") || start.eat("time") || start.eat("date") || start.eat("typeof") {
                     if !start.eat("(") || scalar::starts(&start, booleans) { return Err(error); }
                     program.push(predicate(t, table, visible, params, next)?);
                 } else if start.eat("strftime") || start.eat("mod") || start.eat("glob") || start.eat("like")
@@ -2399,7 +2399,9 @@ fn predicate_argument(t: &Tokens<'_>) -> bool {
 fn function_modifier(calc: &mut Calculation, t: &mut Tokens<'_>, params: &[Cell<'_>],
                      next: &mut usize) -> Prepared<()> {
     if let Calculation::Key(Key::Date(shift)) = calc {
-        *shift = date_shift(t, params, next)?;
+        if *shift == crate::time::Shift::Unmodified {
+            *shift = date_shift(t, params, next)?;
+        }
     }
     Ok(())
 }
@@ -2411,6 +2413,7 @@ fn unary_function(t: &mut Tokens<'_>) -> Option<Calculation> {
         else if probe.eat("lower") { Calculation::Lower }
         else if probe.eat("upper") { Calculation::Upper }
         else if probe.eat("time") { Calculation::Key(Key::Time) }
+        else if probe.eat("datetime") { Calculation::Key(Key::Date(crate::time::DATETIME)) }
         else if probe.eat("date") { Calculation::Key(Key::Date(crate::time::Shift::Unmodified)) }
         else if probe.eat("round") { Calculation::Round }
         else if let Some(format) = Encoding::parse(&mut probe) { Calculation::Key(Key::Encode { format, real: false }) }

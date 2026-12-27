@@ -207,11 +207,21 @@ def clock_reports(app, env, node, wheel, music, path):
     ]
     if check(app, env, node, wheel, "Invoice stamps", music, issued) != 356:
         raise ValueError("changed invoice timestamps")
+    by_date = [
+        ("issued", "SELECT datetime(InvoiceDate) AS issued,count(*) AS n FROM Invoice "
+         "GROUP BY datetime(InvoiceDate) ORDER BY 1", []),
+        ("offset", "SELECT InvoiceId,datetime(InvoiceDate) AS issued FROM Invoice "
+         "WHERE datetime(InvoiceDate)=datetime(?) ORDER BY InvoiceId", ["2025-03-30 20:00-04:00"]),
+    ]
+    if check(app, env, node, wheel, "Invoice datetime", music, by_date) != 356:
+        raise ValueError("changed invoice datetime groups")
     stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "23:30-01:00",
               "24:00", "24:59:59Z", "00:30:15", "2024-02-29", None, "bad"]
     with closing(sqlite3.connect(path)) as db:
         db.execute("CREATE TABLE events(id INTEGER PRIMARY KEY,stamp TEXT)")
         db.executemany("INSERT INTO events(stamp) VALUES(?)", [(s,) for s in stamps])
+        db.execute("CREATE TABLE historical(id INTEGER PRIMARY KEY,stamp TEXT)")
+        db.execute("INSERT INTO historical VALUES(1,'-0001-06-15 12:30:45')")
         db.commit()
     labels = [(fmt, "SELECT id,strftime(?,stamp) AS label FROM events ORDER BY id", [fmt])
               for fmt in ("%H", "%M", "%S", "%H:%M", "%H:%M:%S", "%R", "%T")]
@@ -231,6 +241,14 @@ def clock_reports(app, env, node, wheel, music, path):
     ])
     if check(app, env, node, wheel, "Event stamps", path, combined) != 36:
         raise ValueError("changed event timestamps")
+    events = [
+        ("readings", "SELECT id,datetime(stamp) AS issued FROM events ORDER BY id LIMIT ?", [9]),
+        ("leap day", "SELECT id FROM events WHERE datetime(stamp)=datetime(?) ORDER BY id",
+         ["2024-02-29 23:30:45"]),
+        ("negative year", "SELECT datetime(stamp) AS issued FROM historical WHERE id=?", [1]),
+    ]
+    if check(app, env, node, wheel, "Event datetime", path, events) != 11:
+        raise ValueError("changed event datetime readings")
 
 
 def recursive_series(app, env, node, wheel, path, graph):

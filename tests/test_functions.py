@@ -243,7 +243,8 @@ class Functions(DatabaseCase):
             self.compare("SELECT id,strftime('%R',s),strftime('%T',s) FROM t ORDER BY id")
         self.compare("SELECT id,strftime('%Y-%m-%d %H:%M',s),strftime('%Y-%m-%d %H:%M:%S',s),"
                      "strftime('%Y-%m-%dT%H:%M:%S',s) FROM t ORDER BY id")
-        self.compare("SELECT id,time(s) FROM t ORDER BY id",
+        self.compare("SELECT id,datetime(s) FROM t ORDER BY id",
+                     "SELECT id,time(s) FROM t ORDER BY id",
                      "SELECT id FROM t WHERE time(s) ORDER BY id",
                      "SELECT id FROM t WHERE NOT time(s) ORDER BY id",
                      "SELECT id FROM t WHERE time(s) IS NULL ORDER BY id",
@@ -276,6 +277,29 @@ class Functions(DatabaseCase):
         self.cli("SELECT strftime('%Y-%m-%d %H:%M',s),count(*) FROM t GROUP BY strftime('%H:%M',s)", error=True)
         for arg in ("'now'", "'23:59:59.9995+02:00'", "x'00'", "s,'localtime'"):
             self.cli(f"SELECT strftime('%Y-%m-%d %H:%M:%S',{arg}) FROM t", error=True)
+
+    def test_datetime(self):
+        stamps = ["-0001-06-15 12:30:45", "0000-01-01 00:00+01:00", "2024-01-28 24:30",
+                  "2024-01-29 24:30", "2024-02-31", "2024-03-01T00:30:45+01:00",
+                  "2024-02-29 23:30:45Z", "2024-12-31 23:45-01:00", "9999-12-31 24:00", None, "bad"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", rows=list(enumerate(stamps)))
+        self.compare("SELECT datetime('-0001-01-01'),datetime('2023-05-19 01:30:45+03:00'),datetime(NULL)",
+                     "SELECT id,datetime(s),strftime('%Y-%m-%d %H:%M:%S',s) FROM t ORDER BY id",
+                     "SELECT datetime(s),count(*) FROM t GROUP BY datetime(s) ORDER BY datetime(s)",
+                     "SELECT id FROM t WHERE datetime(s)=datetime('2024-02-29 23:30:45') ORDER BY id",
+                     "SELECT id FROM t ORDER BY datetime(s),id LIMIT 5",
+                     "SELECT datetime(max(s)) FROM t WHERE id<3")
+        for args in ("", "'now'", "'subsec'", "x'00'", "'23:59:59.9995+02:00'", "0,'unixepoch'"):
+            self.cli(f"SELECT datetime({args})", error=True)
+        self.cli("SELECT datetime(s,'start of day') FROM t WHERE id<0", error=True)
+        self.cli("SELECT datetime(s),count(*) FROM t GROUP BY strftime('%Y-%m-%d %H:%M:%S',s)", error=True)
+
+    def test_datetime_negative_century(self):
+        self.compare("SELECT datetime('-0200-03-01'),datetime('-0400-03-31'),datetime('-0200-02-28')",
+                     "SELECT time('-0200-03-01 01:00+01:00')")
+        for stamp in ("-0200-03-29", "-0200-03-01 01:00+01:00", "-0199-01-31"):
+            self.cli(f"SELECT datetime('{stamp}')", error=True)
+            self.cli(f"SELECT strftime('%Y-%m-%d %H:%M:%S','{stamp}')", error=True)
 
     def test_derived_time_filters(self):
         clocks = [None, "invalid", "00:15", "24:00", "23:30:45-03:00", "01:30:45+03:00",

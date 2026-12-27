@@ -12,7 +12,7 @@ pub fn starts(t: &Tokens<'_>, booleans: bool) -> bool {
     }
     if crate::json::start(&mut probe).is_some() || constructor(&mut probe).is_some() { return true; }
     if crate::function::Encoding::parse(&mut probe).is_some() { return probe.eat("("); }
-    if probe.eat("strftime") || probe.eat("mod") || probe.eat("date") || probe.eat("time") || probe.eat("typeof") || probe.eat("coalesce") || probe.eat("ifnull") || probe.eat("cast")
+    if probe.eat("datetime") || probe.eat("strftime") || probe.eat("mod") || probe.eat("date") || probe.eat("time") || probe.eat("typeof") || probe.eat("coalesce") || probe.eat("ifnull") || probe.eat("cast")
         || probe.eat("printf") || probe.eat("format") || probe.eat("glob") || probe.eat("like") { return probe.eat("("); }
     s.starts_with("x'") || s.starts_with("X'") || probe.eat("null") || probe.eat("case")
         || (booleans && (probe.eat("true") || probe.eat("false")))
@@ -456,7 +456,7 @@ pub fn fallback_literal(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usiz
 pub fn temporal_argument(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
     -> Prepared<Option<Value>> {
     let mut probe = Tokens { rest: t.rest };
-    if (!probe.eat("time") && !probe.eat("date") && !probe.eat("strftime")) || !probe.eat("(") { return Ok(None); }
+    if (!probe.eat("time") && !probe.eat("date") && !probe.eat("strftime") && !probe.eat("datetime")) || !probe.eat("(") { return Ok(None); }
     Ok(Some(primary(t, params, next, &mut Eval::new(false), 0, true)?))
 }
 
@@ -519,9 +519,10 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
         return format.render(&value.cell(), &mut state.room)
             .map_err(|e| crate::sql::operand_error(before, *next, e));
     }
-    if t.eat("strftime") {
+    let datetime = t.eat("datetime");
+    if datetime || t.eat("strftime") {
         t.expect("(")?;
-        let fmt = crate::sql::time_format(t, params, next)?;
+        let fmt = if datetime { crate::time::DATETIME } else { crate::sql::time_format(t, params, next)? };
         let before = *next;
         let value = evaluate(t, params, next, state, depth+1, active)?;
         t.expect(")")?;

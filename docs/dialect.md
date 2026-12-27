@@ -446,6 +446,19 @@ Use `%H:%M` or `%H:%M:%S` for a complete reading. SQLite 3.46+ also
 recognizes their short forms `%R` and `%T`. A nonzero offset converts the
 clock to UTC. With no offset or a zero offset, `24:00` keeps hour 24.
 
+[`datetime(value)`](cli.md#matching-invoices-by-timestamp) returns date and
+time text to whole seconds. It accepts the inputs of `time()`, including
+Julian days. NULL and malformed timestamps return NULL. The reader rejects
+live clock reads, modifiers, BLOBs and fractions finer than milliseconds.
+The CLI, Python, Node and pinned pyturso match SQLite on two Chinook
+queries (356 rows) and three event queries (11 rows) in `make turso-compare`.
+
+For year −1, `datetime()` writes `-0001` and `strftime('%Y-%m-%d %H:%M:%S', …)`
+starts with `-001`. Both functions reject timestamp conversions where
+SQLite versions disagree about a negative century. For example,
+`datetime('-0200-03-01 01:00+01:00')` lands on March 2 in SQLite 3.45.1
+and 3.46.1 and March 1 in 3.53.1. See the [boundary tests](../tests/test_functions.py).
+
 [Combined timestamps](cli.md#timestamps-across-midnight) accept the same
 inputs. A bare time starts on January 1, 2000 before offset conversion.
 SQLite displays bare `24:00` as `2000-01-02 24:00`. With an explicit

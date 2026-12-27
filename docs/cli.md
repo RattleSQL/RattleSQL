@@ -1366,6 +1366,22 @@ To see all 202 weeks with invoices, group by `strftime('%G-W%V', InvoiceDate)`.
 Grouping by `%V` alone combines the same week number across years.
 See [format limits and hour 24](dialect.md#invoice-labels).
 
+### Matching invoices by timestamp
+
+A New York payment at 8 pm on March 30, 2025 falls on March 31 in UTC.
+Use `datetime()` on both sides to find invoices recorded at that instant.
+
+```sql
+SELECT InvoiceId, datetime(InvoiceDate) AS issued
+FROM Invoice
+WHERE datetime(InvoiceDate) = datetime('2025-03-30 20:00-04:00')
+ORDER BY InvoiceId;
+```
+
+Chinook returns invoices 350 and 351, both at `2025-03-31 00:00:00`.
+The offset comes from the input. Use one [explicit value](dialect.md#time-of-day)
+per call. Live clock reads and modifiers are unsupported.
+
 ### Timestamps across midnight
 
 A payment recorded just after midnight on March 1 can land on leap day in UTC.
