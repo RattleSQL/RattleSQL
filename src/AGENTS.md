@@ -265,6 +265,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   checking the result range. Keep test_datetime_days for hour 24 and both Julian boundaries.
   Keep date and datetime distinct from strftime in key identity. Both pad the year magnitude after the sign.
   Check test_unixepoch_dates for the last second of year -0001 and grouping across UTC midnight.
+  Share render_calendar between text and Unix inputs. Check disputed_century against the March-based
+  year of January 1, using Thursday’s year for ISO weeks. Keep test_unix_calendar_century.
   Refuse conflicting negative century conversions in both. Check test_datetime_negative_century.
   Share render_clock with time() for strftime clock fields. Keep %M (minutes) separate from %m (months).
   Parse the format before the value and unixepoch after it, including lag offsets. Keep the modifier

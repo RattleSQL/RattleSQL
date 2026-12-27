@@ -23,12 +23,13 @@ const DAY_LIMIT: i64 = 5_373_485;
 pub fn clock_offset(base: Shift, modifier: Value) -> Check<Shift> {
     let clock = matches!(base, TIME | DATETIME);
     let error = if clock { "time and datetime expect unixepoch or an integer day, hour, minute or second offset" }
-        else { "strftime supports unixepoch only for clock and timestamp formats" };
+        else { "strftime expects the unixepoch modifier" };
     if matches!(modifier, Value::Null) { return Ok(Shift::Null); }
     let Value::Text(text) = modifier else { return Err(error); };
     if text.eq_ignore_ascii_case("unixepoch") {
         return match base {
             Shift::ClockLabel(format) => Ok(Shift::UnixEpoch(format)),
+            Shift::Calendar(field) => Ok(Shift::UnixCalendar(field)),
             Shift::Null => Ok(Shift::Null),
             _ => Err(error),
         };
@@ -190,7 +191,7 @@ impl<'a> Input<'a> {
         // SQLite 3.45/3.46 truncate the March-based century toward zero.
         // 3.53 corrects the extra day in negative non-leap centuries.
         let march_year = if month <= 2 { year - 1 } else { year };
-        self.negative_century = march_year < 0 && march_year % 100 == 0 && march_year % 400 != 0;
+        self.negative_century = disputed_century(march_year);
         Some(julian_day(year, month, day))
     }
 
@@ -243,25 +244,31 @@ impl<'a> Input<'a> {
 }
 
 #[derive(PartialEq, Clone, Copy)]
+pub enum Calendar {
+    Year,
+    Month,
+    YearMonth,
+    Ordinal,
+    YearOrdinal,
+    MondayWeek,
+    SundayWeek,
+    Day,
+    Date,
+    Weekday,
+    IsoWeekday,
+    IsoYear,
+    IsoShortYear,
+    IsoWeek,
+    IsoYearWeek,
+    IsoDate,
+}
+
+#[derive(PartialEq, Clone, Copy)]
 pub enum Shift {
     ClockLabel(Clock),
     UnixEpoch(Clock),
-    YearText,
-    MonthText,
-    YearMonthText,
-    OrdinalText,
-    YearOrdinalText,
-    MondayWeekText,
-    SundayWeekText,
-    DayText,
-    DateText,
-    WeekdayText,
-    IsoWeekdayText,
-    IsoYearText,
-    IsoShortYearText,
-    IsoWeekText,
-    IsoYearWeekText,
-    IsoDateText,
+    Calendar(Calendar),
+    UnixCalendar(Calendar),
     Unmodified,
     Null,
     Days(i64),
@@ -357,14 +364,19 @@ pub fn chain(first: Shift, second: Value) -> Check<Shift> {
 // can bring a timestamp just beyond year 9999 back into range.
 pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Value> {
     if matches!(value, Cell::Null) || matches!(modifier, Shift::Null) { return Ok(Value::Null); }
-    if let Shift::UnixEpoch(format) = modifier {
+    if matches!(modifier, Shift::UnixEpoch(_) | Shift::UnixCalendar(_)) {
         let Cell::Integer(seconds) = value else { return Err("unixepoch requires integer seconds"); };
         // Julian days start at noon. Check the input before adding the epoch
         // so even i64 extremes return NULL without overflow or float rounding.
         const EPOCH: i64 = 210_866_760_000;
         if !(-EPOCH..END_MS / 1000 - EPOCH).contains(seconds) { return Ok(Value::Null); }
         let midnight = *seconds + EPOCH + DAY / 2;
-        return render_clock(format, midnight / DAY, midnight % DAY, room);
+        let (jd, clock) = (midnight / DAY, midnight % DAY);
+        return match modifier {
+            Shift::UnixEpoch(format) => render_clock(format, jd, clock, room),
+            Shift::UnixCalendar(field) => render_calendar(field, jd, clock, room),
+            _ => Err("expected Unix timestamp format"),
+        };
     }
     if let Shift::ClockLabel(format) = modifier { return clock_label(value, format, room); }
     let Cell::Text(text) = value else { return Err("date needs YYYY-MM-DD text"); };
@@ -439,58 +451,69 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
     // a nonzero zone forced conversion. Only hour 24 can change that date.
     // Later days and explicit modifiers (even zero days) normalize it.
     if seconds >= DAY && &bytes[8..10] <= b"28"
-        && matches!(modifier, Shift::Unmodified | Shift::DateText | Shift::DayText) {
-        let text = if modifier == Shift::DayText { &s[8..10] } else { &s[..10] };
+        && matches!(modifier, Shift::Unmodified | Shift::Calendar(Calendar::Date | Calendar::Day)) {
+        let text = if modifier == Shift::Calendar(Calendar::Day) { &s[8..10] } else { &s[..10] };
         crate::function::charge(room, text.len())?;
         return Ok(Value::Text(text.to_string()));
     }
     let jd = (shifted + DAY / 2) / DAY;
 
+    if let Shift::Calendar(field) = modifier { return render_calendar(field, jd, seconds, room); }
     let (year, month, day) = civil_date(jd);
-    // Weekdays always follow the instant, even when the written day survives.
-    // The strftime year width includes the sign.
-    let label = match modifier {
-        Shift::OrdinalText | Shift::YearOrdinalText | Shift::MondayWeekText | Shift::SundayWeekText => {
-            let elapsed = elapsed_days(jd, year, seconds);
-            Some(match modifier {
-                Shift::MondayWeekText => format!("{:02}", (elapsed + 7 - jd % 7) / 7),
-                Shift::SundayWeekText => format!("{:02}", (elapsed + 7 - (jd + 1) % 7) / 7),
-                Shift::YearOrdinalText => format!("{:04}-{:03}", year, elapsed + 1),
-                _ => format!("{:03}", elapsed + 1),
-            })
-        }
-        Shift::IsoYearText | Shift::IsoShortYearText | Shift::IsoWeekText |
-        Shift::IsoYearWeekText | Shift::IsoDateText => {
-            // Thursday determines the ISO year. Its first Thursday is in week 01.
-            let thursday = jd + 3 - jd % 7;
-            let iso_year = civil_date(thursday).0;
-            let week = elapsed_days(thursday, iso_year, seconds) / 7 + 1;
-            Some(match modifier {
-                Shift::IsoYearText => format!("{:04}", iso_year),
-                Shift::IsoShortYearText => format!("{:02}", iso_year % 100),
-                Shift::IsoWeekText => format!("{:02}", week),
-                Shift::IsoYearWeekText => format!("{:04}-W{:02}", iso_year, week),
-                _ => format!("{:04}-W{:02}-{}", iso_year, week, jd % 7 + 1),
-            })
-        }
-        Shift::WeekdayText => Some(((jd + 1) % 7).to_string()),
-        Shift::IsoWeekdayText => Some((jd % 7 + 1).to_string()),
-        Shift::DayText => Some(format!("{:02}", day)),
-        Shift::DateText => Some(format!("{:04}-{:02}-{:02}", year, month, day)),
-        Shift::YearText => Some(format!("{:04}", year)),
-        Shift::MonthText => Some(format!("{:02}", month)),
-        Shift::YearMonthText => Some(format!("{:04}-{:02}", year, month)),
-        _ => None,
-    };
-    if let Some(text) = label {
-        crate::function::charge(room, text.len())?;
-        return Ok(Value::Text(text));
-    }
     let month = if modifier == Shift::StartYear { 1 } else { month };
     let day = if matches!(modifier, Shift::StartMonth | Shift::StartYear) { 1 } else { day };
     let sign = if year < 0 { "-" } else { "" };
     crate::function::charge(room, 10 + sign.len())?;
     Ok(Value::Text(format!("{}{:04}-{:02}-{:02}", sign, year.abs(), month, day)))
+}
+
+fn disputed_century(march_year: i64) -> bool {
+    march_year < 0 && march_year % 100 == 0 && march_year % 400 != 0
+}
+
+fn render_calendar(field: Calendar, jd: i64, seconds: i64, room: &mut usize) -> Check<Value> {
+    let (year, month, day) = civil_date(jd);
+    // Weekdays always follow the instant, even when the written day survives.
+    // The strftime year width includes the sign.
+    let label = match field {
+        Calendar::Ordinal | Calendar::YearOrdinal | Calendar::MondayWeek | Calendar::SundayWeek => {
+            // January 1 belongs to the previous March-based year.
+            if disputed_century(year - 1) { return Err("SQLite versions disagree on this January anchor"); }
+            let elapsed = elapsed_days(jd, year, seconds);
+            match field {
+                Calendar::MondayWeek => format!("{:02}", (elapsed + 7 - jd % 7) / 7),
+                Calendar::SundayWeek => format!("{:02}", (elapsed + 7 - (jd + 1) % 7) / 7),
+                Calendar::YearOrdinal => format!("{:04}-{:03}", year, elapsed + 1),
+                _ => format!("{:03}", elapsed + 1),
+            }
+        }
+        Calendar::IsoYear | Calendar::IsoShortYear | Calendar::IsoWeek |
+        Calendar::IsoYearWeek | Calendar::IsoDate => {
+            // Thursday determines the ISO year. Its first Thursday is in week 01.
+            let thursday = jd + 3 - jd % 7;
+            let iso_year = civil_date(thursday).0;
+            if disputed_century(iso_year - 1) && !matches!(field, Calendar::IsoYear | Calendar::IsoShortYear) {
+                return Err("SQLite versions disagree on this ISO week anchor");
+            }
+            let week = elapsed_days(thursday, iso_year, seconds) / 7 + 1;
+            match field {
+                Calendar::IsoYear => format!("{:04}", iso_year),
+                Calendar::IsoShortYear => format!("{:02}", iso_year % 100),
+                Calendar::IsoWeek => format!("{:02}", week),
+                Calendar::IsoYearWeek => format!("{:04}-W{:02}", iso_year, week),
+                _ => format!("{:04}-W{:02}-{}", iso_year, week, jd % 7 + 1),
+            }
+        }
+        Calendar::Weekday => ((jd + 1) % 7).to_string(),
+        Calendar::IsoWeekday => (jd % 7 + 1).to_string(),
+        Calendar::Day => format!("{:02}", day),
+        Calendar::Date => format!("{:04}-{:02}-{:02}", year, month, day),
+        Calendar::Year => format!("{:04}", year),
+        Calendar::Month => format!("{:02}", month),
+        Calendar::YearMonth => format!("{:04}-{:02}", year, month),
+    };
+    crate::function::charge(room, label.len())?;
+    Ok(Value::Text(label))
 }
 
 fn elapsed_days(jd: i64, year: i64, seconds: i64) -> i64 {

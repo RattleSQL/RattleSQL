@@ -1366,6 +1366,21 @@ To see all 202 weeks with invoices, group by `strftime('%G-W%V', InvoiceDate)`.
 Grouping by `%V` alone combines the same week number across years.
 See [format limits and hour 24](dialect.md#invoice-labels).
 
+### Find the week of a Unix timestamp
+
+An event log records New Year’s Day 2021 as `1609459200`. Which invoices
+share its ISO week? Derive the week from the event itself.
+
+```sql
+SELECT InvoiceId, strftime('%Y-%m-%d', InvoiceDate) AS issued
+FROM Invoice
+WHERE strftime('%G-W%V', InvoiceDate) = strftime('%G-W%V', 1609459200, 'unixepoch')
+ORDER BY InvoiceId;
+```
+
+The result contains the same three invoices as the [2020-W53 query](#iso-weeks).
+Use `%Y-%m` on both sides to match the calendar month instead.
+
 ### Matching invoices by timestamp
 
 A New York payment at 8 pm on March 30, 2025 falls on March 31 in UTC.

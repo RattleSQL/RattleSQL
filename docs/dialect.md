@@ -408,7 +408,8 @@ These formats follow SQLite 3.46 and later.
 
 Use a literal or bind the format with `?`. NULL in either position gives NULL.
 [Clock labels](#time-of-day) also accept time-only inputs and Julian days.
-Other formats and extra modifiers are unsupported. Calendar labels follow the
+For integer Unix seconds, add `'unixepoch'` as the third argument.
+Other formats and modifiers are unsupported. Text inputs follow the
 [calendar date](#calendar-dates) limits. A nonzero offset converts the stamp
 to UTC, so `2024-03-01 00:30+01:00` belongs to February.
 
@@ -451,7 +452,14 @@ and `auto` remain unsupported.
 [`strftime(format, seconds, 'unixepoch')`](cli.md#match-an-event-by-minute)
 uses the same integer limits. It accepts the seven clock formats below
 and `%Y-%m-%d %H:%M`, `%Y-%m-%d %H:%M:%S` and `%Y-%m-%dT%H:%M:%S`.
-Calendar-only formats such as `%m` still reject this modifier.
+All 16 [calendar formats](#invoice-labels) also accept Unix seconds.
+
+SQLite versions disagree on some negative years. For Unix timestamp
+`-156805121932` (January 16, year −2999), SQLite 3.46.1 gives day 015
+and ISO week 02. SQLite 3.53.1 gives 016 and 03. RattleSQL rejects
+ordinal and week-number calculations when January 1 follows a negative
+century year that was not a leap year. ISO weeks use the year of Thursday.
+Calendar dates and weekday numbers remain available.
 
 Outside the fixed benchmark, `make turso-compare` compares two Chinook
 queries (5 rows) and three event queries (17 rows) with SQLite through
@@ -459,7 +467,8 @@ the CLI, Python, Node and pyturso 0.8.4. [Matching by day](cli.md#match-an-event
 adds two Chinook queries (356 rows) and three event queries (21 rows).
 The Unix clock checks add two Chinook queries (3 rows) and eleven
 event queries (115 rows), including a NULL group for missing or
-out-of-range timestamps.
+out-of-range timestamps. [Unix calendar reports](cli.md#find-the-week-of-a-unix-timestamp)
+add three Chinook queries (70 rows) and 18 event queries (189 rows).
 
 [Clock labels](cli.md#clock-labels) use the same inputs as `time()`.
 Choose `%H` for hours (00–24), `%M` for minutes and `%S` for whole seconds.

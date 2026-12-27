@@ -2409,7 +2409,7 @@ fn predicate_argument(t: &Tokens<'_>) -> bool {
 fn function_modifier(calc: &mut Calculation, t: &mut Tokens<'_>, params: &[Cell<'_>],
                      next: &mut usize) -> Prepared<()> {
     if let Calculation::Key(Key::Date(shift)) = calc {
-        if matches!(*shift, crate::time::Shift::ClockLabel(_) | crate::time::Shift::Null) {
+        if matches!(*shift, crate::time::Shift::ClockLabel(_) | crate::time::Shift::Calendar(_) | crate::time::Shift::Null) {
             *shift = clock_shift(*shift, t, params, next)?;
         } else if *shift == crate::time::Shift::Unmodified {
             *shift = date_shift(t, params, next)?;
@@ -2893,7 +2893,7 @@ fn projected_operand(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, 
 // template. It is checked before the first row, even with LIMIT 0.
 pub(crate) fn time_format(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
         -> Prepared<crate::time::Shift> {
-    use crate::time::{Clock, Shift};
+    use crate::time::{Calendar, Clock, Shift};
     let before = *next;
     let format = if t.eat("null") { Value::Null }
         else if t.rest.trim_start().starts_with('?') { operand(t, params, next)? }
@@ -2908,22 +2908,22 @@ pub(crate) fn time_format(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut us
         Value::Text(m) if m == "%S" => Shift::ClockLabel(Clock::Second),
         Value::Text(m) if m == "%H:%M" || m == "%R" => Shift::ClockLabel(Clock::Short),
         Value::Text(m) if m == "%H:%M:%S" || m == "%T" => Shift::ClockLabel(Clock::Full),
-        Value::Text(m) if m == "%G" => Shift::IsoYearText,
-        Value::Text(m) if m == "%g" => Shift::IsoShortYearText,
-        Value::Text(m) if m == "%V" => Shift::IsoWeekText,
-        Value::Text(m) if m == "%G-W%V" => Shift::IsoYearWeekText,
-        Value::Text(m) if m == "%G-W%V-%u" => Shift::IsoDateText,
-        Value::Text(m) if m == "%j" => Shift::OrdinalText,
-        Value::Text(m) if m == "%Y-%j" => Shift::YearOrdinalText,
-        Value::Text(m) if m == "%W" => Shift::MondayWeekText,
-        Value::Text(m) if m == "%U" => Shift::SundayWeekText,
-        Value::Text(m) if m == "%d" => Shift::DayText,
-        Value::Text(m) if m == "%Y-%m-%d" => Shift::DateText,
-        Value::Text(m) if m == "%w" => Shift::WeekdayText,
-        Value::Text(m) if m == "%u" => Shift::IsoWeekdayText,
-        Value::Text(m) if m == "%Y" => Shift::YearText,
-        Value::Text(m) if m == "%m" => Shift::MonthText,
-        Value::Text(m) if m == "%Y-%m" => Shift::YearMonthText,
+        Value::Text(m) if m == "%G" => Shift::Calendar(Calendar::IsoYear),
+        Value::Text(m) if m == "%g" => Shift::Calendar(Calendar::IsoShortYear),
+        Value::Text(m) if m == "%V" => Shift::Calendar(Calendar::IsoWeek),
+        Value::Text(m) if m == "%G-W%V" => Shift::Calendar(Calendar::IsoYearWeek),
+        Value::Text(m) if m == "%G-W%V-%u" => Shift::Calendar(Calendar::IsoDate),
+        Value::Text(m) if m == "%j" => Shift::Calendar(Calendar::Ordinal),
+        Value::Text(m) if m == "%Y-%j" => Shift::Calendar(Calendar::YearOrdinal),
+        Value::Text(m) if m == "%W" => Shift::Calendar(Calendar::MondayWeek),
+        Value::Text(m) if m == "%U" => Shift::Calendar(Calendar::SundayWeek),
+        Value::Text(m) if m == "%d" => Shift::Calendar(Calendar::Day),
+        Value::Text(m) if m == "%Y-%m-%d" => Shift::Calendar(Calendar::Date),
+        Value::Text(m) if m == "%w" => Shift::Calendar(Calendar::Weekday),
+        Value::Text(m) if m == "%u" => Shift::Calendar(Calendar::IsoWeekday),
+        Value::Text(m) if m == "%Y" => Shift::Calendar(Calendar::Year),
+        Value::Text(m) if m == "%m" => Shift::Calendar(Calendar::Month),
+        Value::Text(m) if m == "%Y-%m" => Shift::Calendar(Calendar::YearMonth),
         _ => return Err(operand_error(before, *next, "unsupported strftime format")),
     };
     t.expect(",")?;

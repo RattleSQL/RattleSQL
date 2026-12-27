@@ -265,6 +265,14 @@ def clock_reports(app, env, node, wheel, music, path):
     ]
     if check(app, env, node, wheel, "Unix invoice hours", music, invoice_hours) != 3:
         raise ValueError("changed hourly invoice results")
+    calendar = [(fmt, "SELECT strftime(?,InvoiceDate) AS label,count(*) AS n FROM Invoice "
+                 "WHERE strftime(?,InvoiceDate)>=strftime(?,?,?) GROUP BY 1 ORDER BY 1",
+                 [fmt, "%Y-%m", "%Y-%m", 1609459200, "unixepoch"]) for fmt in ("%Y-%m", "%w")]
+    calendar.append(("new year", "SELECT InvoiceId,strftime(?,InvoiceDate) AS issued FROM Invoice "
+                     "WHERE strftime(?,InvoiceDate)=strftime(?,?,?) ORDER BY InvoiceId",
+                     ["%Y-%m-%d", "%G-W%V", "%G-W%V", 1609459200, "unixepoch"]))
+    if check(app, env, node, wheel, "Unix invoices", music, calendar) != 70:
+        raise ValueError("changed Unix calendar invoice results")
     stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "23:30-01:00",
               "24:00", "24:59:59Z", "00:30:15", "2024-02-29", None, "bad"]
     with closing(sqlite3.connect(path)) as db:
@@ -343,6 +351,14 @@ def clock_reports(app, env, node, wheel, music, path):
                    ["%H", "unixepoch"]))
     if check(app, env, node, wheel, "Unix event hours", path, labels) != 115:
         raise ValueError("changed Unix clock labels")
+    fields = ("%Y", "%m", "%Y-%m", "%d", "%Y-%m-%d", "%w", "%u", "%j", "%Y-%j", "%W", "%U",
+              "%G", "%g", "%V", "%G-W%V", "%G-W%V-%u")
+    dates = [(fmt, "SELECT id,strftime(?,stamp,?) AS label FROM epochs ORDER BY id", [fmt, "unixepoch"])
+             for fmt in fields]
+    dates.extend((f"group {fmt}", "SELECT strftime(?,stamp,?) AS label,count(*) AS n FROM epochs "
+                  "GROUP BY 1 ORDER BY 1", [fmt, "unixepoch"]) for fmt in ("%Y-%m", "%w"))
+    if check(app, env, node, wheel, "Unix calendar", path, dates) != 189:
+        raise ValueError("changed Unix calendar results")
 
 
 def recursive_series(app, env, node, wheel, path, graph):

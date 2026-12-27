@@ -1288,6 +1288,14 @@ def parameter_cases(path):
             ("WITH q AS (SELECT id,stamp FROM dates ORDER BY id LIMIT ?) SELECT id,date(stamp,?,?,?) AS closing FROM q "
              "WHERE date(q.stamp,?,?)=? ORDER BY id LIMIT ?",
              [7, "start of month", "+2 months", "-1 day", "start of month", "-1 month", "2024-01-01", 2]),
+            ("SELECT strftime(?,?,?) AS day", ["%Y-%m-%d", -62167219201, "UNIXEPOCH"]),
+            ("SELECT id,strftime(?,stamp,?) AS month FROM epochs ORDER BY id", ["%m", "unixepoch"]),
+            ("SELECT strftime(?,stamp,?) AS weekday,count(*) FROM epochs GROUP BY 1 ORDER BY 1", ["%w", "unixepoch"]),
+            ("WITH q AS (SELECT id,stamp FROM epochs ORDER BY id LIMIT ?) SELECT id,strftime(?,stamp,?) AS issued "
+             "FROM q WHERE strftime(?,q.stamp,?)=? ORDER BY id LIMIT ?",
+             [9, "%Y-%m", "unixepoch", "%w", "unixepoch", "4", 3]),
+            ("SELECT id,strftime(?,lag(stamp,?) OVER (ORDER BY id),?) FROM epochs ORDER BY id",
+             ["%j", 1, "unixepoch"]),
             ("SELECT strftime(?,?,?) AS issued", ["%Y-%m-%dT%H:%M:%S", -1, "UNIXEPOCH"]),
             ("SELECT strftime(?,?,?),strftime(?,?,?)", ["%H", -(2**63), "unixepoch", "%S", 2**63-1, "unixepoch"]),
             ("SELECT id,strftime(?,stamp,?) AS clock FROM epochs ORDER BY id", ["%H:%M:%S", "unixepoch"]),
@@ -2175,6 +2183,9 @@ def parameter_cases(path):
         if sqlite3.sqlite_version_info >= (3, 46):
             cases.extend([
                 ("SELECT id,strftime(?,stamp),strftime(?,stamp) FROM clocks ORDER BY id", ["%R", "%T"]),
+                ("SELECT strftime(?,?,?) AS week", ["%G-W%V-%u", 1609459200, "unixepoch"]),
+                ("SELECT strftime(?,stamp,?) AS week,count(*) FROM epochs GROUP BY 1 ORDER BY 1",
+                 ["%G-W%V", "unixepoch"]),
                 ("SELECT strftime(?,?) AS week", ["%G-W%V", "2021-01-01"]),
                 ("SELECT strftime(?,?) AS week", ["%G-W%V-%u", "2024-12-29 23:30-01:00"]),
                 ("SELECT id,strftime(?,stamp),strftime(?,stamp),strftime(?,stamp) FROM dates ORDER BY id",
@@ -2972,6 +2983,7 @@ def parameter_cases(path):
 DATA_ERRORS = [
     ("WITH q AS (SELECT id,stamp FROM clocks) SELECT id FROM q WHERE time(stamp,?) IS NULL", ["unixepoch"], "id"),
     ("SELECT id FROM dates WHERE date(stamp,?) IS NULL", ["unixepoch"], "id"),
+    ("SELECT strftime(?,stamp,?) AS day FROM clocks WHERE id=7", ["%d", "unixepoch"], "day"),
     ("SELECT strftime(?,stamp,?) AS clock FROM clocks WHERE id=7", ["%H", "unixepoch"], "clock"),
     ("SELECT id FROM dates WHERE strftime(?,stamp,?) IS NULL", ["%M", "unixepoch"], "id"),
     ("SELECT date(stamp,?) AS day FROM clocks WHERE id=7", ["unixepoch"], "day"),
@@ -3529,9 +3541,13 @@ REJECTED = [
     ("SELECT * FROM visible_again WHERE key=?", [2]),
     ("SELECT date(?)", ["2024-01-01 12:00:00.1234"]),
     ("SELECT id FROM dates WHERE date(stamp,?) IS NULL", ["auto"]),
+    ("SELECT strftime(?,?,?)", ["%j", -156805121932, "unixepoch"]),
+    ("SELECT strftime(?,?,?)", ["%Y", "0", "unixepoch"]),
+    ("SELECT strftime(?,stamp,?),count(*) FROM epochs GROUP BY strftime(?,stamp,?)",
+     ["%m", "unixepoch", "%M", "unixepoch"]),
     ("SELECT strftime(?,?,?)", ["%H", "0", "unixepoch"]),
     ("SELECT strftime(?,stamp,?) FROM epochs WHERE id<0", ["%H", "auto"]),
-    ("SELECT strftime(?,stamp,?) FROM epochs WHERE id<0", ["%m", "unixepoch"]),
+    ("SELECT strftime(?,stamp,?) FROM epochs WHERE id<0", ["%m", "auto"]),
     ("SELECT strftime(?,stamp,?),count(*) FROM epochs GROUP BY strftime(?,stamp,?)",
      ["%H", "unixepoch", "%M", "unixepoch"]),
     ("SELECT date(?,?)", ["0", "unixepoch"]),
