@@ -140,6 +140,10 @@ pub enum Shift {
     YearText,
     MonthText,
     YearMonthText,
+    DayText,
+    DateText,
+    WeekdayText,
+    IsoWeekdayText,
     Unmodified,
     Null,
     Days(i64),
@@ -307,15 +311,22 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
     // SQLite keeps the written YMD for unmodified days 1..28 unless
     // a nonzero zone forced conversion. Only hour 24 can change that date.
     // Later days and explicit modifiers (even zero days) normalize it.
-    if modifier == Shift::Unmodified && seconds >= DAY && &bytes[8..10] <= b"28" {
-        crate::function::charge(room, 10)?;
-        return Ok(Value::Text(s[..10].to_string()));
+    if seconds >= DAY && &bytes[8..10] <= b"28"
+        && matches!(modifier, Shift::Unmodified | Shift::DateText | Shift::DayText) {
+        let text = if modifier == Shift::DayText { &s[8..10] } else { &s[..10] };
+        crate::function::charge(room, text.len())?;
+        return Ok(Value::Text(text.to_string()));
     }
     let jd = (shifted + DAY / 2) / DAY;
 
     let (year, month, day) = civil_date(jd);
-    // strftime normalizes before extraction. Its year width includes the sign.
+    // Weekdays always follow the instant, even when the written day survives.
+    // The strftime year width includes the sign.
     let label = match modifier {
+        Shift::WeekdayText => Some(((jd + 1) % 7).to_string()),
+        Shift::IsoWeekdayText => Some((jd % 7 + 1).to_string()),
+        Shift::DayText => Some(format!("{:02}", day)),
+        Shift::DateText => Some(format!("{:04}-{:02}-{:02}", year, month, day)),
         Shift::YearText => Some(format!("{:04}", year)),
         Shift::MonthText => Some(format!("{:02}", month)),
         Shift::YearMonthText => Some(format!("{:04}-{:02}", year, month)),

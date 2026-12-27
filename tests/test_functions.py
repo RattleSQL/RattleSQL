@@ -469,6 +469,20 @@ class Functions(DatabaseCase):
         self.cli("SELECT strftime('%Y',s),count(*) FROM t GROUP BY strftime('%m',s)", error=True)
         self.cli("SELECT strftime('%Y','now')", error=True)
 
+    def test_strftime_days(self):
+        stamps = [None, "2023-10-25 14:30:00", "2024-01-28 24:00", "2024-01-29 24:00Z",
+                  "2024-02-31", "2024-03-01T00:30+01:00", "2023-12-31 23:30-02:00",
+                  "0000-01-01 00:00+01:00", "9999-12-31 24:00", "2024-13-01", "2024-01-28"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", rows=list(enumerate(stamps)))
+        self.compare("SELECT strftime('%Y-%m-%d','2023-10-25 14:30:00')",
+                     "SELECT id,strftime('%d',s),strftime('%Y-%m-%d',s),strftime('%w',s) FROM t ORDER BY id",
+                     "SELECT strftime('%Y-%m-%d',s),count(*) FROM t GROUP BY 1 ORDER BY 1",
+                     "SELECT id FROM t WHERE strftime('%d',s)='28' ORDER BY strftime('%w',s),id")
+        if sqlite3.sqlite_version_info >= (3, 46):
+            self.compare("SELECT strftime('%u',s),count(*) FROM t GROUP BY strftime('%u',s) ORDER BY 1")
+        self.cli("SELECT strftime('%w',s),count(*) FROM t GROUP BY strftime('%u',s)", error=True)
+        self.cli("SELECT strftime('%Y-%m-%d',s,'utc') FROM t WHERE id<0", error=True)
+
     def test_date_errors(self):
         for args in ("", "'now'", "'2024-01-01 12:00:00.1234'", "2460082", "'2024-01-01','1.5 days'",
                      "'2024-01-01','1 month'", "'2024-01-01','1 day','2 days'", "'2024-01-01','--1 day'"):

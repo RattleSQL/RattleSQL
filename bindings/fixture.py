@@ -1285,6 +1285,12 @@ def parameter_cases(path):
             ("WITH q AS (SELECT id,stamp FROM dates ORDER BY id LIMIT ?) SELECT id,date(stamp,?,?,?) AS closing FROM q "
              "WHERE date(q.stamp,?,?)=? ORDER BY id LIMIT ?",
              [7, "start of month", "+2 months", "-1 day", "start of month", "-1 month", "2024-01-01", 2]),
+            ("SELECT strftime(?,?) AS day", ["%Y-%m-%d", "2024-02-31"]),
+            ("SELECT strftime(?,stamp) AS day,count(*) AS n FROM dates GROUP BY 1 ORDER BY 1", ["%Y-%m-%d"]),
+            ("SELECT id,strftime(?,stamp) AS day FROM dates WHERE strftime(?,stamp)=? ORDER BY id",
+             ["%Y-%m-%d", "%d", "29"]),
+            ("WITH q AS (SELECT id,stamp FROM dates ORDER BY id LIMIT ?) SELECT id,strftime(?,stamp) AS day FROM q "
+             "WHERE strftime(?,q.stamp)=? ORDER BY id LIMIT ?", [7, "%d", "%w", "1", 3]),
             ("SELECT strftime(?,?) AS period", ["%Y-%m", "2024-03-01 00:30+01:00"]),
             ("SELECT strftime(?,?) AS period", [None, "2024-03-01"]),
             ("SELECT id,strftime(?,stamp),strftime(?,stamp),strftime(?,stamp) FROM dates ORDER BY id",
@@ -2091,6 +2097,8 @@ def parameter_cases(path):
         ])
         if sqlite3.sqlite_version_info >= (3, 46):
             cases.extend([
+                ("SELECT id,strftime(?,stamp),strftime(?,stamp),strftime(?,stamp),strftime(?,stamp) FROM dates ORDER BY id",
+                 ["%d", "%Y-%m-%d", "%w", "%u"]),
                 ("SELECT json_pretty(jsonb(?),?)", ["{x:[54,2,]}", "\t"]),
                 ("SELECT json_array(json_pretty(jsonb(?),?),json(jsonb(?)))", ["[2]", " ", "[2]"]),
                 ("SELECT json_pretty(jsonb(doc),?) AS body FROM documents ORDER BY id", [""]),
@@ -3439,6 +3447,8 @@ REJECTED = [
     ("SELECT id FROM dates WHERE date(stamp,?,?,?) IS NULL", ["start of month", "+2.5 months", "-1 day"]),
     ("SELECT date(?,?,?,?)", ["2024-01-01", "start of year", "+1 month", "-1 day"]),
     ("SELECT date(stamp,?,?) FROM dates WHERE id<0", ["start of month", "-176547 months"]),
+    ("SELECT strftime(?,stamp),count(*) FROM dates GROUP BY strftime(?,stamp)", ["%w", "%u"]),
+    ("SELECT strftime(?,stamp) FROM dates WHERE id<0", ["%Y-%m-%d %H:%M"]),
     ("SELECT strftime(?,stamp) FROM dates WHERE id<0", ["%H"]),
     ("SELECT strftime(?,stamp) FROM dates WHERE id<0", [42]),
     ("SELECT id FROM dates WHERE strftime(?,stamp)=?", ["%M", "00"]),

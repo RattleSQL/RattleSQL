@@ -388,6 +388,12 @@ def recursive_series(app, env, node, wheel, path, graph):
                    "WHERE strftime(?,InvoiceDate)=? ORDER BY InvoiceId", ["%Y-%m", "%Y-%m", "2024-02"]))
     if check(app, env, node, wheel, "Invoice labels", path, labels) != 84:
         raise ValueError("changed invoice labels")
+    daily = [(fmt, "SELECT strftime(?,InvoiceDate) AS period,count(*) AS n FROM Invoice GROUP BY 1 ORDER BY 1",
+              [fmt]) for fmt in ("%d", "%Y-%m-%d", "%w", "%u")]
+    daily.append(("31st", "SELECT InvoiceId,strftime(?,InvoiceDate) AS period FROM Invoice "
+                  "WHERE strftime(?,InvoiceDate)=? ORDER BY InvoiceId", ["%Y-%m-%d", "%d", "31"]))
+    if check(app, env, node, wheel, "Daily invoices", path, daily) != 406:
+        raise ValueError("changed daily invoices")
     # Chinook stores EmployeeId in the rowid and leaves the top manager's ReportsTo NULL.
     hierarchy = [
         ("team", "WITH team(n) AS (VALUES(?) UNION SELECT e.EmployeeId FROM Employee e JOIN team "

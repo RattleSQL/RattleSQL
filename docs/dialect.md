@@ -394,16 +394,25 @@ Only invoice 412 qualifies. Both sets run outside the fixed comparison.
 
 ### Invoice labels
 
-`strftime(format, stamp)` returns text for `%Y`, `%m` and `%Y-%m`.
+`strftime(format, stamp)` returns text. Choose `%Y`, `%m`, `%d`, `%Y-%m` or
+`%Y-%m-%d` for calendar labels. For weekdays, `%w` numbers Sunday through
+Saturday from 0 to 6 and `%u` numbers Monday through Sunday from 1 to 7.
 Use a literal or bind the format with `?`. NULL in either position gives NULL.
 Other formats and extra modifiers are unsupported. The input follows the
-[calendar date](#calendar-dates) limits. Extraction uses the normalized UTC
-day, so `2024-03-01 00:30+01:00` belongs to February.
+[calendar date](#calendar-dates) limits. A nonzero offset converts the stamp
+to UTC, so `2024-03-01 00:30+01:00` belongs to February.
+
+At hour 24 with no offset or a zero offset, SQLite keeps the written date
+on days 1 through 28. Weekdays always follow the instant. For example,
+`2024-01-28 24:00` displays January 28 with weekday 1 (Monday), while
+`2024-01-29 24:00` displays January 30 with weekday 2 (Tuesday).
 
 Outside the fixed comparison, `make turso-compare` checks three
 [Chinook reports](cli.md#invoice-labels) and the February 2024 filter.
 The CLI, Python, Node and pinned pyturso each compare 84 rows with SQLite
 (5 years, 12 month numbers, 60 year-month pairs and 7 invoices).
+Five [daily queries](cli.md#invoices-on-the-31st) compare another 406 rows
+(31 day numbers, 354 dates, both sets of seven weekdays and seven invoices).
 
 ### Time of day
 

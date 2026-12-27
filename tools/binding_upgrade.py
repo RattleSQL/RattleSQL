@@ -196,6 +196,8 @@ def preview_probes(app, db):
            ["start of year", "+1 year", "-1 day"], [(1, "2024-12-31"), (2, "2024-12-31"), (3, None)])
     record("SELECT id,strftime(?,stamp) AS period FROM dates ORDER BY id",
            ["%Y-%m"], [(1, "2024-02"), (2, "2024-03"), (3, None)])
+    record("SELECT id,strftime(?,stamp) AS day,strftime(?,stamp) AS weekday FROM dates ORDER BY id",
+           ["%Y-%m-%d", "%w"], [(1, "2024-02-29", "4"), (2, "2024-03-01", "5"), (3, None, None)])
     db.executescript("""CREATE TABLE times(id INTEGER PRIMARY KEY,stamp TEXT);
         INSERT INTO times VALUES(1,'23:30-01:00'),(2,'00:15+01:00'),(3,'bad'),(4,NULL);""")
     db.executescript("""CREATE TABLE bands(id INTEGER PRIMARY KEY,label TEXT,lo TEXT,hi TEXT);

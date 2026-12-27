@@ -1320,8 +1320,21 @@ FROM Invoice GROUP BY 1 ORDER BY 1;
 ```
 
 In Chinook, the row for `2024-02` counts seven invoices (257 through 263).
-Switch to `%Y` for five annual totals. These three formats accept
-[calendar dates](dialect.md#invoice-labels) with optional times and offsets.
+Switch to `%Y` for five annual totals.
+
+### Invoices on the 31st
+
+Seven Chinook invoices fell on the 31st, across just six dates.
+Use `%d` to select a day of the month and `%Y-%m-%d` to see the full date.
+
+```sql
+SELECT InvoiceId, strftime('%Y-%m-%d', InvoiceDate) AS issued
+FROM Invoice WHERE strftime('%d', InvoiceDate) = '31' ORDER BY InvoiceId;
+```
+
+Invoices 350 and 351 share March 31, 2025. To count invoices by
+[weekday](dialect.md#invoice-labels), use `%u` in the grouped query above.
+Monday leads with 60 invoices.
 
 ### Time of day
 
