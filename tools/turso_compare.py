@@ -253,6 +253,15 @@ def clock_reports(app, env, node, wheel, music, path):
     ]
     if check(app, env, node, wheel, "Delayed log", music, delayed) != 4:
         raise ValueError("changed delayed invoice matches")
+    corrected = [
+        ("previous day", "SELECT InvoiceId,InvoiceDate FROM Invoice WHERE date(InvoiceDate)=date(?,?,?) ORDER BY InvoiceId",
+         [1743465600, "unixepoch", "-1 second"]),
+        ("previous month", "SELECT InvoiceId,InvoiceDate FROM Invoice "
+         "WHERE strftime(?,InvoiceDate)=strftime(?,?,?,?) ORDER BY InvoiceId",
+         ["%Y-%m-%d", "%Y-%m-%d", 1743465600, "unixepoch", "-1 minute"]),
+    ]
+    if check(app, env, node, wheel, "Corrected date", music, corrected) != 4:
+        raise ValueError("changed corrected invoice matches")
     invoice_days = [
         ("daily", "SELECT date(InvoiceDate) AS issued,count(*) AS n FROM Invoice "
          "WHERE date(InvoiceDate)>=date(?,?) GROUP BY 1 ORDER BY 1", [0, "unixepoch"]),
@@ -427,6 +436,37 @@ def clock_reports(app, env, node, wheel, music, path):
     ]
     if check(app, env, node, wheel, "Shifted epochs", path, shifted) != 66:
         raise ValueError("changed Unix shift boundaries")
+
+    days = [(delta, "SELECT id,date(stamp,?,?) AS day FROM epochs ORDER BY id", ["unixepoch", delta])
+            for delta in ("-1 second", "+1 hour")]
+    days.append(("daily", "SELECT date(stamp,?,?) AS day,count(*) AS n FROM epochs GROUP BY 1 ORDER BY 1",
+                 ["unixepoch", "+1 hour"]))
+    if check(app, env, node, wheel, "Shifted days", path, days) != 28:
+        raise ValueError("changed shifted day results")
+    shifted_limits(app, env, node, wheel, path)
+
+
+def shifted_limits(app, env, node, wheel, path):
+    """Pin both out-of-range strftime differences separately from matching reports."""
+    import catalogue
+    before = corpus.fingerprint(path)
+    image = path.read_bytes()
+    sql = ("SELECT strftime('%Y-%m',stamp,'unixepoch',?) AS month,"
+           "strftime('%H:%M',stamp,'unixepoch',?) AS clock,"
+           "strftime('%s',stamp,'unixepoch',?) AS seconds FROM epochs WHERE id=?")
+    cases = [(delta, sql, [delta, delta, delta, row]) for delta, row in (("-1 second", 2), ("+1 hour", 9))]
+    answers = replay(wheel, image, cases)
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        for (name, query, params), actual in zip(cases, answers):
+            expected, _ = catalogue.measure(app, env, node, db, path, image, query, params)
+            columns = ["month", "clock", "seconds"]
+            if not expected or expected["columns"] != columns or expected["rows"] != [[None, None, None]]:
+                raise ValueError(f"review SQLite shift boundary {name}: {expected}")
+            if actual != [name, columns, [["2000-01", "00:00", "946684800"]]]:
+                raise ValueError(f"review pinned Turso shift boundary {name}: {actual}")
+            print(f"Shift {name} · SQLite and RattleSQL {expected['rows']} · pyturso {VERSION} {actual[2]}")
+    if corpus.fingerprint(path) != before or any(path.parent.glob(path.name + "-*")):
+        raise ValueError("shift boundary snapshot changed")
 
 
 def recursive_series(app, env, node, wheel, path, graph):

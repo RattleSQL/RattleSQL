@@ -34,13 +34,24 @@ pub fn clock_offset(base: Shift, modifier: Value) -> Check<Shift> {
     let Value::Text(text) = modifier else { return Err(error); };
     if text.eq_ignore_ascii_case("unixepoch") {
         return match base {
-            Shift::ClockLabel(format) => Ok(Shift::UnixEpoch(format)),
-            Shift::Calendar(field) => Ok(Shift::UnixCalendar(field)),
+            Shift::ClockLabel(format) => Ok(Shift::UnixEpoch(format, 0)),
+            Shift::Calendar(field) => Ok(Shift::UnixCalendar(field, 0)),
             Shift::Null => Ok(Shift::Null),
             _ => Err(error),
         };
     }
     if !clock { return Err(error); }
+    let delta = whole_seconds(&text)?;
+    match base {
+        INTEGER_EPOCH => Ok(Shift::ClockLabel(Clock::IntegerEpoch(delta))),
+        TIME => Ok(Shift::ClockLabel(Clock::Time(Some(delta)))),
+        DATETIME => Ok(Shift::ClockLabel(Clock::DateTime(Some(delta)))),
+        _ => Err(error),
+    }
+}
+
+fn whole_seconds(text: &str) -> Check<i64> {
+    let error = "expected a whole day, hour, minute or second shift";
     let (count, unit) = text.split_once(' ').ok_or(error)?;
     let unit = unit.strip_suffix('s').or_else(|| unit.strip_suffix('S')).unwrap_or(unit);
     let (scale, limit) = if unit.eq_ignore_ascii_case("day") { (DAY, DAY_LIMIT) }
@@ -49,26 +60,20 @@ pub fn clock_offset(base: Shift, modifier: Value) -> Check<Shift> {
         else if unit.eq_ignore_ascii_case("second") { (1, 464_270_000_000_000) }
         else { return Err(error); };
     let n = offset_count(count, limit).ok_or(error)?;
-    let seconds = Some(n * scale);
-    match base {
-        INTEGER_EPOCH => Ok(Shift::ClockLabel(Clock::IntegerEpoch(n * scale))),
-        TIME => Ok(Shift::ClockLabel(Clock::Time(seconds))),
-        DATETIME => Ok(Shift::ClockLabel(Clock::DateTime(seconds))),
-        _ => Err(error),
-    }
+    Ok(n * scale)
 }
 
 // A second modifier may shift an explicit Unix input once. Preserve the
 // input mode as well as the normalized offset in the calculation key.
 pub fn unix_shift(base: Shift, modifier: Value) -> Check<Shift> {
     let error = "expected unixepoch followed by one whole-unit clock shift";
-    let Shift::UnixEpoch(format) = base else { return Err(error); };
-    if !matches!(format, Clock::Time(None) | Clock::DateTime(None) | Clock::IntegerEpoch(0)) {
-        return Err(error);
-    }
-    match clock_offset(Shift::ClockLabel(format), modifier)? {
-        Shift::ClockLabel(shifted) => Ok(Shift::UnixEpoch(shifted)),
-        Shift::Null => Ok(Shift::Null),
+    if !matches!(base, Shift::UnixEpoch(_, 0) | Shift::UnixCalendar(_, 0)) { return Err(error); }
+    if matches!(modifier, Value::Null) { return Ok(Shift::Null); }
+    let Value::Text(text) = modifier else { return Err(error); };
+    let delta = whole_seconds(&text)?;
+    match base {
+        Shift::UnixEpoch(format, _) => Ok(Shift::UnixEpoch(format, delta)),
+        Shift::UnixCalendar(field, _) => Ok(Shift::UnixCalendar(field, delta)),
         _ => Err(error),
     }
 }
@@ -303,9 +308,9 @@ pub enum Calendar {
 #[derive(PartialEq, Clone, Copy)]
 pub enum Shift {
     ClockLabel(Clock),
-    UnixEpoch(Clock),
+    UnixEpoch(Clock, i64),
     Calendar(Calendar),
-    UnixCalendar(Calendar),
+    UnixCalendar(Calendar, i64),
     Unmodified,
     Null,
     Days(i64),
@@ -323,7 +328,7 @@ pub fn shift(modifier: Value) -> Check<Shift> {
     match modifier {
         Value::Null => Ok(Shift::Null),
         Value::Text(m) => {
-            if m.eq_ignore_ascii_case("unixepoch") { return Ok(Shift::UnixEpoch(Clock::Date)); }
+            if m.eq_ignore_ascii_case("unixepoch") { return Ok(Shift::UnixEpoch(Clock::Date, 0)); }
             if m.eq_ignore_ascii_case("start of day") { return Ok(Shift::StartDay); }
             if m.eq_ignore_ascii_case("start of month") { return Ok(Shift::StartMonth); }
             if m.eq_ignore_ascii_case("start of year") { return Ok(Shift::StartYear); }
@@ -385,6 +390,7 @@ pub fn period_end(prefix: Shift, third: Value) -> Check<Shift> {
 }
 
 pub fn chain(first: Shift, second: Value) -> Check<Shift> {
+    if matches!(first, Shift::UnixEpoch(Clock::Date, _)) { return unix_shift(first, second); }
     if matches!(&second, Value::Text(m) if period_unit(m).is_some()) {
         return period_offset(first, second);
     }
@@ -401,20 +407,16 @@ pub fn chain(first: Shift, second: Value) -> Check<Shift> {
 // can bring a timestamp just beyond year 9999 back into range.
 pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Value> {
     if matches!(value, Cell::Null) || matches!(modifier, Shift::Null) { return Ok(Value::Null); }
-    if matches!(modifier, Shift::UnixEpoch(_) | Shift::UnixCalendar(_)) {
+    if let Shift::UnixEpoch(_, delta) | Shift::UnixCalendar(_, delta) = modifier {
         let Cell::Integer(seconds) = value else { return Err("unixepoch requires integer seconds"); };
         // Julian days start at noon. Check the input before adding the epoch
         // so even i64 extremes return NULL without overflow or float rounding.
         if !(-EPOCH..END_MS / 1000 - EPOCH).contains(seconds) { return Ok(Value::Null); }
         // Invalid Unix input cannot be rescued by a later shift.
-        let delta = match modifier {
-            Shift::UnixEpoch(Clock::Time(Some(n)) | Clock::DateTime(Some(n)) | Clock::IntegerEpoch(n)) => n,
-            _ => 0,
-        };
         let Some((jd, clock)) = shifted_clock(*seconds + EPOCH, delta) else { return Ok(Value::Null); };
         return match modifier {
-            Shift::UnixEpoch(format) => render_clock(format, jd, clock, room),
-            Shift::UnixCalendar(field) => render_calendar(field, jd, clock, room),
+            Shift::UnixEpoch(format, _) => render_clock(format, jd, clock, room),
+            Shift::UnixCalendar(field, _) => render_calendar(field, jd, clock, room),
             _ => Err("expected Unix timestamp format"),
         };
     }

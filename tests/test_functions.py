@@ -407,7 +407,7 @@ class Functions(DatabaseCase):
                      "SELECT id,strftime('%S',lag(s) OVER (ORDER BY id),'unixepoch') FROM t ORDER BY id")
         for group in ("strftime('%H',s)", "strftime('%M',s,'unixepoch')", "time(s,'unixepoch')"):
             self.cli(f"SELECT strftime('%H',s,'unixepoch'),count(*) FROM t GROUP BY {group}", error=True)
-        for args in ("'%H',s,'auto'", "'%H',s,'1 hour'", "'%H',s,'unixepoch','1 hour'", "'%m',s,'auto'"):
+        for args in ("'%H',s,'auto'", "'%H',s,'1 hour'", "'%H',s,'unixepoch','1.5 hours'", "'%m',s,'auto'"):
             self.cli(f"SELECT strftime({args}) FROM t WHERE id<0", error=True)
         for arg in ("'1'", "1.5", "x'31'"):
             self.cli(f"SELECT strftime('%H',{arg},'unixepoch')", error=True)
@@ -428,7 +428,7 @@ class Functions(DatabaseCase):
                      "SELECT id,strftime('%d',lag(s) OVER (ORDER BY id),'unixepoch') FROM t ORDER BY id")
         for group in ("strftime('%m',s)", "strftime('%M',s,'unixepoch')", "date(s,'unixepoch')"):
             self.cli(f"SELECT strftime('%m',s,'unixepoch'),count(*) FROM t GROUP BY {group}", error=True)
-        for args in ("'%Y',s,'1 day'", "'%m',s,'unixepoch','1 day'"):
+        for args in ("'%Y',s,'1 day'", "'%m',s,'unixepoch','1 month'"):
             self.cli(f"SELECT strftime({args}) FROM t WHERE id<0", error=True)
 
     def test_unix_calendar_century(self):
@@ -436,6 +436,26 @@ class Functions(DatabaseCase):
         for fmt in ("%j", "%Y-%j", "%W", "%U", "%V", "%G-W%V", "%G-W%V-%u"):
             self.cli(f"SELECT strftime('{fmt}',-156805121932,'unixepoch')", error=True)
         self.compare("SELECT strftime('%Y-%m-%d',-156805121932,'unixepoch'),strftime('%w',-156805121932,'unixepoch')")
+
+    def test_shifted_unix_dates(self):
+        # Turso date-unixepoch-at-1-millisecond-before-epochtime yields second -1.
+        stamps = [-(2**63), -210866760001, -210866760000, -1, 0, 86399, 1709164800,
+                  1709251199, 253402300799, 253402300800, 2**63-1, None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s INTEGER)", rows=list(enumerate(stamps)))
+        for delta in ("+1 second", "-1 day", "+24 hours", "-90 minutes"):
+            self.compare(f"SELECT id,date(s,'unixepoch','{delta}'),strftime('%Y-%m',s,'unixepoch','{delta}'),"
+                         f"strftime('%H:%M',s,'unixepoch','{delta}'),strftime('%s',s,'unixepoch','{delta}') "
+                         "FROM t ORDER BY id")
+        self.compare("SELECT date(-1,'UNIXEPOCH','+1 second'),date(0,'unixepoch',NULL)",
+                     "SELECT date(s,'unixepoch','+1 day'),count(*) FROM t GROUP BY date(s,'unixepoch','24 hours') ORDER BY 1",
+                     "SELECT id FROM t WHERE date(s,'unixepoch','-1 hour')=date(0,'unixepoch','-1 second') ORDER BY id",
+                     "SELECT id,date(lag(s) OVER (ORDER BY id),'unixepoch','+1 day') FROM t ORDER BY id",
+                     "SELECT strftime('%Y-%m',s,'unixepoch','-1 day'),count(*) FROM t GROUP BY 1 ORDER BY 1")
+        for args in ("'unixepoch','+5373485 days'", "'unixepoch','unixepoch'", "'unixepoch','+1 day','-1 hour'"):
+            self.cli(f"SELECT date(s,{args}) FROM t WHERE id<0", error=True)
+        for fn in ("date(s", "strftime('%m',s", "strftime('%H',s"):
+            self.cli(f"SELECT {fn},'unixepoch','+1 day'),count(*) FROM t GROUP BY {fn},'unixepoch','-1 day')", error=True)
+        self.cli("SELECT strftime('%j',-156805121933,'unixepoch','+1 second')", error=True)
 
     def test_unixepoch_dates(self):
         stamps = [-(2**63), -210866760001, -210866760000, -62167219201, -62167219200, -1, 0,
@@ -449,7 +469,7 @@ class Functions(DatabaseCase):
                      "SELECT id,date(lag(s) OVER (ORDER BY id),'unixepoch') FROM t ORDER BY id")
         for arg in ("'1'", "1.5", "x'31'", "'now'"):
             self.cli(f"SELECT date({arg},'unixepoch')", error=True)
-        for args in ("'unixepoch','1 day'", "'1 day','unixepoch'", "'unixepoch','weekday 1'"):
+        for args in ("'unixepoch','1 month'", "'1 day','unixepoch'", "'unixepoch','weekday 1'"):
             self.cli(f"SELECT date(s,{args}) FROM t WHERE id<0", error=True)
         for group in ("date(s)", "time(s,'unixepoch')", "datetime(s,'unixepoch')"):
             self.cli(f"SELECT date(s,'unixepoch'),count(*) FROM t GROUP BY {group}", error=True)

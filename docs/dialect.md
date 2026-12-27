@@ -448,11 +448,11 @@ numbers as Julian days. NULL and integers outside −210866760000
 through 253402300799 return NULL. The reader rejects text, REAL and BLOB
 inputs in Unix mode, including numeric strings.
 
-For [delayed logs](cli.md#delayed-logs), `unixepoch()`, `datetime()` and `time()`
-allow one whole day, hour, minute or second shift after `'unixepoch'`.
-Both the input and shifted instant must fall in range or the result is NULL.
-The shift must come second. Further shifts, `auto` and shifts after `'unixepoch'`
-in `date()` and `strftime()` remain unsupported.
+For [delayed logs](cli.md#delayed-logs), `unixepoch()`, `datetime()`, `time()`,
+`date()` and `strftime()` allow one whole day, hour, minute or second shift
+after `'unixepoch'`. The reader shifts the instant before choosing the
+[reporting day](cli.md#reporting-day). Both the input and shifted instant
+must fall in range or the result is NULL. Further shifts and `auto` remain unsupported.
 
 [`strftime(format, seconds, 'unixepoch')`](cli.md#match-an-event-by-minute)
 uses the same integer limits. It accepts the seven clock formats below
@@ -497,6 +497,14 @@ Two invoice queries with 30-day deadlines compare another 356 rows.
 Three event queries check 15 rows for shifts and integer Unix input.
 Shifting an explicit Unix timestamp adds two Chinook queries (4 rows)
 and six event queries (66 rows) covering both ends of the date range.
+Two more Chinook queries (4 rows) and three daily reports (28 rows)
+check the reporting day and grouped counts.
+
+Two separate `strftime()` queries in `make turso-compare` differ on pyturso
+0.8.4. Subtract one second from −210866760000 or add an hour to 253402300799.
+SQLite 3.53.1 and RattleSQL return NULL for each of `%Y-%m`, `%H:%M` and `%s`.
+The pinned wheel returns `2000-01`, `00:00` and `946684800` in both cases.
+These differences sit outside the fixed 450-query comparison.
 
 [Clock labels](cli.md#clock-labels) use the same inputs as `time()`.
 Choose `%H` for hours (00–24), `%M` for minutes and `%S` for whole seconds.

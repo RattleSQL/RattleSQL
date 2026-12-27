@@ -265,6 +265,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   checking the result range. Keep test_datetime_days for hour 24 and both Julian boundaries.
   Keep date and datetime distinct from strftime in key identity. Both pad the year magnitude after the sign.
   Check test_unixepoch_dates for the last second of year -0001 and grouping across UTC midnight.
+  Keep the Unix shift in the key for both clock and calendar formats. Apply it before choosing the day.
+  Check test_shifted_unix_dates and shifted_limits in tools/turso_compare.py for out-of-range results.
   Share render_calendar between text and Unix inputs. Check disputed_century against the March-based
   year of January 1, using Thursday’s year for ISO weeks. Keep test_unix_calendar_century.
   Refuse conflicting negative century conversions in both. Check test_datetime_negative_century.

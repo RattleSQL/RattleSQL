@@ -1460,6 +1460,22 @@ midnight, when invoices 350 and 351 were issued. Bind the timestamp as
 an integer and put the shift after `'unixepoch'`. Use `datetime()` on
 both sides for the same comparison in UTC text.
 
+### Reporting day
+
+A job finishes at midnight on April 1, 2025 UTC. Which invoices belong
+to the day that just ended? Subtract one second before taking the date.
+
+```sql
+SELECT InvoiceId, InvoiceDate
+FROM Invoice
+WHERE date(InvoiceDate) = date(1743465600, 'unixepoch', '-1 second')
+ORDER BY InvoiceId;
+```
+
+The cutoff moves back to March 31 at 23:59:59 UTC. Invoices 350 and 351
+match. For a monthly report, `strftime('%Y-%m', 1743465600, 'unixepoch', '-1 second')`
+returns `2025-03`. Bind the timestamp as an integer.
+
 ### Filter by Unix seconds
 
 Which invoices fall inside a log window covering March 31, 2025 UTC?
