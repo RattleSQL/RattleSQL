@@ -1288,7 +1288,20 @@ WHERE date(InvoiceDate, 'start of month', '-1 month') = '2025-11-01'
 ORDER BY InvoiceId;
 ```
 
-Use a [whole-month offset](dialect.md#calendar-dates) after `start of month`.
+### Annual invoice counts
+
+Chinook issued 83 invoices a year from 2021 through 2024, then 80 in 2025.
+Group by the last day of each year to see the change.
+
+```sql
+SELECT date(InvoiceDate, 'start of year', '+1 year', '-1 day') AS closing,
+       count(*) AS n
+FROM Invoice
+GROUP BY 1 ORDER BY 1;
+```
+
+Use a [whole-month offset](dialect.md#calendar-dates) after `start of month`
+or a whole-year offset after `start of year`.
 Append `-1 day` to get the preceding close. A whole-day shift can also
 follow `start of month` or precede `weekday N`.
 Standalone modifiers include day shifts, `weekday N`, `start of day`,

@@ -437,6 +437,22 @@ class Functions(DatabaseCase):
         for bad in ("'1 month'", "'start of year','1 month'", "'start of month','176547 months'"):
             self.cli(f"SELECT date(s,{bad}) FROM t WHERE id<0", error=True)
 
+    def test_year_offsets(self):
+        stamps = ["1900-02-28", "2000-02-29", "2024-12-31 24:00", "2024-01-01T00:30+01:00",
+                  "2023-12-31 23:30-01:00", "9999-12-31", "2024-13-01", None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", rows=list(enumerate(stamps)))
+        for n in (-14713, -100, -1, 0, 1, 400, 14713):
+            args = f"'START OF YEAR','{n:+} years'"
+            self.compare(f"SELECT id,date(s,{args}),date(s,{args},'-1 day') FROM t ORDER BY id",
+                         f"SELECT date(s,{args}),count(*) FROM t GROUP BY 1 ORDER BY 1")
+        self.compare("SELECT date('0000-01-01','start of year','0 years','-1 day')",
+                     "SELECT date('9999-12-31','start of year','+1 year','-1 day')",
+                     "SELECT date(s,'start of year','1 year'),date(s,'start of month','1 month') FROM t ORDER BY 1,2")
+        self.cli("SELECT date('0000-01-01','start of year','-99 years')", error=True)
+        for args in ("'1 year'", "'start of month','1 year'", "'start of year','1.5 years'",
+                     "'start of year','14714 years'", "'start of year','1 year','-2 days'"):
+            self.cli(f"SELECT date(s,{args}) FROM t WHERE id<0", error=True)
+
     def test_date_errors(self):
         for args in ("", "'now'", "'2024-01-01 12:00:00.1234'", "2460082", "'2024-01-01','1.5 days'",
                      "'2024-01-01','1 month'", "'2024-01-01','1 day','2 days'", "'2024-01-01','--1 day'"):

@@ -366,6 +366,14 @@ before year 0000 the reader refuses the shift. For example,
 `date('0000-04-01','start of month','-55200 months')` gives April 1
 of year -4600 in SQLite 3.53.1 and April 2 in SQLite 3.46.1.
 
+For [annual reports](cli.md#annual-invoice-counts), use `start of year` and
+an integer offset of up to 14,713 years in either direction. Append `-1 day`
+to get the preceding December 31. The same range checks apply to the
+target January 1. For example, shifting from year 0000 back 99 years
+gives January 1 in SQLite 3.53.1 and January 2 in 3.46.1. RattleSQL
+refuses that shift. Three additional Chinook queries compare five prior
+year starts, five year ends and the final five invoices of 2025.
+
 A whole-day offset can also precede `weekday N`.
 If the intermediate instant falls outside the Julian range, the result is
 NULL. For an in-range intermediate year before 0000, the reader refuses
