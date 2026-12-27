@@ -27,9 +27,7 @@ fn offset_count(count: &str, limit: i64) -> Option<i64> {
 const DAY_LIMIT: i64 = 5_373_485;
 
 pub fn clock_offset(base: Shift, modifier: Value) -> Check<Shift> {
-    let clock = matches!(base, Shift::ClockLabel(_));
-    let error = if clock { "clock functions expect unixepoch or an integer day, hour, minute or second offset" }
-        else { "strftime expects the unixepoch modifier" };
+    let error = "expected unixepoch or an integer day, hour, minute or second offset";
     if matches!(modifier, Value::Null) { return Ok(Shift::Null); }
     let Value::Text(text) = modifier else { return Err(error); };
     if text.eq_ignore_ascii_case("unixepoch") {
@@ -40,8 +38,12 @@ pub fn clock_offset(base: Shift, modifier: Value) -> Check<Shift> {
             _ => Err(error),
         };
     }
-    let Shift::ClockLabel(format) = base else { return Err(error); };
-    Ok(Shift::ShiftedClock(format, whole_seconds(&text)?))
+    let delta = whole_seconds(&text)?;
+    match base {
+        Shift::ClockLabel(format) => Ok(Shift::ShiftedClock(format, delta)),
+        Shift::Calendar(field) => Ok(Shift::ShiftedCalendar(field, delta)),
+        _ => Err(error),
+    }
 }
 
 fn whole_seconds(text: &str) -> Check<i64> {
@@ -302,6 +304,7 @@ pub enum Shift {
     ShiftedClock(Clock, i64),
     UnixEpoch(Clock, i64),
     Calendar(Calendar),
+    ShiftedCalendar(Calendar, i64),
     UnixCalendar(Calendar, i64),
     Unmodified,
     Null,
@@ -414,6 +417,12 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
     }
     if let Shift::ClockLabel(format) = modifier { return clock_label(value, format, None, room); }
     if let Shift::ShiftedClock(format, delta) = modifier { return clock_label(value, format, Some(delta), room); }
+    // Even zero seconds normalizes the written date and hour 24. Week
+    // calculations need the shifted clock as well as the resulting day.
+    if let Shift::ShiftedCalendar(field, delta) = modifier {
+        let Some((jd, clock)) = clock_reading(value, Clock::DateTime, Some(delta))? else { return Ok(Value::Null); };
+        return render_calendar(field, jd, clock, room);
+    }
     let Cell::Text(text) = value else { return Err("date needs YYYY-MM-DD text"); };
     let s = text.split('\0').next().unwrap_or("");
     let bytes = s.as_bytes();

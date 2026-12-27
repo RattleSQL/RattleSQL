@@ -13,8 +13,8 @@ M15 reads views, recursive series and [graphs](docs/cli.md#following-edges). Def
 [v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
 and [transaction harness](docs/transactions.md) confined to disposable files.
 
-**Next action.** Extend direct strftime shifts to calendar fields on ISO timestamps in src/time.rt.
-Check month and ISO week rollover, key identity and disputed centuries in tests/test_functions.py against SQLite.
+**Next action.** Support hour, minute and second shifts on ISO timestamps in date() in src/time.rt.
+Check midnight, negative years and existing day/weekday chains in tests/test_functions.py against SQLite and Turso.
 Run make verify bindings-test turso-compare preview-upgrade.
 Keep existing-file and receipt modes restricted to the canonical items fixture.
 
@@ -61,7 +61,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,874 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [1,881 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality and text ranges](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. Byte seeks need BINARY.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.

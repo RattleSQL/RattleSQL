@@ -390,6 +390,28 @@ class Functions(DatabaseCase):
             self.cli(f"SELECT strftime('%s',{arg})", error=True)
         self.cli("SELECT strftime('%s',s),count(*) FROM t GROUP BY strftime('%S',s)", error=True)
 
+    def test_strftime_calendar_shifts(self):
+        # Turso strftime-iso8601-week-year, plus month and ISO week boundaries.
+        stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30+01:00", "2024-01-28 24:30",
+                  "2021-01-03 24:00", "2020-12-31 23:59:59.999", "2024-02-31",
+                  "0000-01-01", "9999-12-31 24:00", "2024-13-01", None, "bad", "23:30-01:00", "2440587.5"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", rows=list(enumerate(stamps)))
+        formats = ["%Y", "%m", "%Y-%m", "%d", "%Y-%m-%d", "%w", "%j", "%Y-%j", "%W"]
+        if sqlite3.sqlite_version_info >= (3, 46):
+            formats.extend(["%u", "%U", "%G", "%g", "%V", "%G-W%V", "%G-W%V-%u"])
+        for fmt in formats:
+            self.compare(f"SELECT id,strftime('{fmt}',s,'+1 second'),strftime('{fmt}',s,'-90 minutes'),"
+                         f"strftime('{fmt}',s,'0 days') FROM t ORDER BY id")
+        self.compare("SELECT strftime('%Y-%m','2024-03-01','-1 second'),strftime('%d','2024-01-28 24:00','0 days')",
+                     "SELECT strftime('%Y-%m',s,'1 day'),count(*) FROM t GROUP BY strftime('%Y-%m',s,'24 hours') ORDER BY 1",
+                     "SELECT id FROM t WHERE strftime('%Y',s,'+1 hour')='2024' ORDER BY strftime('%j',s,'-1 day'),id",
+                     "SELECT id,strftime('%d',lag(s) OVER (ORDER BY id),'-1 minute') FROM t ORDER BY id")
+        for group in ("strftime('%d',s)", "strftime('%d',s,'1 day')", "strftime('%m',s,'0 days')"):
+            self.cli(f"SELECT strftime('%d',s,'0 days'),count(*) FROM t GROUP BY {group}", error=True)
+        for fmt in ("%j", "%W", "%G-W%V"):
+            self.cli(f"SELECT strftime('{fmt}','0000-01-01','-94637902732 seconds')", error=True)
+        self.cli("SELECT strftime('%Y',s,'+1 day','-1 minute') FROM t WHERE id<0", error=True)
+
     def test_strftime_clock_shifts(self):
         # Turso strftime-hour plus rollover, zone and Julian boundaries.
         stamps = ["2025-01-23T13:10:30.567", "2024-03-01 00:30+01:00", "24:00", "2024-01-28 24:30",
@@ -447,7 +469,7 @@ class Functions(DatabaseCase):
                      "SELECT id,strftime('%d',lag(s) OVER (ORDER BY id),'unixepoch') FROM t ORDER BY id")
         for group in ("strftime('%m',s)", "strftime('%M',s,'unixepoch')", "date(s,'unixepoch')"):
             self.cli(f"SELECT strftime('%m',s,'unixepoch'),count(*) FROM t GROUP BY {group}", error=True)
-        for args in ("'%Y',s,'1 day'", "'%m',s,'unixepoch','1 month'"):
+        for args in ("'%Y',s,'1 month'", "'%m',s,'unixepoch','1 month'"):
             self.cli(f"SELECT strftime({args}) FROM t WHERE id<0", error=True)
 
     def test_unix_calendar_century(self):

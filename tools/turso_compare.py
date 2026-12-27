@@ -325,11 +325,26 @@ def clock_reports(app, env, node, wheel, music, path):
     if check(app, env, node, wheel, "Reminder labels", music, reminders) != 356:
         raise ValueError("changed invoice reminder labels")
 
+    settlements = [
+        ("daily", "SELECT strftime(?,InvoiceDate,?) AS settled,count(*) AS n FROM Invoice GROUP BY 1 ORDER BY 1",
+         ["%Y-%m-%d", "+1 day"]),
+        ("april", "SELECT InvoiceId,strftime(?,InvoiceDate,?) AS period FROM Invoice "
+         "WHERE strftime(?,InvoiceDate,?)=? ORDER BY InvoiceId",
+         ["%Y-%m", "+1 day", "%Y-%m-%d", "+1 day", "2025-04-01"]),
+    ]
+    if check(app, env, node, wheel, "Settlements", music, settlements) != 356:
+        raise ValueError("changed settlement dates")
+
     stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "23:30-01:00",
               "24:00", "24:59:59Z", "00:30:15", "2024-02-29", None, "bad"]
     with closing(sqlite3.connect(path)) as db:
         db.execute("CREATE TABLE events(id INTEGER PRIMARY KEY,stamp TEXT)")
         db.executemany("INSERT INTO events(stamp) VALUES(?)", [(s,) for s in stamps])
+        boundaries = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "2020-12-31 23:59:59",
+                      "2021-01-03 24:00", "2024-12-30 00:30+01:00", "2024-01-28 24:30",
+                      "2024-02-29 23:59:59", "2024-02-29", None, "bad"]
+        db.execute("CREATE TABLE rollovers(id INTEGER PRIMARY KEY,stamp TEXT)")
+        db.executemany("INSERT INTO rollovers(stamp) VALUES(?)", [(s,) for s in boundaries])
         db.execute("CREATE TABLE epochs(id INTEGER PRIMARY KEY,stamp INTEGER)")
         seconds = [-210866760001, -210866760000, -62167219200, -1, 0, 1, 2460083,
                    1709164800, 253402300799, 253402300800, None]
@@ -412,6 +427,10 @@ def clock_reports(app, env, node, wheel, music, path):
         raise ValueError("changed Unix clock labels")
     fields = ("%Y", "%m", "%Y-%m", "%d", "%Y-%m-%d", "%w", "%u", "%j", "%Y-%j", "%W", "%U",
               "%G", "%g", "%V", "%G-W%V", "%G-W%V-%u")
+    rollovers = [(f"{fmt} {delta}", "SELECT id,strftime(?,stamp,?) AS label FROM rollovers ORDER BY id", [fmt, delta])
+                 for fmt in fields for delta in ("+90 minutes", "-1 second", "+0 days")]
+    if check(app, env, node, wheel, "Calendar shifts", path, rollovers) != 480:
+        raise ValueError("changed calendar rollovers")
     dates = [(fmt, "SELECT id,strftime(?,stamp,?) AS label FROM epochs ORDER BY id", [fmt, "unixepoch"])
              for fmt in fields]
     dates.extend((f"group {fmt}", "SELECT strftime(?,stamp,?) AS label,count(*) AS n FROM epochs "

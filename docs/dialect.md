@@ -407,13 +407,22 @@ Use `%G-W%V` for a weekly label or `%G-W%V-%u` to include the weekday.
 These formats follow SQLite 3.46 and later.
 
 Use a literal or bind the format with `?`. NULL in either position gives NULL.
-[Clock labels](#time-of-day) also accept time-only inputs and Julian days.
+[Clock labels](#time-of-day) and calendar fields with a shift also accept
+time-only inputs and Julian days. Malformed timestamps such as `bad`
+return NULL on these paths.
 For integer Unix seconds, add `'unixepoch'` as the third argument.
-Other formats and modifiers are unsupported. Text inputs follow the
-[calendar date](#calendar-dates) limits. A nonzero offset converts the stamp
+For ISO timestamps, all 16 calendar formats accept a [whole-unit shift](cli.md#settlement-month)
+in days, hours, minutes or seconds. The reader converts to UTC, applies the shift,
+then computes the calendar field. A zero shift still normalizes hour 24.
+Other formats and modifiers are unsupported. Unshifted calendar fields follow
+the [calendar date](#calendar-dates) limits. A nonzero offset converts the stamp
 to UTC, so `2024-03-01 00:30+01:00` belongs to February.
 
-At hour 24 with no offset or a zero offset, SQLite keeps the written date
+In `make turso-compare`, the CLI, Python, Node and pyturso 0.8.4 compare
+two settlement queries (356 rows) and 48 calendar queries (480 rows)
+with SQLite outside the fixed benchmark.
+
+Without a shift or nonzero zone offset, SQLite keeps the written date at hour 24
 on days 1 through 28. Weekdays always follow the instant. For example,
 `2024-01-28 24:00` displays January 28 with weekday 1 (Monday), while
 `2024-01-29 24:00` displays January 30 with weekday 2 (Tuesday).
@@ -516,8 +525,7 @@ until a shift is applied.
 [Shifted clock labels](cli.md#reminder-times) accept one whole day, hour,
 minute or second adjustment on the same inputs as `time()`. This also
 works for the three combined date and time formats above and `%s`.
-Even `+0 seconds` changes `24:00` to `00:00`. Calendar-only formats
-such as `%Y-%m` still require Unix input for shifts.
+Even `+0 seconds` changes `24:00` to `00:00`.
 Outside the fixed comparison, `make turso-compare` checks two Chinook
 queries (356 rows) and 33 event queries (297 rows) against SQLite
 through the CLI, Python, Node and pyturso 0.8.4.

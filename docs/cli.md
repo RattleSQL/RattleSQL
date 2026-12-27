@@ -1309,6 +1309,23 @@ Standalone modifiers include day shifts, `weekday N`, `start of day`,
 Clock reads, numeric Julian dates, BLOBs
 and fractions finer than milliseconds are unsupported. NULL stays NULL.
 
+### Settlement month
+
+Invoices settle one day after issue. Which ones settle on April 1, 2025,
+and which month should the report count them in?
+
+```sql
+SELECT InvoiceId, strftime('%Y-%m', InvoiceDate, '+1 day') AS period
+FROM Invoice
+WHERE strftime('%Y-%m-%d', InvoiceDate, '+1 day') = '2025-04-01'
+ORDER BY InvoiceId;
+```
+
+Chinook invoices 350 and 351 were issued on March 31. Both return
+`2025-04` because the shift happens before the month is extracted.
+For weekly reports, `strftime('%G-W%V', '2021-01-03', '+1 day')`
+similarly moves Sunday in week 53 of 2020 to Monday in week 01 of 2021.
+
 ### Invoice labels
 
 Which February? Grouping by `%m` combines every February in the database.
