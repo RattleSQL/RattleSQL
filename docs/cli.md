@@ -1443,6 +1443,23 @@ Invoices 350 and 351 both match midnight on March 31, 2025.
 Bind the timestamp as an integer. For just the clock reading,
 `time(-1, 'unixepoch')` returns `23:59:59`, one second before 1970.
 
+### Delayed logs
+
+A billing job records an event 90 minutes after issuing each invoice.
+Which invoices produced the log entry at Unix second 1743384600?
+
+```sql
+SELECT InvoiceId, InvoiceDate
+FROM Invoice
+WHERE unixepoch(InvoiceDate) = unixepoch(1743384600, 'unixepoch', '-90 minutes')
+ORDER BY InvoiceId;
+```
+
+The log says 01:30 UTC on March 31, 2025. Subtracting the delay gives
+midnight, when invoices 350 and 351 were issued. Bind the timestamp as
+an integer and put the shift after `'unixepoch'`. Use `datetime()` on
+both sides for the same comparison in UTC text.
+
 ### Filter by Unix seconds
 
 Which invoices fall inside a log window covering March 31, 2025 UTC?

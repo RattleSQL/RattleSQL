@@ -933,7 +933,11 @@ fn clock_shift(base: crate::time::Shift, t: &mut Tokens<'_>, params: &[Cell<'_>]
     if !t.eat(",") { return Ok(base); }
     let before = *next;
     let modifier = comparison_value(t, params, next)?;
-    crate::time::clock_offset(base, modifier).map_err(|e| operand_error(before, *next, e))
+    let first = crate::time::clock_offset(base, modifier).map_err(|e| operand_error(before, *next, e))?;
+    if !t.eat(",") { return Ok(first); }
+    let before = *next;
+    let shift = comparison_value(t, params, next)?;
+    crate::time::unix_shift(first, shift).map_err(|e| operand_error(before, *next, e))
 }
 
 fn date_shift(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<crate::time::Shift> {

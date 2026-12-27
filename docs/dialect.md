@@ -446,8 +446,13 @@ With [`unixepoch`](cli.md#unix-seconds) as the only modifier, `date()`,
 Without it, `date()` expects text while `time()` and `datetime()` treat
 numbers as Julian days. NULL and integers outside −210866760000
 through 253402300799 return NULL. The reader rejects text, REAL and BLOB
-inputs in Unix mode, including numeric strings. Chained Unix modifiers
-and `auto` remain unsupported.
+inputs in Unix mode, including numeric strings.
+
+For [delayed logs](cli.md#delayed-logs), `unixepoch()`, `datetime()` and `time()`
+allow one whole day, hour, minute or second shift after `'unixepoch'`.
+Both the input and shifted instant must fall in range or the result is NULL.
+The shift must come second. Further shifts, `auto` and shifts after `'unixepoch'`
+in `date()` and `strftime()` remain unsupported.
 
 [`strftime(format, seconds, 'unixepoch')`](cli.md#match-an-event-by-minute)
 uses the same integer limits. It accepts the seven clock formats below
@@ -466,7 +471,7 @@ Use [`unixepoch(stamp)`](cli.md#filter-by-unix-seconds) for numeric ranges and o
 Bind integer bounds. One millisecond before 1970 returns the integer −1.
 An optional [whole day, hour, minute or second shift](cli.md#invoice-due-times)
 applies in UTC before the range check. A number means a Julian day unless the
-single modifier is `'unixepoch'`, which requires integer seconds as above.
+first modifier is `'unixepoch'`, which requires integer seconds as above.
 A NULL modifier returns NULL. Fractional shifts and implicit clock reads are unsupported.
 
 SQLite versions disagree on some negative years. For Unix timestamp
@@ -490,6 +495,8 @@ Integer `unixepoch()` checks add 356 Chinook rows across two queries and
 11 event rows across three queries, including a pre-1970 range filter.
 Two invoice queries with 30-day deadlines compare another 356 rows.
 Three event queries check 15 rows for shifts and integer Unix input.
+Shifting an explicit Unix timestamp adds two Chinook queries (4 rows)
+and six event queries (66 rows) covering both ends of the date range.
 
 [Clock labels](cli.md#clock-labels) use the same inputs as `time()`.
 Choose `%H` for hours (00–24), `%M` for minutes and `%S` for whole seconds.

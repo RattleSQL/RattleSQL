@@ -305,10 +305,32 @@ class Functions(DatabaseCase):
                      "SELECT id,time(lag(s) OVER (ORDER BY id),'unixepoch') FROM t ORDER BY id")
         for arg in ("'1'", "1.5", "x'31'", "'now'"):
             self.cli(f"SELECT time({arg},'unixepoch')", error=True)
-        for args in ("'unixepoch','1 hour'", "'start of day','unixepoch'"):
+        for args in ("'unixepoch','1 month'", "'start of day','unixepoch'"):
             self.cli(f"SELECT datetime(s,{args}) FROM t WHERE id<0", error=True)
         for group in ("time(s)", "time(s,'0 seconds')", "datetime(s,'unixepoch')"):
             self.cli(f"SELECT time(s,'unixepoch'),count(*) FROM t GROUP BY {group}", error=True)
+
+    def test_unixepoch_then_shift(self):
+        # Turso test_unixepoch_numeric_modifiers_unixepoch plus both SQLite range edges.
+        stamps = [-(2**63), -210866760001, -210866760000, -1, 0, 1672531200,
+                  253402300799, 253402300800, 2**63-1, None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s INTEGER)", rows=list(enumerate(stamps)))
+        for shift in ("+1 second", "-1 second", "+24 hours", "-30 days", "+59 minutes"):
+            self.compare(f"SELECT id,unixepoch(s,'unixepoch','{shift}'),datetime(s,'unixepoch','{shift}'),"
+                         f"time(s,'unixepoch','{shift}') FROM t ORDER BY id")
+        self.compare("SELECT unixepoch(0,'UNIXEPOCH','+1 day'),datetime(-1,'unixepoch','+1 second'),"
+                     "time(0,'unixepoch',NULL)",
+                     "SELECT id FROM t WHERE unixepoch(s,'unixepoch','-1 second')<0 "
+                     "ORDER BY unixepoch(s,'unixepoch','+1 hour'),id",
+                     "SELECT time(s,'unixepoch','+1 day'),count(*) FROM t GROUP BY time(s,'unixepoch','24 hours') ORDER BY 1",
+                     "SELECT id,unixepoch(lag(s) OVER (ORDER BY id),'unixepoch','+1 minute') FROM t ORDER BY id",
+                     "WITH q AS (SELECT id,s FROM t) SELECT id FROM q WHERE unixepoch(s,'unixepoch','+1 day')>0 ORDER BY id")
+        for modifiers in ("'unixepoch','unixepoch'", "'+1 day','unixepoch'", "'unixepoch','+0.5 hours'",
+                          "'unixepoch','+5373485 days'", "'unixepoch','+1 day','+1 minute'"):
+            self.cli(f"SELECT id FROM t WHERE id<0 AND unixepoch(s,{modifiers})>0", error=True)
+        self.cli("SELECT unixepoch(s,'unixepoch','+1 hour'),count(*) FROM t "
+                 "GROUP BY unixepoch(s,'unixepoch','-1 hour')", error=True)
+        self.cli("SELECT unixepoch('0','unixepoch','+1 hour')", error=True)
 
     def test_unixepoch_offsets(self):
         stamps = ["1969-12-31 23:59:59.999", "1970-01-01 00:01+01:00", "24:00",
@@ -326,7 +348,7 @@ class Functions(DatabaseCase):
             self.cli(f"SELECT id FROM t WHERE id<0 AND unixepoch(s,'{modifier}')>0", error=True)
         self.cli("SELECT unixepoch(s,'+1 day'),count(*) FROM t GROUP BY unixepoch(s,'-1 day')", error=True)
         self.cli("SELECT unixepoch(1.5,'unixepoch')", error=True)
-        self.cli("SELECT unixepoch(0,'unixepoch','+1 day')", error=True)
+        self.cli("SELECT unixepoch(0,'unixepoch','+1 day','-1 hour')", error=True)
 
     def test_unixepoch_integer(self):
         stamps = ["1970-01-01 00:00:10", "1970-01-01 00:00:02", "1969-12-31 23:59:59.999",

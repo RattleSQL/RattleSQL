@@ -58,6 +58,21 @@ pub fn clock_offset(base: Shift, modifier: Value) -> Check<Shift> {
     }
 }
 
+// A second modifier may shift an explicit Unix input once. Preserve the
+// input mode as well as the normalized offset in the calculation key.
+pub fn unix_shift(base: Shift, modifier: Value) -> Check<Shift> {
+    let error = "expected unixepoch followed by one whole-unit clock shift";
+    let Shift::UnixEpoch(format) = base else { return Err(error); };
+    if !matches!(format, Clock::Time(None) | Clock::DateTime(None) | Clock::IntegerEpoch(0)) {
+        return Err(error);
+    }
+    match clock_offset(Shift::ClockLabel(format), modifier)? {
+        Shift::ClockLabel(shifted) => Ok(Shift::UnixEpoch(shifted)),
+        Shift::Null => Ok(Shift::Null),
+        _ => Err(error),
+    }
+}
+
 fn clock_reading(cell: &Cell<'_>, format: Clock) -> Check<Option<(i64, i64)>> {
     // An explicit zero normalizes hour 24, unlike an omitted modifier.
     let offset = match format {
@@ -391,8 +406,12 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
         // Julian days start at noon. Check the input before adding the epoch
         // so even i64 extremes return NULL without overflow or float rounding.
         if !(-EPOCH..END_MS / 1000 - EPOCH).contains(seconds) { return Ok(Value::Null); }
-        let midnight = *seconds + EPOCH + DAY / 2;
-        let (jd, clock) = (midnight / DAY, midnight % DAY);
+        // Invalid Unix input cannot be rescued by a later shift.
+        let delta = match modifier {
+            Shift::UnixEpoch(Clock::Time(Some(n)) | Clock::DateTime(Some(n)) | Clock::IntegerEpoch(n)) => n,
+            _ => 0,
+        };
+        let Some((jd, clock)) = shifted_clock(*seconds + EPOCH, delta) else { return Ok(Value::Null); };
         return match modifier {
             Shift::UnixEpoch(format) => render_clock(format, jd, clock, room),
             Shift::UnixCalendar(field) => render_calendar(field, jd, clock, room),

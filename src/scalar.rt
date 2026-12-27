@@ -536,6 +536,14 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
                 fmt = crate::time::clock_offset(fmt, modifier)
                     .map_err(|e| crate::sql::operand_error(start, *next, e))?;
             }
+            if t.eat(",") {
+                let start = *next;
+                let shift = evaluate(t, params, next, state, depth+1, active)?;
+                if active {
+                    fmt = crate::time::unix_shift(fmt, shift)
+                        .map_err(|e| crate::sql::operand_error(start, *next, e))?;
+                }
+            }
         }
         t.expect(")")?;
         state.json = false;

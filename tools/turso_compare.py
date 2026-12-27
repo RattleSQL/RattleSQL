@@ -247,6 +247,12 @@ def clock_reports(app, env, node, wheel, music, path):
     ]
     if check(app, env, node, wheel, "Unix cutoffs", music, unix_cutoffs) != 5:
         raise ValueError("changed Unix invoice cutoffs")
+    delayed = [
+        (fn, f"SELECT InvoiceId,InvoiceDate FROM Invoice WHERE {fn}(InvoiceDate)={fn}(?,?,?) ORDER BY InvoiceId",
+         [1743384600, "unixepoch", "-90 minutes"]) for fn in ("unixepoch", "datetime")
+    ]
+    if check(app, env, node, wheel, "Delayed log", music, delayed) != 4:
+        raise ValueError("changed delayed invoice matches")
     invoice_days = [
         ("daily", "SELECT date(InvoiceDate) AS issued,count(*) AS n FROM Invoice "
          "WHERE date(InvoiceDate)>=date(?,?) GROUP BY 1 ORDER BY 1", [0, "unixepoch"]),
@@ -414,6 +420,13 @@ def clock_reports(app, env, node, wheel, music, path):
     ]
     if check(app, env, node, wheel, "Epoch offsets", path, offsets) != 15:
         raise ValueError("changed epoch offsets")
+
+    shifted = [
+        (f"{fn} {delta}", f"SELECT id,{fn}(stamp,?,?) AS shifted FROM epochs ORDER BY id", ["unixepoch", delta])
+        for fn in ("unixepoch", "datetime", "time") for delta in ("-1 second", "+1 hour")
+    ]
+    if check(app, env, node, wheel, "Shifted epochs", path, shifted) != 66:
+        raise ValueError("changed Unix shift boundaries")
 
 
 def recursive_series(app, env, node, wheel, path, graph):
