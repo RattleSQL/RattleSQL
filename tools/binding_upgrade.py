@@ -205,6 +205,8 @@ def preview_probes(app, db):
                ["%G-W%V-%u", "%G-W%V", "2024-W09"], [(1, "2024-W09-4"), (2, "2024-W09-5")])
     db.executescript("""CREATE TABLE times(id INTEGER PRIMARY KEY,stamp TEXT);
         INSERT INTO times VALUES(1,'23:30-01:00'),(2,'00:15+01:00'),(3,'bad'),(4,NULL);""")
+    record("SELECT id,strftime(?,stamp) AS clock FROM times ORDER BY id",
+           ["%H:%M"], [(1, "00:30"), (2, "23:15"), (3, None), (4, None)])
     db.executescript("""CREATE TABLE bands(id INTEGER PRIMARY KEY,label TEXT,lo TEXT,hi TEXT);
         INSERT INTO bands VALUES(1,'a','A','a'),(2,'b',NULL,'a'),(3,'é','a','雪');""")
     record("WITH q AS (SELECT id,label,lo,hi FROM bands ORDER BY id LIMIT ?) "

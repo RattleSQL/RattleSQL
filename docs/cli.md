@@ -1366,6 +1366,26 @@ To see all 202 weeks with invoices, group by `strftime('%G-W%V', InvoiceDate)`.
 Grouping by `%V` alone combines the same week number across years.
 See [format limits and hour 24](dialect.md#invoice-labels).
 
+### Clock labels
+
+Which hour gets a payment made at 11:30 pm in a zone one hour behind UTC?
+The offset puts it in the first hour of the next day.
+
+```sql
+SELECT strftime('%H', '23:30:45-01:00'), strftime('%H:%M', '23:30:45-01:00');
+-- 00 | 00:30
+```
+
+Use uppercase `%M` for minutes. Lowercase `%m` means month.
+Chinook records all 412 invoices at midnight, so this query gives one row.
+Try it on a closed snapshot with [varied times](dialect.md#time-of-day)
+to see the counts spread across hours.
+
+```sql
+SELECT strftime('%H', InvoiceDate) AS hour, count(*) AS n
+FROM Invoice GROUP BY 1 ORDER BY 1;
+```
+
 ### Time of day
 
 ```sql

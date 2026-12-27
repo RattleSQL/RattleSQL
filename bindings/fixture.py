@@ -1285,6 +1285,13 @@ def parameter_cases(path):
             ("WITH q AS (SELECT id,stamp FROM dates ORDER BY id LIMIT ?) SELECT id,date(stamp,?,?,?) AS closing FROM q "
              "WHERE date(q.stamp,?,?)=? ORDER BY id LIMIT ?",
              [7, "start of month", "+2 months", "-1 day", "start of month", "-1 month", "2024-01-01", 2]),
+            ("SELECT strftime(?,?) AS clock", ["%H:%M:%S", "23:59:59.999-01:00"]),
+            ("SELECT strftime(?,?) AS clock", ["%H:%M", None]),
+            ("SELECT id,strftime(?,stamp),strftime(?,stamp),strftime(?,stamp) FROM clocks ORDER BY id",
+             ["%H", "%M", "%S"]),
+            ("SELECT strftime(?,stamp) AS clock,count(*) AS n FROM clocks GROUP BY 1 ORDER BY 1", ["%H:%M"]),
+            ("WITH q AS (SELECT id,stamp FROM clocks ORDER BY id LIMIT ?) SELECT id,strftime(?,stamp) AS clock "
+             "FROM q WHERE strftime(?,q.stamp)=? ORDER BY id LIMIT ?", [9, "%H:%M:%S", "%M", "30", 3]),
             ("SELECT strftime(?,?) AS ordinal", ["%Y-%j", "2023-12-31 24:59"]),
             ("SELECT strftime(?,?) AS ordinal", ["%j", None]),
             ("SELECT id,strftime(?,stamp),strftime(?,stamp) FROM dates ORDER BY id", ["%Y-%j", "%W"]),
@@ -2103,6 +2110,7 @@ def parameter_cases(path):
         ])
         if sqlite3.sqlite_version_info >= (3, 46):
             cases.extend([
+                ("SELECT id,strftime(?,stamp),strftime(?,stamp) FROM clocks ORDER BY id", ["%R", "%T"]),
                 ("SELECT strftime(?,?) AS week", ["%G-W%V", "2021-01-01"]),
                 ("SELECT strftime(?,?) AS week", ["%G-W%V-%u", "2024-12-29 23:30-01:00"]),
                 ("SELECT id,strftime(?,stamp),strftime(?,stamp),strftime(?,stamp) FROM dates ORDER BY id",
@@ -3467,10 +3475,13 @@ REJECTED = [
     ("SELECT strftime(?,stamp) FROM dates WHERE id<0", ["%Y-W%V"]),
     ("SELECT strftime(?,stamp,?) FROM dates WHERE id<0", ["%V", "localtime"]),
     ("SELECT strftime(?,stamp),count(*) FROM dates GROUP BY strftime(?,stamp)", ["%W", "%U"]),
+    ("SELECT strftime(?,stamp),count(*) FROM dates GROUP BY strftime(?,stamp)", ["%M", "%m"]),
+    ("SELECT strftime(?,stamp,?) FROM clocks WHERE id<0", ["%H", "utc"]),
+    ("SELECT strftime(?,?)", ["%S", "23:59:59.9995+02:00"]),
     ("SELECT strftime(?,stamp) FROM dates WHERE id<0", ["%J"]),
-    ("SELECT strftime(?,stamp) FROM dates WHERE id<0", ["%H"]),
+    ("SELECT strftime(?,stamp) FROM dates WHERE id<0", ["%f"]),
     ("SELECT strftime(?,stamp) FROM dates WHERE id<0", [42]),
-    ("SELECT id FROM dates WHERE strftime(?,stamp)=?", ["%M", "00"]),
+    ("SELECT id FROM dates WHERE strftime(?,stamp)=?", ["%I", "00"]),
     ("SELECT strftime(?,stamp,?) FROM dates", ["%Y", "localtime"]),
     ("SELECT date(stamp,?,?) FROM dates WHERE id<0", ["start of year", "14714 years"]),
     ("SELECT date(?,?,?)", ["2024-01-31", "start of month", "1 year"]),

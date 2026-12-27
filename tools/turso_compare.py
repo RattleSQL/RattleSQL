@@ -188,6 +188,33 @@ def compounds(app, env, node, wheel, path):
     print("Compound ORDER BY · RattleSQL CLI, Python and Node 63/63 · pyturso 63/63 · 4 invalid checked separately")
 
 
+def clock_reports(app, env, node, wheel, music, path):
+    # Chinook invoices all have the same time. Exercise distinct clocks on a closed copy too.
+    invoices = [
+        ("hours", "SELECT strftime(?,InvoiceDate) AS hour,count(*) AS n FROM Invoice GROUP BY 1 ORDER BY 1",
+         ["%H"]),
+        ("midnight", "SELECT InvoiceId,strftime(?,InvoiceDate) AS clock FROM Invoice "
+         "WHERE strftime(?,InvoiceDate)=? ORDER BY InvoiceId LIMIT ?", ["%H:%M:%S", "%H:%M", "00:00", 3]),
+    ]
+    if check(app, env, node, wheel, "Invoice clocks", music, invoices) != 4:
+        raise ValueError("changed invoice clocks")
+    stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "23:30-01:00",
+              "24:00", "24:59:59Z", "00:30:15", "2024-02-29", None, "bad"]
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("CREATE TABLE events(id INTEGER PRIMARY KEY,stamp TEXT)")
+        db.executemany("INSERT INTO events(stamp) VALUES(?)", [(s,) for s in stamps])
+        db.commit()
+    labels = [(fmt, "SELECT id,strftime(?,stamp) AS label FROM events ORDER BY id", [fmt])
+              for fmt in ("%H", "%M", "%S", "%H:%M", "%H:%M:%S", "%R", "%T")]
+    labels.extend([
+        ("minutes", "SELECT strftime(?,stamp) AS clock,count(*) AS n FROM events GROUP BY 1 ORDER BY 1", ["%H:%M"]),
+        ("half past", "SELECT id,strftime(?,stamp) AS clock FROM events WHERE strftime(?,stamp)=? ORDER BY id",
+         ["%T", "%M", "30"]),
+    ])
+    if check(app, env, node, wheel, "Event clocks", path, labels) != 73:
+        raise ValueError("changed event clocks")
+
+
 def recursive_series(app, env, node, wheel, path, graph):
     """Keep a finite guard even if a consumer ignores the inner LIMIT."""
     import catalogue
@@ -721,6 +748,7 @@ def run(app, env):
                   "ORDER BY AlbumId DESC", [10, 0, 1]) for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
         if check(app, env, node, wheel, "Album pages", music, pages) != 6:
             raise ValueError("changed album pages")
+        clock_reports(app, env, node, wheel, music, folder / "clocks.db")
         recursive_series(app, env, node, wheel, music, folder / "graph.db")
         sample(wheel, folder / "sample.db")
         compounds(app, env, node, wheel, folder / "compound.db")

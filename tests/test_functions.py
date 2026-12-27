@@ -237,6 +237,10 @@ class Functions(DatabaseCase):
         rng = random.Random(42)
         values.extend(rng.uniform(0, 5373485) for _ in range(3000))
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(values)))
+        self.compare("SELECT id,strftime('%H',s),strftime('%M',s),strftime('%S',s),"
+                     "strftime('%H:%M',s),strftime('%H:%M:%S',s) FROM t ORDER BY id")
+        if sqlite3.sqlite_version_info >= (3, 46):
+            self.compare("SELECT id,strftime('%R',s),strftime('%T',s) FROM t ORDER BY id")
         self.compare("SELECT id,time(s) FROM t ORDER BY id",
                      "SELECT id FROM t WHERE time(s) ORDER BY id",
                      "SELECT id FROM t WHERE NOT time(s) ORDER BY id",
@@ -245,6 +249,17 @@ class Functions(DatabaseCase):
                      "SELECT id FROM t WHERE time(s) LIKE '23%' OR time(s) IN ('12:00:00',NULL) ORDER BY id",
                      "SELECT time(s),count(*) FROM t GROUP BY time(s) ORDER BY 1",
                      "SELECT time(s) AS stamp,count(*) FROM t GROUP BY stamp ORDER BY time(s) DESC")
+
+    def test_strftime_clock(self):
+        stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "23:30-01:00",
+                  "24:00", "24:59:59Z", "00:30:15", "2024-02-29", None, "bad"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", rows=list(enumerate(stamps)))
+        self.compare("SELECT strftime('%H:%M:%S','2023-10-25 14:30:45')",
+                     "SELECT strftime('%H:%M',s),count(*) FROM t GROUP BY strftime('%H:%M',s) ORDER BY 1",
+                     "SELECT id FROM t WHERE strftime('%M',s)='30' ORDER BY strftime('%S',s),id")
+        self.cli("SELECT strftime('%M',s),count(*) FROM t GROUP BY strftime('%m',s)", error=True)
+        for args in ("'%H','now'", "'%S','23:59:59.9995+02:00'", "'%M',x'00'", "'%H','12:00','utc'"):
+            self.cli(f"SELECT strftime({args})", error=True)
 
     def test_derived_time_filters(self):
         clocks = [None, "invalid", "00:15", "24:00", "23:30:45-03:00", "01:30:45+03:00",
@@ -464,7 +479,7 @@ class Functions(DatabaseCase):
                      "SELECT id,strftime('%m',s) AS period FROM t ORDER BY strftime('%Y',s),id LIMIT 3",
                      "SELECT strftime('%Y',max(s)) FROM t WHERE id<4",
                      "SELECT id FROM t WHERE strftime('%Y-%m',s)='2024-02' ORDER BY id")
-        for args in ("'%H',s", "s,s", "'%Y',s,'utc'", "'%y',s"):
+        for args in ("'%f',s", "s,s", "'%Y',s,'utc'", "'%y',s"):
             self.cli(f"SELECT strftime({args}) FROM t WHERE id<0", error=True)
         self.cli("SELECT strftime('%Y',s),count(*) FROM t GROUP BY strftime('%m',s)", error=True)
         self.cli("SELECT strftime('%Y','now')", error=True)

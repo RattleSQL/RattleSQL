@@ -6,6 +6,13 @@ const DAY: i64 = 86_400;
 const END_MS: i64 = 464_269_060_800_000; // midnight after 9999-12-31
 
 pub fn read(cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
+    clock_label(cell, Clock::Full, room)
+}
+
+#[derive(PartialEq, Clone, Copy)]
+pub enum Clock { Hour, Minute, Second, Short, Full }
+
+fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value> {
     let seconds = match cell {
         Cell::Null => None,
         Cell::Integer(n) => julian(*n as f64)?,
@@ -31,8 +38,16 @@ pub fn read(cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
         }
     };
     let Some(n) = seconds else { return Ok(Value::Null); };
-    crate::function::charge(room, 8)?;
-    Ok(Value::Text(format!("{:02}:{:02}:{:02}", n / 3600, n / 60 % 60, n % 60)))
+    let (hour, minute, second) = (n / 3600, n / 60 % 60, n % 60);
+    let size = match format { Clock::Full => 8, Clock::Short => 5, _ => 2 };
+    crate::function::charge(room, size)?;
+    Ok(Value::Text(match format {
+        Clock::Hour => format!("{:02}", hour),
+        Clock::Minute => format!("{:02}", minute),
+        Clock::Second => format!("{:02}", second),
+        Clock::Short => format!("{:02}:{:02}", hour, minute),
+        Clock::Full => format!("{:02}:{:02}:{:02}", hour, minute, second),
+    }))
 }
 
 fn julian(n: f64) -> Check<Option<i64>> {
@@ -137,6 +152,7 @@ impl Input<'_> {
 
 #[derive(PartialEq, Clone, Copy)]
 pub enum Shift {
+    ClockLabel(Clock),
     YearText,
     MonthText,
     YearMonthText,
@@ -249,6 +265,7 @@ pub fn chain(first: Shift, second: Value) -> Check<Shift> {
 // can bring a timestamp just beyond year 9999 back into range.
 pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Value> {
     if matches!(value, Cell::Null) || matches!(modifier, Shift::Null) { return Ok(Value::Null); }
+    if let Shift::ClockLabel(format) = modifier { return clock_label(value, format, room); }
     let Cell::Text(text) = value else { return Err("date needs YYYY-MM-DD text"); };
     let s = text.split('\0').next().unwrap_or("");
     let bytes = s.as_bytes();

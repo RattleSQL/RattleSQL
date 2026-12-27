@@ -407,7 +407,8 @@ Use `%G-W%V` for a weekly label or `%G-W%V-%u` to include the weekday.
 These formats follow SQLite 3.46 and later.
 
 Use a literal or bind the format with `?`. NULL in either position gives NULL.
-Other formats and extra modifiers are unsupported. The input follows the
+[Clock labels](#time-of-day) also accept time-only inputs and Julian days.
+Other formats and extra modifiers are unsupported. Calendar labels follow the
 [calendar date](#calendar-dates) limits. A nonzero offset converts the stamp
 to UTC, so `2024-03-01 00:30+01:00` belongs to February.
 
@@ -438,6 +439,17 @@ Six ISO queries compare 624 rows across five groupings and the three
 invoices in 2020-W53. These include 202 distinct weeks and 354 dates.
 
 ### Time of day
+
+[Clock labels](cli.md#clock-labels) use the same inputs as `time()`.
+Choose `%H` for hours (00–24), `%M` for minutes and `%S` for whole seconds.
+Use `%H:%M` or `%H:%M:%S` for a complete reading. SQLite 3.46+ also
+recognizes their short forms `%R` and `%T`. A nonzero offset converts the
+clock to UTC. With no offset or a zero offset, `24:00` keeps hour 24.
+
+Outside the fixed benchmark, `make turso-compare` checks two Chinook
+queries (four rows) and nine queries on a disposable events table
+(73 rows). The CLI, Python, Node and pinned pyturso compare each result
+with SQLite. Two events share the minute `00:30` after offset conversion.
 
 The [last query in the WHERE sample](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L880-L886)
 combines FULL JOIN, RIGHT JOIN and `WHERE time('not a time')`. SQLite returns
