@@ -444,7 +444,15 @@ invoices in 2020-W53. These include 202 distinct weeks and 354 dates.
 Choose `%H` for hours (00–24), `%M` for minutes and `%S` for whole seconds.
 Use `%H:%M` or `%H:%M:%S` for a complete reading. SQLite 3.46+ also
 recognizes their short forms `%R` and `%T`. A nonzero offset converts the
-clock to UTC. With no offset or a zero offset, `24:00` keeps hour 24.
+clock to UTC. With no time zone or a zero time zone, `24:00` keeps hour 24.
+
+[`time(value, modifier)`](cli.md#daily-reminder-schedule) accepts the same
+integer shifts as `datetime()` below and returns only `HH:MM:SS`. Even
+`time('24:00', '0 minutes')` returns `00:00:00`. The date still matters for
+range checks. Adding a second to `9999-12-31 23:59:59` returns NULL.
+In `make turso-compare`, the CLI, Python, Node and pyturso 0.8.4 compare
+two shifted Chinook queries (4 rows) and five event queries (37 rows)
+with SQLite outside the fixed benchmark.
 
 [`datetime(value)`](cli.md#matching-invoices-by-timestamp) returns date and
 time text to whole seconds. It accepts the inputs of `time()`, including

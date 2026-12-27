@@ -751,7 +751,6 @@ fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], typ
             let condition = match op {
                 sql::TextCall::Storage => Condition::Storage(test),
                 sql::TextCall::Date(shift) => Condition::Single(Some(Key::Date(shift)), test),
-                sql::TextCall::Time => Condition::Single(Some(Key::Time), test),
             };
             filters.push(Predicate { inverted: false, pass: None, fail: None, slot, condition });
         } else if let Some((slot, condition)) = pattern_call(t, source, names, types, params, next, booleans)? {

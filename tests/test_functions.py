@@ -253,6 +253,21 @@ class Functions(DatabaseCase):
                      "SELECT time(s),count(*) FROM t GROUP BY time(s) ORDER BY 1",
                      "SELECT time(s) AS stamp,count(*) FROM t GROUP BY stamp ORDER BY time(s) DESC")
 
+    def test_time_offsets(self):
+        stamps = ["2024-03-01 00:30:45+01:00", "24:59:59Z", "23:59:59.999", "00:15+01:00",
+                  "-4713-11-24 11:59:59", "9999-12-31 24:00", 0, 2460082.2, "bad", None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(stamps)))
+        self.compare("SELECT time('12:00','+1 hour'),time('24:00','0 minutes'),time(2460083,'+1 hour')",
+                     "SELECT id,time(s,'1 second'),time(s,'-1 day'),time(s,'+90 MINUTES'),time(s,NULL) FROM t ORDER BY id",
+                     "SELECT time(s,'-45 minutes'),count(*) FROM t GROUP BY time(s,'-45 minutes') ORDER BY 1",
+                     "SELECT id FROM t WHERE time(s,'+1 hour')>=time('23:00','-1 hour') ORDER BY time(s,'1 day'),id",
+                     "SELECT time(max(s),'-2 hours') FROM t WHERE id<3",
+                     "SELECT id,time(lag(s) OVER (ORDER BY id),'+30 seconds') FROM t ORDER BY id")
+        for args in ("'1.5 hours'", "'-5373485 days'", "'128970000000 hours'", "'1 hour','1 minute'", "1"):
+            self.cli(f"SELECT time(s,{args}) FROM t WHERE id<0", error=True)
+        for group in ("time(s)", "time(s,'1 minute')", "datetime(s,'1 hour')"):
+            self.cli(f"SELECT time(s,'1 hour'),count(*) FROM t GROUP BY {group}", error=True)
+
     def test_strftime_clock(self):
         stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "23:30-01:00",
                   "24:00", "24:59:59Z", "00:30:15", "2024-02-29", None, "bad"]
@@ -630,7 +645,7 @@ class Functions(DatabaseCase):
 
     def test_time_errors(self):
         for arg in ("", "'now'", "'NoW'", "'subsec'", "'subsecond'", "'23:59:59.9995+02:00'",
-                    "'12:00', '+1 hour'", "1,'unixepoch'", "X'31323A3030'", "0.000011568287037"):
+                    "'12:00', '+0.5 hours'", "1,'unixepoch'", "X'31323A3030'", "0.000011568287037"):
             self.cli(f"SELECT time({arg})", error=True)
         for value in ["now", "subsec", "12:00:00.1234", b"12:00"]:
             self.create("CREATE TABLE t(s)", rows=[(value,)])

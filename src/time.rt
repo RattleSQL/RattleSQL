@@ -1,17 +1,14 @@
-// Deterministic single-argument SQLite time(). The input can be a
+// Deterministic SQLite time() and datetime(). The input can be a
 // Julian day, a clock reading or a calendar date with an optional time.
 use crate::{Cell, Check, Value};
 
 const DAY: i64 = 86_400;
 const END_MS: i64 = 464_269_060_800_000; // midnight after 9999-12-31
 
-pub fn read(cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
-    clock_label(cell, Clock::Full, room)
-}
-
 #[derive(PartialEq, Clone, Copy)]
-pub enum Clock { Hour, Minute, Second, Short, Full, DateMinute, DateSecond, IsoSecond, DateTime(Option<i64>) }
+pub enum Clock { Hour, Minute, Second, Short, Full, DateMinute, DateSecond, IsoSecond, Time(Option<i64>), DateTime(Option<i64>) }
 
+pub const TIME: Shift = Shift::ClockLabel(Clock::Time(None));
 pub const DATETIME: Shift = Shift::ClockLabel(Clock::DateTime(None));
 
 // SQLite's unit limits are exclusive. Bound the signed count before
@@ -23,8 +20,8 @@ fn offset_count(count: &str, limit: i64) -> Option<i64> {
 
 const DAY_LIMIT: i64 = 5_373_485;
 
-pub fn datetime_offset(modifier: Value) -> Check<Shift> {
-    let error = "datetime expects an integer day, hour, minute or second offset";
+pub fn clock_offset(base: Shift, modifier: Value) -> Check<Shift> {
+    let error = "time and datetime expect an integer day, hour, minute or second offset";
     if matches!(modifier, Value::Null) { return Ok(Shift::Null); }
     let Value::Text(text) = modifier else { return Err(error); };
     let (count, unit) = text.split_once(' ').ok_or(error)?;
@@ -35,12 +32,17 @@ pub fn datetime_offset(modifier: Value) -> Check<Shift> {
         else if unit.eq_ignore_ascii_case("second") { (1, 464_270_000_000_000) }
         else { return Err(error); };
     let n = offset_count(count, limit).ok_or(error)?;
-    Ok(Shift::ClockLabel(Clock::DateTime(Some(n * scale))))
+    let seconds = Some(n * scale);
+    match base {
+        TIME => Ok(Shift::ClockLabel(Clock::Time(seconds))),
+        DATETIME => Ok(Shift::ClockLabel(Clock::DateTime(seconds))),
+        _ => Err(error),
+    }
 }
 
 fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value> {
     // An explicit zero normalizes hour 24, unlike an omitted modifier.
-    let offset = match format { Clock::DateTime(seconds) => seconds, _ => None };
+    let offset = match format { Clock::Time(seconds) | Clock::DateTime(seconds) => seconds, _ => None };
     let reading = match cell {
         Cell::Null => None,
         Cell::Integer(n) => julian(*n as f64, offset)?,
@@ -97,14 +99,14 @@ fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value>
         Clock::Minute => format!("{:02}", minute),
         Clock::Second => format!("{:02}", second),
         Clock::Short => format!("{:02}:{:02}", hour, minute),
-        Clock::Full => format!("{:02}:{:02}:{:02}", hour, minute, second),
+        Clock::Full | Clock::Time(_) => format!("{:02}:{:02}:{:02}", hour, minute, second),
     };
     crate::function::charge(room, label.len())?;
     Ok(Value::Text(label))
 }
 
 fn shifted_clock(instant: i64, delta_seconds: i64) -> Option<(i64, i64)> {
-    // datetime_offset bounds the shift. It can bring an out-of-range
+    // clock_offset bounds the shift. It can bring an out-of-range
     // calendar timestamp back into SQLite's Julian interval.
     let shifted = instant + delta_seconds;
     if !(0..END_MS / 1000).contains(&shifted) { return None; }

@@ -929,11 +929,11 @@ fn pattern_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[
     Ok(Some((key, op)))
 }
 
-fn datetime_shift(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<crate::time::Shift> {
-    if !t.eat(",") { return Ok(crate::time::DATETIME); }
+fn clock_shift(base: crate::time::Shift, t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<crate::time::Shift> {
+    if !t.eat(",") { return Ok(base); }
     let before = *next;
     let modifier = comparison_value(t, params, next)?;
-    crate::time::datetime_offset(modifier).map_err(|e| operand_error(before, *next, e))
+    crate::time::clock_offset(base, modifier).map_err(|e| operand_error(before, *next, e))
 }
 
 fn date_shift(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<crate::time::Shift> {
@@ -964,9 +964,12 @@ fn temporal_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope,
     let format = if strftime { Some(time_format(&mut probe, params, next)?) } else { None };
     if scalar::starts(&probe, visible.booleans && unshadowed(table)) { return Err(PrepareError::Sql("expected date or time column")); }
     let slot = key_slot(&mut probe, table, visible, KeyUse::Input)?;
-    let op = if datetime { Key::Date(datetime_shift(&mut probe, params, next)?) }
-        else if let Some(fmt) = format { Key::Date(fmt) }
-        else if date { Key::Date(date_shift(&mut probe, params, next)?) } else { Key::Time };
+    let op = Key::Date(if let Some(fmt) = format { fmt }
+        else if date { date_shift(&mut probe, params, next)? }
+        else {
+            let base = if datetime { crate::time::DATETIME } else { crate::time::TIME };
+            clock_shift(base, &mut probe, params, next)?
+        });
     probe.expect(")")?;
     t.rest = probe.rest;
     Ok(Some((slot, op)))
@@ -1087,7 +1090,6 @@ fn numeric_step(table: &Table, key: usize, calc: Key, test: Test) -> Step {
 
 pub enum TextCall {
     Storage,
-    Time,
     Date(crate::time::Shift),
 }
 
@@ -1101,14 +1103,15 @@ pub fn text_filter_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usiz
     let op = if date || strftime { TextCall::Date(crate::time::Shift::Unmodified) }
         else if call.eat("datetime") { TextCall::Date(crate::time::DATETIME) }
         else if call.eat("typeof") { TextCall::Storage }
-        else if call.eat("time") { TextCall::Time }
+        else if call.eat("time") { TextCall::Date(crate::time::TIME) }
         else { return Ok(None); };
     if !call.eat("(") { return Ok(None); }
     let op = if strftime { TextCall::Date(time_format(&mut call, params, next)?) } else { op };
     if scalar::starts(&call, booleans) { return Err(PrepareError::Sql("expected a column argument")); }
     let slot = column(&mut call)?;
     let op = match op {
-        TextCall::Date(crate::time::DATETIME) => TextCall::Date(datetime_shift(&mut call, params, next)?),
+        TextCall::Date(base @ (crate::time::DATETIME | crate::time::TIME)) =>
+            TextCall::Date(clock_shift(base, &mut call, params, next)?),
         TextCall::Date(_) if date => TextCall::Date(date_shift(&mut call, params, next)?),
         other => other,
     };
@@ -1133,7 +1136,6 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
         return Ok(match op {
             TextCall::Storage => Step::Storage(slot, col.is_some_and(|c| c.real), test),
             TextCall::Date(shift) => Step::Computed(slot, Key::Date(shift), test),
-            TextCall::Time => Step::Computed(slot, Key::Time, test),
         });
     }
     if let Some((key, op)) = bound_modulo(t, table, visible, params, next)? {
@@ -2407,8 +2409,8 @@ fn predicate_argument(t: &Tokens<'_>) -> bool {
 fn function_modifier(calc: &mut Calculation, t: &mut Tokens<'_>, params: &[Cell<'_>],
                      next: &mut usize) -> Prepared<()> {
     if let Calculation::Key(Key::Date(shift)) = calc {
-        if *shift == crate::time::DATETIME {
-            *shift = datetime_shift(t, params, next)?;
+        if matches!(*shift, crate::time::DATETIME | crate::time::TIME) {
+            *shift = clock_shift(*shift, t, params, next)?;
         } else if *shift == crate::time::Shift::Unmodified {
             *shift = date_shift(t, params, next)?;
         }
@@ -2422,7 +2424,7 @@ fn unary_function(t: &mut Tokens<'_>) -> Option<Calculation> {
         else if let Some(key) = length_key(&mut probe) { Calculation::Key(key) }
         else if probe.eat("lower") { Calculation::Lower }
         else if probe.eat("upper") { Calculation::Upper }
-        else if probe.eat("time") { Calculation::Key(Key::Time) }
+        else if probe.eat("time") { Calculation::Key(Key::Date(crate::time::TIME)) }
         else if probe.eat("datetime") { Calculation::Key(Key::Date(crate::time::DATETIME)) }
         else if probe.eat("date") { Calculation::Key(Key::Date(crate::time::Shift::Unmodified)) }
         else if probe.eat("round") { Calculation::Round }
@@ -3360,7 +3362,7 @@ fn group_field(t: &mut Tokens<'_>, table: &Table, visible: &Scope, names: &[Stri
                     let numeric = match transforms.iter().find(|(i, _)| *i == alias.output) {
                         Some((_, Transform::Function(Calculation::Key(Key::Json(call))))) =>
                             !call.text() && !call.extract(),
-                        Some((_, Transform::Function(Calculation::Key(Key::Date(_) | Key::Time | Key::Encode { .. } | Key::Literal(_))))) => false,
+                        Some((_, Transform::Function(Calculation::Key(Key::Date(_) | Key::Encode { .. } | Key::Literal(_))))) => false,
                         Some((_, Transform::Function(calc))) =>
                             matches!(calc, Calculation::Arithmetic(_) | Calculation::Key(_) | Calculation::Round),
                         Some((_, Transform::Case(..) | Transform::Concat(..))) => false,

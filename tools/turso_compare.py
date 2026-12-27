@@ -231,6 +231,14 @@ def clock_reports(app, env, node, wheel, music, path):
     ]
     if check(app, env, node, wheel, "Invoice reminders", music, cutoffs) != 356:
         raise ValueError("changed invoice reminders")
+    schedule = [
+        ("daily", "SELECT time(InvoiceDate,?) AS reminder,count(*) AS n FROM Invoice GROUP BY 1 ORDER BY 1",
+         ["-1 hour"]),
+        ("queue", "SELECT InvoiceId,time(InvoiceDate,?) AS reminder FROM Invoice "
+         "WHERE time(InvoiceDate,?)=? ORDER BY InvoiceId LIMIT ?", ["-1 hour", "+90 minutes", "01:30:00", 3]),
+    ]
+    if check(app, env, node, wheel, "Reminder clocks", music, schedule) != 4:
+        raise ValueError("changed reminder clocks")
     stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "23:30-01:00",
               "24:00", "24:59:59Z", "00:30:15", "2024-02-29", None, "bad"]
     with closing(sqlite3.connect(path)) as db:
@@ -277,6 +285,12 @@ def clock_reports(app, env, node, wheel, music, path):
                       "WHERE datetime(stamp,?)=? ORDER BY id", ["-1 hour", "+30 minutes", "2024-03-01 00:00:45"]))
     if check(app, env, node, wheel, "Event reminders", path, reminders) != 28:
         raise ValueError("changed event reminders")
+    clocks = [(mod, "SELECT id,time(stamp,?) AS shifted FROM events ORDER BY id", [mod])
+              for mod in ("+2 hours", "-45 minutes", "+62 seconds", "1 day")]
+    clocks.append(("midnight", "SELECT id,time(stamp,?) AS reminder FROM events "
+                   "WHERE time(stamp,?)=? ORDER BY id", ["-1 hour", "+30 minutes", "00:00:45"]))
+    if check(app, env, node, wheel, "Shifted clocks", path, clocks) != 37:
+        raise ValueError("changed shifted clocks")
 
 
 def recursive_series(app, env, node, wheel, path, graph):

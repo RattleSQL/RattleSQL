@@ -1411,6 +1411,21 @@ ORDER BY InvoiceId;
 Chinook invoices 350 and 351 start at midnight. Both reminders fall on
 the previous day at `2025-03-30 23:00:00` UTC.
 
+### Daily reminder schedule
+
+How many reminders go out at each hour and minute? Group by the UTC
+clock reading to combine invoices from different days.
+
+```sql
+SELECT time(InvoiceDate, '-1 hour') AS reminder, count(*) AS n
+FROM Invoice
+GROUP BY 1 ORDER BY 1;
+```
+
+All 412 Chinook invoices start at midnight, so the query returns one row,
+`23:00:00` and `412`. To keep each reminder on the correct calendar day,
+use [datetime()](#invoice-reminders) instead.
+
 ### Timestamps across midnight
 
 A payment recorded just after midnight on March 1 can land on leap day in UTC.

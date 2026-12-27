@@ -257,8 +257,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   test_strftime_ordinal. Compare %U and ISO week labels only with SQLite 3.46 or later.
   Use Thursday for both ISO year and week. Retain the clock when counting days to Thursday.
   Check 2015-01-04 24:00 against 2015-01-05 00:00 in test_strftime_iso.
-  Check integer day/hour/minute/second limits before scaling datetime offsets to seconds.
-  Preserve the difference between an omitted datetime modifier and zero days. Shift the UTC instant before
+  Use clock_offset for time and datetime. Check unit limits before scaling to seconds.
+  Keep the output format and offset in the grouping key. Check test_time_offsets.
+  Preserve the difference between an omitted modifier and zero days. Shift the UTC instant before
   checking the result range. Keep test_datetime_days for hour 24 and both Julian boundaries.
   Keep datetime separate from strftime in key identity. Only datetime pads the year magnitude after the sign.
   Refuse conflicting negative century conversions in both. Check test_datetime_negative_century.
