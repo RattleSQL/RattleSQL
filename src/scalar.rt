@@ -519,21 +519,13 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
         return format.render(&value.cell(), &mut state.room)
             .map_err(|e| crate::sql::operand_error(before, *next, e));
     }
-    if t.eat("unixepoch") {
+    let epoch = t.eat("unixepoch");
+    let datetime = !epoch && t.eat("datetime");
+    let time = !epoch && !datetime && t.eat("time");
+    if epoch || datetime || time || t.eat("strftime") {
         t.expect("(")?;
-        let before = *next;
-        let value = evaluate(t, params, next, state, depth+1, active)?;
-        t.expect(")")?;
-        state.json = false;
-        if !active { return Ok(Value::Null); }
-        return crate::time::unixepoch(&value.cell())
-            .map_err(|e| crate::sql::operand_error(before, *next, e));
-    }
-    let datetime = t.eat("datetime");
-    let time = !datetime && t.eat("time");
-    if datetime || time || t.eat("strftime") {
-        t.expect("(")?;
-        let mut fmt = if datetime { crate::time::DATETIME } else if time { crate::time::TIME }
+        let mut fmt = if epoch { crate::time::INTEGER_EPOCH }
+            else if datetime { crate::time::DATETIME } else if time { crate::time::TIME }
             else { crate::sql::time_format(t, params, next)? };
         let before = *next;
         let value = evaluate(t, params, next, state, depth+1, active)?;

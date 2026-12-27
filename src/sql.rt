@@ -976,21 +976,26 @@ fn temporal_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope,
 }
 
 fn numeric_unary_key(t: &mut Tokens<'_>) -> Option<Key> {
-    if t.eat("unixepoch") { return Some(Key::UnixEpoch); }
+    if t.eat("unixepoch") { return Some(Key::UnixEpoch(crate::time::INTEGER_EPOCH)); }
     if t.eat("length") { return Some(Key::Length); }
     if t.eat("octet_length") { return Some(Key::OctetLength); }
     None
 }
 
-fn numeric_unary_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope) -> Check<Option<(usize, Key)>> {
+fn numeric_unary_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope,
+                        params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<(usize, Key)>> {
     let mut probe = Tokens { rest: t.rest };
-    let Some(op) = numeric_unary_key(&mut probe) else { return Ok(None); };
+    let Some(mut op) = numeric_unary_key(&mut probe) else { return Ok(None); };
     if !probe.eat("(") { return Ok(None); }
     if scalar::starts(&probe, visible.booleans && unshadowed(table)) {
-        return Err("expected a column for numeric function");
+        return Err("expected a column for numeric function".into());
     }
     let key = key_slot(&mut probe, table, visible, KeyUse::Input)?;
-    if !matches!(op, Key::UnixEpoch) && key < table.cols.len() && table.cols[key].real { return Err("length of a real is unsupported"); }
+    if let Key::UnixEpoch(shift) = &mut op {
+        *shift = clock_shift(*shift, &mut probe, params, next)?;
+    } else if key < table.cols.len() && table.cols[key].real {
+        return Err("length of a real is unsupported".into());
+    }
     probe.expect(")")?;
     t.rest = probe.rest;
     Ok(Some((key, op)))
@@ -1157,7 +1162,7 @@ fn predicate(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<
         let slot = table.cols[key].stored;
         return Ok(Step::Computed(Some(slot), op, numeric_test(t, params, next, booleans)?));
     }
-    if let Some((key, op)) = numeric_unary_column(t, table, visible)? {
+    if let Some((key, op)) = numeric_unary_column(t, table, visible, params, next)? {
         let slot = if key == table.cols.len() { None } else { Some(table.cols[key].stored) };
         let test = numeric_test(t, params, next, booleans)?;
         return Ok(Step::Computed(slot, op, test));
@@ -2409,7 +2414,7 @@ fn predicate_argument(t: &Tokens<'_>) -> bool {
 // followed by '(', so a column called length remains a valid operand.
 fn function_modifier(calc: &mut Calculation, t: &mut Tokens<'_>, params: &[Cell<'_>],
                      next: &mut usize) -> Prepared<()> {
-    if let Calculation::Key(Key::Date(shift)) = calc {
+    if let Calculation::Key(Key::UnixEpoch(shift) | Key::Date(shift)) = calc {
         if matches!(*shift, crate::time::Shift::ClockLabel(_) | crate::time::Shift::Calendar(_) | crate::time::Shift::Null) {
             *shift = clock_shift(*shift, t, params, next)?;
         } else if *shift == crate::time::Shift::Unmodified {
@@ -3315,7 +3320,7 @@ fn computed_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &
     if let Some((key, op)) = temporal_column(t, table, visible, params, next)? {
         return Ok(Some(computed_slot(table, key, op, computed)?));
     }
-    if let Some((key, op)) = numeric_unary_column(t, table, visible)? {
+    if let Some((key, op)) = numeric_unary_column(t, table, visible, params, next)? {
         return Ok(Some(computed_slot(table, key, op, computed)?));
     }
     let mut name = Tokens { rest: t.rest };
@@ -4852,7 +4857,7 @@ pub fn result_numeric_call(t: &mut Tokens<'_>, source: &Option<String>, names: &
     let (slot, op) = if modulo {
         bound_modulo(t, &input.table, &visible, params, next)?.ok_or("expected mod")?
     } else {
-        numeric_unary_column(t, &input.table, &visible)?.ok_or("expected unary numeric function")?
+        numeric_unary_column(t, &input.table, &visible, params, next)?.ok_or("expected unary numeric function")?
     };
     Ok(Some((slot, op, numeric_test(t, params, next, booleans)?)))
 }

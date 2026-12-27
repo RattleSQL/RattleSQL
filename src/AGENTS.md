@@ -259,7 +259,7 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Check 2015-01-04 24:00 against 2015-01-05 00:00 in test_strftime_iso.
   Keep Unix seconds distinct from Julian days. Check the integer range before adding the epoch.
   Exercise both i64 extremes in test_unixepoch_modifier and reject noninteger storage classes.
-  Use clock_offset for time and datetime. Check unit limits before scaling to seconds.
+  Use clock_offset for time, datetime and unixepoch. Check unit limits before scaling to seconds.
   Keep the output format and offset in the grouping key. Check test_time_offsets.
   Preserve the difference between an omitted modifier and zero days. Shift the UTC instant before
   checking the result range. Keep test_datetime_days for hour 24 and both Julian boundaries.
@@ -269,7 +269,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   year of January 1, using Thursday’s year for ISO weeks. Keep test_unix_calendar_century.
   Refuse conflicting negative century conversions in both. Check test_datetime_negative_century.
   Share epoch_seconds with unixepoch(). Keep its integer key distinct from %s text in grouping,
-  ordering and numeric filters. Check test_unixepoch_integer.
+  ordering and numeric filters. Parse the modifier before numeric bounds, including derived columns.
+  Check test_unixepoch_integer and test_unixepoch_offsets.
   Normalize hour 24 before rendering %s. Drop fractions before subtracting the epoch so the last
   millisecond of 1969 returns text "-1". Keep %s distinct from %S in test_strftime_epoch_seconds.
   Share render_clock with time() for strftime clock fields. Keep %M (minutes) separate from %m (months).

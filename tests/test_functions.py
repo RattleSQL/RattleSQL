@@ -310,6 +310,24 @@ class Functions(DatabaseCase):
         for group in ("time(s)", "time(s,'0 seconds')", "datetime(s,'unixepoch')"):
             self.cli(f"SELECT time(s,'unixepoch'),count(*) FROM t GROUP BY {group}", error=True)
 
+    def test_unixepoch_offsets(self):
+        stamps = ["1969-12-31 23:59:59.999", "1970-01-01 00:01+01:00", "24:00",
+                  "9999-12-31 24:00", "bad", None, 0, 2440587.5]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(stamps)))
+        # Turso test_unixepoch_complex_calculations, with the default Julian input.
+        self.compare("SELECT unixepoch(2440587.5,'+1 day'),unixepoch(0,'unixepoch'),unixepoch(0,NULL)",
+                     "SELECT id,unixepoch(s,'-1 second') FROM t ORDER BY id",
+                     "SELECT id FROM t WHERE unixepoch(s,'+1 hour')>=0 ORDER BY unixepoch(s,'-1 minute'),id",
+                     "SELECT unixepoch(s,'+1 DAY'),count(*) FROM t GROUP BY unixepoch(s,'+1 day') ORDER BY 1",
+                     "SELECT id,unixepoch(lag(s) OVER (ORDER BY id),'+1 second') FROM t ORDER BY id",
+                     "WITH q AS (SELECT id,s FROM t) SELECT id FROM q WHERE unixepoch(s,'-1 hour')<0 ORDER BY id",
+                     "SELECT unixepoch(-210866760001,'unixepoch'),unixepoch(253402300800,'unixepoch')")
+        for modifier in ("+1.5 days", "+5373485 days", "-9223372036854775808 hours", "localtime", "auto"):
+            self.cli(f"SELECT id FROM t WHERE id<0 AND unixepoch(s,'{modifier}')>0", error=True)
+        self.cli("SELECT unixepoch(s,'+1 day'),count(*) FROM t GROUP BY unixepoch(s,'-1 day')", error=True)
+        self.cli("SELECT unixepoch(1.5,'unixepoch')", error=True)
+        self.cli("SELECT unixepoch(0,'unixepoch','+1 day')", error=True)
+
     def test_unixepoch_integer(self):
         stamps = ["1970-01-01 00:00:10", "1970-01-01 00:00:02", "1969-12-31 23:59:59.999",
                   "1970-01-01 00:59:59.999+01:00", "1969-12-31 24:00", "2024-01-29 24:00",
@@ -326,7 +344,7 @@ class Functions(DatabaseCase):
                      "SELECT unixepoch(max(s)) FROM t WHERE id<3",
                      "SELECT id,unixepoch(lag(s) OVER (ORDER BY id)) FROM t ORDER BY id",
                      "WITH q AS (SELECT id,s FROM t) SELECT id FROM q WHERE unixepoch(s)<0 ORDER BY id")
-        for arg in ("", "'now'", "'subsec'", "'-0200-03-01'", "'23:59:59.9995'", "x'31'", "0,'unixepoch'"):
+        for arg in ("", "'now'", "'subsec'", "'-0200-03-01'", "'23:59:59.9995'", "x'31'", "0,'auto'"):
             self.cli(f"SELECT unixepoch({arg})", error=True)
         self.cli("SELECT unixepoch(s),count(*) FROM t GROUP BY strftime('%s',s)", error=True)
         self.cli("SELECT unixepoch(s,'subsec') FROM t WHERE id<0", error=True)

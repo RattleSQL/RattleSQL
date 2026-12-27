@@ -463,9 +463,11 @@ fractions finer than milliseconds and disputed negative-century inputs.
 Text ordering of these results can differ from chronological order.
 
 Use [`unixepoch(stamp)`](cli.md#filter-by-unix-seconds) for numeric ranges and ordering.
-It returns an integer or NULL and accepts one argument with the same clock restrictions.
-A number here means a Julian day. Modifiers and implicit current time are unsupported.
 Bind integer bounds. One millisecond before 1970 returns the integer −1.
+An optional [whole day, hour, minute or second shift](cli.md#invoice-due-times)
+applies in UTC before the range check. A number means a Julian day unless the
+single modifier is `'unixepoch'`, which requires integer seconds as above.
+A NULL modifier returns NULL. Fractional shifts and implicit clock reads are unsupported.
 
 SQLite versions disagree on some negative years. For Unix timestamp
 `-156805121932` (January 16, year −2999), SQLite 3.46.1 gives day 015
@@ -486,6 +488,8 @@ Exporting seconds adds two Chinook queries (356 rows) and three event
 queries (21 rows), including a round trip through integer timestamps.
 Integer `unixepoch()` checks add 356 Chinook rows across two queries and
 11 event rows across three queries, including a pre-1970 range filter.
+Two invoice queries with 30-day deadlines compare another 356 rows.
+Three event queries check 15 rows for shifts and integer Unix input.
 
 [Clock labels](cli.md#clock-labels) use the same inputs as `time()`.
 Choose `%H` for hours (00–24), `%M` for minutes and `%S` for whole seconds.

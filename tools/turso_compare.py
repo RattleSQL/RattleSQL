@@ -290,6 +290,16 @@ def clock_reports(app, env, node, wheel, music, path):
     if check(app, env, node, wheel, "Numeric invoices", music, numeric) != 356:
         raise ValueError("changed numeric invoices")
 
+    due = [
+        ("totals", "SELECT unixepoch(InvoiceDate,?) AS due,count(*) AS n FROM Invoice GROUP BY 1 ORDER BY 1",
+         ["+30 days"]),
+        ("due", "SELECT InvoiceId,unixepoch(InvoiceDate,?) AS due FROM Invoice "
+         "WHERE unixepoch(InvoiceDate,?) BETWEEN ? AND ? ORDER BY due,InvoiceId",
+         ["+30 days", "+30 days", 1745971200, 1746057599]),
+    ]
+    if check(app, env, node, wheel, "Due seconds", music, due) != 356:
+        raise ValueError("changed invoice due seconds")
+
     stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "23:30-01:00",
               "24:00", "24:59:59Z", "00:30:15", "2024-02-29", None, "bad"]
     with closing(sqlite3.connect(path)) as db:
@@ -394,6 +404,16 @@ def clock_reports(app, env, node, wheel, music, path):
     ]
     if check(app, env, node, wheel, "Numeric events", path, numeric) != 11:
         raise ValueError("changed numeric events")
+
+    offsets = [
+        ("events", "SELECT id,unixepoch(stamp,?) AS seconds FROM events ORDER BY id", ["-1 hour"]),
+        ("rollover", "SELECT unixepoch(prior,?) AS after,unixepoch(midnight,?) AS prior FROM boundary",
+         ["+1 second", "-1 second"]),
+        ("seconds", "SELECT id,unixepoch(stamp,?) AS seconds FROM epochs WHERE id BETWEEN ? AND ? ORDER BY id",
+         ["unixepoch", 4, 8]),
+    ]
+    if check(app, env, node, wheel, "Epoch offsets", path, offsets) != 15:
+        raise ValueError("changed epoch offsets")
 
 
 def recursive_series(app, env, node, wheel, path, graph):

@@ -1458,6 +1458,22 @@ ORDER BY unixepoch(InvoiceDate), InvoiceId;
 Invoices 350 and 351 both return 1743379200. The bounds include midnight
 and the last second of the day. Use the next example for text output.
 
+### Invoice due times
+
+Which invoices come due on April 30, 2025 UTC with 30-day payment terms?
+The billing system supplies the first and last second of the day as integers.
+
+```sql
+SELECT InvoiceId, unixepoch(InvoiceDate, '+30 days') AS due
+FROM Invoice
+WHERE unixepoch(InvoiceDate, '+30 days') BETWEEN 1745971200 AND 1746057599
+ORDER BY due, InvoiceId;
+```
+
+Invoices 350 and 351 are both due at 1745971200, midnight UTC.
+Use one whole day, hour, minute or second offset. For example,
+`unixepoch('1970-01-01', '-1 second')` returns −1.
+
 ### Export Unix seconds
 
 A log records the timestamp `1743379200`. Which invoices share it?

@@ -9,9 +9,11 @@ const END_MS: i64 = 464_269_060_800_000; // midnight after 9999-12-31
 #[derive(PartialEq, Clone, Copy)]
 pub enum Clock {
     Hour, Minute, Second, EpochSeconds, Short, Full, DateMinute, DateSecond, IsoSecond,
-    Date, Time(Option<i64>), DateTime(Option<i64>),
+    Date, IntegerEpoch(i64), Time(Option<i64>), DateTime(Option<i64>),
 }
 
+// Both epoch outputs normalize hour 24, even without a modifier.
+pub const INTEGER_EPOCH: Shift = Shift::ClockLabel(Clock::IntegerEpoch(0));
 pub const TIME: Shift = Shift::ClockLabel(Clock::Time(None));
 pub const DATETIME: Shift = Shift::ClockLabel(Clock::DateTime(None));
 
@@ -25,8 +27,8 @@ fn offset_count(count: &str, limit: i64) -> Option<i64> {
 const DAY_LIMIT: i64 = 5_373_485;
 
 pub fn clock_offset(base: Shift, modifier: Value) -> Check<Shift> {
-    let clock = matches!(base, TIME | DATETIME);
-    let error = if clock { "time and datetime expect unixepoch or an integer day, hour, minute or second offset" }
+    let clock = matches!(base, TIME | DATETIME | INTEGER_EPOCH);
+    let error = if clock { "clock functions expect unixepoch or an integer day, hour, minute or second offset" }
         else { "strftime expects the unixepoch modifier" };
     if matches!(modifier, Value::Null) { return Ok(Shift::Null); }
     let Value::Text(text) = modifier else { return Err(error); };
@@ -49,6 +51,7 @@ pub fn clock_offset(base: Shift, modifier: Value) -> Check<Shift> {
     let n = offset_count(count, limit).ok_or(error)?;
     let seconds = Some(n * scale);
     match base {
+        INTEGER_EPOCH => Ok(Shift::ClockLabel(Clock::IntegerEpoch(n * scale))),
         TIME => Ok(Shift::ClockLabel(Clock::Time(seconds))),
         DATETIME => Ok(Shift::ClockLabel(Clock::DateTime(seconds))),
         _ => Err(error),
@@ -61,6 +64,7 @@ fn clock_reading(cell: &Cell<'_>, format: Clock) -> Check<Option<(i64, i64)>> {
         Clock::Time(seconds) | Clock::DateTime(seconds) => seconds,
         // %s needs the normalized instant even when SQLite displays hour 24.
         Clock::EpochSeconds => Some(0),
+        Clock::IntegerEpoch(delta) => Some(delta),
         _ => None,
     };
     let reading = match cell {
@@ -82,7 +86,7 @@ fn clock_reading(cell: &Cell<'_>, format: Clock) -> Check<Option<(i64, i64)>> {
                 // SQLite versions disagree on rounding .9995 with offsets.
                 if input.fine { return Err("time supports up to millisecond precision"); }
                 if input.negative_century && matches!(result, Some((_, _, written)) if offset.is_some() || !written || !input.early_day)
-                    && matches!(format, Clock::EpochSeconds | Clock::DateTime(_) | Clock::DateMinute | Clock::DateSecond | Clock::IsoSecond) {
+                    && matches!(format, Clock::EpochSeconds | Clock::IntegerEpoch(_) | Clock::DateTime(_) | Clock::DateMinute | Clock::DateSecond | Clock::IsoSecond) {
                     return Err("SQLite versions disagree on this negative century date");
                 }
                 result.and_then(|(instant, seconds, _)| {
@@ -102,13 +106,6 @@ fn clock_reading(cell: &Cell<'_>, format: Clock) -> Check<Option<(i64, i64)>> {
 
 // Drop milliseconds before subtracting the epoch so 1969-12-31 23:59:59.999 yields -1.
 fn epoch_seconds(jd: i64, n: i64) -> i64 { jd * DAY + n - DAY / 2 - EPOCH }
-
-pub fn unixepoch(cell: &Cell<'_>) -> Check<Value> {
-    Ok(match clock_reading(cell, Clock::EpochSeconds)? {
-        Some((jd, n)) => Value::Integer(epoch_seconds(jd, n)),
-        None => Value::Null,
-    })
-}
 
 fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value> {
     let Some((jd, n)) = clock_reading(cell, format)? else { return Ok(Value::Null); };
@@ -137,6 +134,7 @@ fn render_clock(format: Clock, jd: i64, n: i64, room: &mut usize) -> Check<Value
             let sep = if format == Clock::IsoSecond { 'T' } else { ' ' };
             format!("{:04}-{:02}-{:02}{}{:02}:{:02}:{:02}", year, month, day, sep, hour, minute, second)
         }
+        Clock::IntegerEpoch(_) => return Ok(Value::Integer(epoch_seconds(jd, n))),
         Clock::EpochSeconds => epoch_seconds(jd, n).to_string(),
         Clock::Hour => format!("{:02}", hour),
         Clock::Minute => format!("{:02}", minute),
