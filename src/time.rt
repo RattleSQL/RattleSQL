@@ -10,10 +10,10 @@ pub fn read(cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
 }
 
 #[derive(PartialEq, Clone, Copy)]
-pub enum Clock { Hour, Minute, Second, Short, Full }
+pub enum Clock { Hour, Minute, Second, Short, Full, DateMinute, DateSecond, IsoSecond }
 
 fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value> {
-    let seconds = match cell {
+    let reading = match cell {
         Cell::Null => None,
         Cell::Integer(n) => julian(*n as f64)?,
         Cell::Real(n) => julian(*n)?,
@@ -32,25 +32,44 @@ fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value>
                 // SQLite versions disagree on rounding .9995 with offsets.
                 if input.fine { return Err("time supports up to millisecond precision"); }
                 result.and_then(|(instant, seconds, _)| {
-                    if (0..END_MS / 1000).contains(&instant) { Some(seconds) } else { None }
+                    if !(0..END_MS / 1000).contains(&instant) { return None; }
+                    let mut jd = (instant + DAY / 2) / DAY;
+                    // Hour 24 survives without a nonzero offset. Only an
+                    // explicit date on days 1..28 retains the written day.
+                    if seconds >= DAY {
+                        let date = s.strip_prefix('-').unwrap_or(s).as_bytes();
+                        if date.get(2) != Some(&b':') && date.get(8..10).is_some_and(|d| d <= b"28") {
+                            jd -= 1;
+                        }
+                    }
+                    Some((jd, seconds))
                 })
             }
         }
     };
-    let Some(n) = seconds else { return Ok(Value::Null); };
+    let Some((jd, n)) = reading else { return Ok(Value::Null); };
     let (hour, minute, second) = (n / 3600, n / 60 % 60, n % 60);
-    let size = match format { Clock::Full => 8, Clock::Short => 5, _ => 2 };
-    crate::function::charge(room, size)?;
-    Ok(Value::Text(match format {
+    let label = match format {
+        Clock::DateMinute => {
+            let (year, month, day) = civil_date(jd);
+            format!("{:04}-{:02}-{:02} {:02}:{:02}", year, month, day, hour, minute)
+        }
+        Clock::DateSecond | Clock::IsoSecond => {
+            let (year, month, day) = civil_date(jd);
+            let sep = if format == Clock::IsoSecond { 'T' } else { ' ' };
+            format!("{:04}-{:02}-{:02}{}{:02}:{:02}:{:02}", year, month, day, sep, hour, minute, second)
+        }
         Clock::Hour => format!("{:02}", hour),
         Clock::Minute => format!("{:02}", minute),
         Clock::Second => format!("{:02}", second),
         Clock::Short => format!("{:02}:{:02}", hour, minute),
         Clock::Full => format!("{:02}:{:02}:{:02}", hour, minute, second),
-    }))
+    };
+    crate::function::charge(room, label.len())?;
+    Ok(Value::Text(label))
 }
 
-fn julian(n: f64) -> Check<Option<i64>> {
+fn julian(n: f64) -> Check<Option<(i64, i64)>> {
     if !(0.0..5373484.5).contains(&n) { return Ok(None); }
     // SQLite rounds the day to the nearest millisecond before dropping
     // fractional seconds. Allow for a last-bit difference in decimal input.
@@ -60,7 +79,8 @@ fn julian(n: f64) -> Check<Option<i64>> {
     }
     let ms = (scaled + 0.5) as i64;
     if ms >= END_MS { return Ok(None); }
-    Ok(Some((ms / 1000 + DAY / 2) % DAY))
+    let midnight = ms / 1000 + DAY / 2;
+    Ok(Some((midnight / DAY, midnight % DAY)))
 }
 
 struct Input<'a> {
@@ -91,7 +111,7 @@ impl Input<'_> {
     }
 
     // Integer Gregorian date to Julian day number at noon. SQLite accepts
-    // days 1..31 even in short months. Only the range boundaries need the date.
+    // days 1..31 even in short months.
     fn date(&mut self) -> Option<i64> {
         let negative = self.eat(b'-');
         let year = self.digits(4, 0, 9999)? * if negative { -1 } else { 1 };

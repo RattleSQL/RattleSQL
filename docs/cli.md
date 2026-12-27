@@ -1366,6 +1366,20 @@ To see all 202 weeks with invoices, group by `strftime('%G-W%V', InvoiceDate)`.
 Grouping by `%V` alone combines the same week number across years.
 See [format limits and hour 24](dialect.md#invoice-labels).
 
+### Timestamps across midnight
+
+A payment recorded just after midnight on March 1 can land on leap day in UTC.
+Keep the date and time together when you group payments by minute.
+
+```sql
+SELECT strftime('%Y-%m-%d %H:%M', '2024-03-01 00:30:45+01:00');
+-- 2024-02-29 23:30
+```
+
+For seconds, use `%Y-%m-%d %H:%M:%S` or `%Y-%m-%dT%H:%M:%S`.
+The latter puts a literal T between the date and time. Neither adds a zone suffix.
+See [time inputs and hour 24](dialect.md#time-of-day).
+
 ### Clock labels
 
 Which hour gets a payment made at 11:30 pm in a zone one hour behind UTC?

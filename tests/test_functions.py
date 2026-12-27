@@ -241,6 +241,8 @@ class Functions(DatabaseCase):
                      "strftime('%H:%M',s),strftime('%H:%M:%S',s) FROM t ORDER BY id")
         if sqlite3.sqlite_version_info >= (3, 46):
             self.compare("SELECT id,strftime('%R',s),strftime('%T',s) FROM t ORDER BY id")
+        self.compare("SELECT id,strftime('%Y-%m-%d %H:%M',s),strftime('%Y-%m-%d %H:%M:%S',s),"
+                     "strftime('%Y-%m-%dT%H:%M:%S',s) FROM t ORDER BY id")
         self.compare("SELECT id,time(s) FROM t ORDER BY id",
                      "SELECT id FROM t WHERE time(s) ORDER BY id",
                      "SELECT id FROM t WHERE NOT time(s) ORDER BY id",
@@ -260,6 +262,20 @@ class Functions(DatabaseCase):
         self.cli("SELECT strftime('%M',s),count(*) FROM t GROUP BY strftime('%m',s)", error=True)
         for args in ("'%H','now'", "'%S','23:59:59.9995+02:00'", "'%M',x'00'", "'%H','12:00','utc'"):
             self.cli(f"SELECT strftime({args})", error=True)
+
+    def test_strftime_timestamp(self):
+        stamps = ["2024-01-28 24:30", "2024-01-29 24:30", "2024-02-31 24:00", "24:00",
+                  "2024-03-01T00:30:45+01:00", "2024-02-29 23:30:15Z", "2024-12-31 23:45-01:00",
+                  "0000-01-01 00:00+01:00", "9999-12-31 24:00", None, "bad"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", rows=list(enumerate(stamps)))
+        self.compare("SELECT strftime('%Y-%m-%d %H:%M:%S','2460512.5')",
+                     "SELECT id,strftime('%Y-%m-%d %H:%M:%S',s) FROM t ORDER BY id",
+                     "SELECT strftime('%Y-%m-%d %H:%M',s),count(*) FROM t GROUP BY 1 ORDER BY 1",
+                     "SELECT id FROM t WHERE strftime('%Y-%m-%d %H:%M',s)='2024-02-29 23:30' "
+                     "ORDER BY strftime('%Y-%m-%dT%H:%M:%S',s)")
+        self.cli("SELECT strftime('%Y-%m-%d %H:%M',s),count(*) FROM t GROUP BY strftime('%H:%M',s)", error=True)
+        for arg in ("'now'", "'23:59:59.9995+02:00'", "x'00'", "s,'localtime'"):
+            self.cli(f"SELECT strftime('%Y-%m-%d %H:%M:%S',{arg}) FROM t", error=True)
 
     def test_derived_time_filters(self):
         clocks = [None, "invalid", "00:15", "24:00", "23:30:45-03:00", "01:30:45+03:00",

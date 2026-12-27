@@ -198,6 +198,15 @@ def clock_reports(app, env, node, wheel, music, path):
     ]
     if check(app, env, node, wheel, "Invoice clocks", music, invoices) != 4:
         raise ValueError("changed invoice clocks")
+    minute, second, iso = "%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"
+    issued = [
+        ("minutes", "SELECT strftime(?,InvoiceDate) AS issued,count(*) AS n FROM Invoice GROUP BY 1 ORDER BY 1",
+         [minute]),
+        ("March close", "SELECT InvoiceId,strftime(?,InvoiceDate) AS issued FROM Invoice "
+         "WHERE strftime(?,InvoiceDate)=? ORDER BY InvoiceId", [iso, minute, "2025-03-31 00:00"]),
+    ]
+    if check(app, env, node, wheel, "Invoice stamps", music, issued) != 356:
+        raise ValueError("changed invoice timestamps")
     stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "23:30-01:00",
               "24:00", "24:59:59Z", "00:30:15", "2024-02-29", None, "bad"]
     with closing(sqlite3.connect(path)) as db:
@@ -213,6 +222,15 @@ def clock_reports(app, env, node, wheel, music, path):
     ])
     if check(app, env, node, wheel, "Event clocks", path, labels) != 73:
         raise ValueError("changed event clocks")
+    combined = [(fmt, "SELECT id,strftime(?,stamp) AS issued FROM events ORDER BY id", [fmt])
+                for fmt in (minute, second, iso)]
+    combined.extend([
+        ("minutes", "SELECT strftime(?,stamp) AS issued,count(*) AS n FROM events GROUP BY 1 ORDER BY 1", [minute]),
+        ("leap day", "SELECT id,strftime(?,stamp) AS issued FROM events WHERE strftime(?,stamp)=? ORDER BY id",
+         [second, minute, "2024-02-29 23:30"]),
+    ])
+    if check(app, env, node, wheel, "Event stamps", path, combined) != 36:
+        raise ValueError("changed event timestamps")
 
 
 def recursive_series(app, env, node, wheel, path, graph):

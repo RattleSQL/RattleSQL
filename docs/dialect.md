@@ -446,10 +446,19 @@ Use `%H:%M` or `%H:%M:%S` for a complete reading. SQLite 3.46+ also
 recognizes their short forms `%R` and `%T`. A nonzero offset converts the
 clock to UTC. With no offset or a zero offset, `24:00` keeps hour 24.
 
+[Combined timestamps](cli.md#timestamps-across-midnight) accept the same
+inputs. A bare time starts on January 1, 2000 before offset conversion.
+SQLite displays bare `24:00` as `2000-01-02 24:00`. With an explicit
+date, the [written day rule](#invoice-labels) applies. For example,
+`2024-01-28 24:00` keeps January 28, while `2024-01-29 24:00` displays
+January 30 with hour 24.
+
 Outside the fixed benchmark, `make turso-compare` checks two Chinook
 queries (four rows) and nine queries on a disposable events table
 (73 rows). The CLI, Python, Node and pinned pyturso compare each result
 with SQLite. Two events share the minute `00:30` after offset conversion.
+Adding dates separates them by a day. Seven combined timestamp queries
+compare 356 Chinook rows and 36 event rows, including a leap-day filter.
 
 The [last query in the WHERE sample](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L880-L886)
 combines FULL JOIN, RIGHT JOIN and `WHERE time('not a time')`. SQLite returns

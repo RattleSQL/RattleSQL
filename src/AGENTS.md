@@ -258,6 +258,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Use Thursday for both ISO year and week. Retain the clock when counting days to Thursday.
   Check 2015-01-04 24:00 against 2015-01-05 00:00 in test_strftime_iso.
   Share clock_label with time() for strftime clock fields. Keep %M (minutes) separate from %m (months).
+  Keep the day and clock together through offset conversion. At hour 24 only explicit dates can retain
+  days 1..28. Compare bare 24:00 with January 28 and 29 in test_strftime_timestamp.
   Compare %R and %T on SQLite 3.46+ in test_time_matrix and keep non-midnight events in clock_reports.
   Share the UTC instant with date(). Apply whole-day shifts before checking the Julian range.
   Parse column shifts before filter bounds and keep the shift in key identity. Zero days still normalizes hour 24.
