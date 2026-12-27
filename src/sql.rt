@@ -929,6 +929,13 @@ fn pattern_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[
     Ok(Some((key, op)))
 }
 
+fn datetime_shift(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<crate::time::Shift> {
+    if !t.eat(",") { return Ok(crate::time::DATETIME); }
+    let before = *next;
+    let modifier = comparison_value(t, params, next)?;
+    crate::time::datetime_offset(modifier).map_err(|e| operand_error(before, *next, e))
+}
+
 fn date_shift(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<crate::time::Shift> {
     if !t.eat(",") { return Ok(crate::time::Shift::Unmodified); }
     let before = *next;
@@ -954,11 +961,11 @@ fn temporal_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope,
     let datetime = !date && !strftime && probe.eat("datetime");
     if !date && !strftime && !datetime && !probe.eat("time") { return Ok(None); }
     if !probe.eat("(") { return Ok(None); }
-    let format = if datetime { Some(crate::time::DATETIME) }
-        else if strftime { Some(time_format(&mut probe, params, next)?) } else { None };
+    let format = if strftime { Some(time_format(&mut probe, params, next)?) } else { None };
     if scalar::starts(&probe, visible.booleans && unshadowed(table)) { return Err(PrepareError::Sql("expected date or time column")); }
     let slot = key_slot(&mut probe, table, visible, KeyUse::Input)?;
-    let op = if let Some(fmt) = format { Key::Date(fmt) }
+    let op = if datetime { Key::Date(datetime_shift(&mut probe, params, next)?) }
+        else if let Some(fmt) = format { Key::Date(fmt) }
         else if date { Key::Date(date_shift(&mut probe, params, next)?) } else { Key::Time };
     probe.expect(")")?;
     t.rest = probe.rest;
@@ -1101,6 +1108,7 @@ pub fn text_filter_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usiz
     if scalar::starts(&call, booleans) { return Err(PrepareError::Sql("expected a column argument")); }
     let slot = column(&mut call)?;
     let op = match op {
+        TextCall::Date(crate::time::DATETIME) => TextCall::Date(datetime_shift(&mut call, params, next)?),
         TextCall::Date(_) if date => TextCall::Date(date_shift(&mut call, params, next)?),
         other => other,
     };
@@ -2399,7 +2407,9 @@ fn predicate_argument(t: &Tokens<'_>) -> bool {
 fn function_modifier(calc: &mut Calculation, t: &mut Tokens<'_>, params: &[Cell<'_>],
                      next: &mut usize) -> Prepared<()> {
     if let Calculation::Key(Key::Date(shift)) = calc {
-        if *shift == crate::time::Shift::Unmodified {
+        if *shift == crate::time::DATETIME {
+            *shift = datetime_shift(t, params, next)?;
+        } else if *shift == crate::time::Shift::Unmodified {
             *shift = date_shift(t, params, next)?;
         }
     }

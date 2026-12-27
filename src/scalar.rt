@@ -522,9 +522,17 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
     let datetime = t.eat("datetime");
     if datetime || t.eat("strftime") {
         t.expect("(")?;
-        let fmt = if datetime { crate::time::DATETIME } else { crate::sql::time_format(t, params, next)? };
+        let mut fmt = if datetime { crate::time::DATETIME } else { crate::sql::time_format(t, params, next)? };
         let before = *next;
         let value = evaluate(t, params, next, state, depth+1, active)?;
+        if datetime && t.eat(",") {
+            let start = *next;
+            let modifier = evaluate(t, params, next, state, depth+1, active)?;
+            if active {
+                fmt = crate::time::datetime_offset(modifier)
+                    .map_err(|e| crate::sql::operand_error(start, *next, e))?;
+            }
+        }
         t.expect(")")?;
         state.json = false;
         if !active { return Ok(Value::Null); }

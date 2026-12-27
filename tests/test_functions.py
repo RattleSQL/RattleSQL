@@ -294,6 +294,23 @@ class Functions(DatabaseCase):
         self.cli("SELECT datetime(s,'start of day') FROM t WHERE id<0", error=True)
         self.cli("SELECT datetime(s),count(*) FROM t GROUP BY strftime('%Y-%m-%d %H:%M:%S',s)", error=True)
 
+    def test_datetime_days(self):
+        stamps = ["2024-02-28 12:30:45.999", "2024-01-28 24:30", "23:30-01:00",
+                  "2024-03-01T00:30:45+01:00", "2024-12-31 23:45-01:00",
+                  "9999-12-31 24:00", "-4713-11-23 12:00", "0000-01-01", 0, 2460082.2, None, "bad"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(stamps)))
+        self.compare("SELECT datetime('2024-01-01 10:00','+10 days'),datetime(0,'-1 day'),datetime(0,NULL)",
+                     "SELECT datetime(0,'+5373484 days'),datetime(5373484,'-5373484 days')",
+                     "SELECT id,datetime(s,'+1 day'),datetime(s,'-1 DAYS'),datetime(s,'0 days') FROM t ORDER BY id",
+                     "SELECT datetime(s,'1 day'),count(*) FROM t GROUP BY datetime(s,'1 day') ORDER BY 1",
+                     "SELECT id FROM t WHERE datetime(s,'1 day')>=datetime('2024-02-28','1 day') "
+                     "ORDER BY datetime(s,'-1 day'),id",
+                     "SELECT datetime(max(s),'+2 days') FROM t WHERE id<4")
+        self.cli("SELECT datetime('-0200-03-01','0 days')", error=True)
+        self.cli("SELECT datetime(s,'0 days'),count(*) FROM t GROUP BY datetime(s)", error=True)
+        for args in ("'1.5 days'", "'5373485 days'", "'weekday 1'", "'1 day','-1 day'", "1"):
+            self.cli(f"SELECT datetime(s,{args}) FROM t WHERE id<0", error=True)
+
     def test_datetime_negative_century(self):
         self.compare("SELECT datetime('-0200-03-01'),datetime('-0400-03-31'),datetime('-0200-02-28')",
                      "SELECT time('-0200-03-01 01:00+01:00')")

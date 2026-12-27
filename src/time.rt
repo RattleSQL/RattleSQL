@@ -10,15 +10,25 @@ pub fn read(cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
 }
 
 #[derive(PartialEq, Clone, Copy)]
-pub enum Clock { Hour, Minute, Second, Short, Full, DateMinute, DateSecond, IsoSecond, DateTime }
+pub enum Clock { Hour, Minute, Second, Short, Full, DateMinute, DateSecond, IsoSecond, DateTime(Option<i64>) }
 
-pub const DATETIME: Shift = Shift::ClockLabel(Clock::DateTime);
+pub const DATETIME: Shift = Shift::ClockLabel(Clock::DateTime(None));
+
+pub fn datetime_offset(modifier: Value) -> Check<Shift> {
+    match shift(modifier) {
+        Ok(Shift::Days(n)) => Ok(Shift::ClockLabel(Clock::DateTime(Some(n)))),
+        Ok(Shift::Null) => Ok(Shift::Null),
+        _ => Err("datetime expects a whole-day offset"),
+    }
+}
 
 fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value> {
+    // An explicit zero normalizes hour 24, unlike an omitted modifier.
+    let offset = match format { Clock::DateTime(days) => days, _ => None };
     let reading = match cell {
         Cell::Null => None,
-        Cell::Integer(n) => julian(*n as f64)?,
-        Cell::Real(n) => julian(*n)?,
+        Cell::Integer(n) => julian(*n as f64, offset)?,
+        Cell::Real(n) => julian(*n, offset)?,
         Cell::Blob(_) => return Err("time needs a date, a clock reading or a Julian day"),
         Cell::Text(text) => {
             let s = text.split('\0').next().unwrap_or("");
@@ -27,17 +37,18 @@ fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value>
             }
             let number = s.trim_matches(|c: char| c.is_ascii_whitespace() || c as u32 == 11);
             if !number.is_empty() && crate::scalar::decimal(number) == number.len() {
-                julian(number.parse::<f64>().map_err(|_| "invalid Julian day")?)?
+                julian(number.parse::<f64>().map_err(|_| "invalid Julian day")?, offset)?
             } else {
                 let mut input = Input::new(s.as_bytes());
                 let result = input.clock();
                 // SQLite versions disagree on rounding .9995 with offsets.
                 if input.fine { return Err("time supports up to millisecond precision"); }
-                if input.negative_century && matches!(result, Some((_, _, written)) if !written || !input.early_day)
-                    && matches!(format, Clock::DateTime | Clock::DateMinute | Clock::DateSecond | Clock::IsoSecond) {
+                if input.negative_century && matches!(result, Some((_, _, written)) if offset.is_some() || !written || !input.early_day)
+                    && matches!(format, Clock::DateTime(_) | Clock::DateMinute | Clock::DateSecond | Clock::IsoSecond) {
                     return Err("SQLite versions disagree on this negative century date");
                 }
                 result.and_then(|(instant, seconds, _)| {
+                    if let Some(days) = offset { return shifted_clock(instant, days); }
                     if !(0..END_MS / 1000).contains(&instant) { return None; }
                     let mut jd = (instant + DAY / 2) / DAY;
                     // Hour 24 survives without a nonzero offset. Only an
@@ -55,7 +66,7 @@ fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value>
             let (year, month, day) = civil_date(jd);
             format!("{:04}-{:02}-{:02} {:02}:{:02}", year, month, day, hour, minute)
         }
-        Clock::DateTime => {
+        Clock::DateTime(_) => {
             let (year, month, day) = civil_date(jd);
             // datetime pads the magnitude to four digits. %Y includes the sign in its width.
             let sign = if year < 0 { "-" } else { "" };
@@ -76,7 +87,16 @@ fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value>
     Ok(Value::Text(label))
 }
 
-fn julian(n: f64) -> Check<Option<(i64, i64)>> {
+fn shifted_clock(instant: i64, days: i64) -> Option<(i64, i64)> {
+    // shift() bounds the offset. A day shift can bring an out-of-range
+    // calendar timestamp back into SQLite's Julian interval.
+    let shifted = instant + days * DAY;
+    if !(0..END_MS / 1000).contains(&shifted) { return None; }
+    let midnight = shifted + DAY / 2;
+    Some((midnight / DAY, midnight % DAY))
+}
+
+fn julian(n: f64, offset: Option<i64>) -> Check<Option<(i64, i64)>> {
     if !(0.0..5373484.5).contains(&n) { return Ok(None); }
     // SQLite rounds the day to the nearest millisecond before dropping
     // fractional seconds. Allow for a last-bit difference in decimal input.
@@ -85,9 +105,7 @@ fn julian(n: f64) -> Check<Option<(i64, i64)>> {
         return Err("Julian day too close to a rounding boundary");
     }
     let ms = (scaled + 0.5) as i64;
-    if ms >= END_MS { return Ok(None); }
-    let midnight = ms / 1000 + DAY / 2;
-    Ok(Some((midnight / DAY, midnight % DAY)))
+    Ok(shifted_clock(ms / 1000, offset.unwrap_or(0)))
 }
 
 struct Input<'a> {

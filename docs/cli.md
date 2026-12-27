@@ -1379,8 +1379,22 @@ ORDER BY InvoiceId;
 ```
 
 Chinook returns invoices 350 and 351, both at `2025-03-31 00:00:00`.
-The offset comes from the input. Use one [explicit value](dialect.md#time-of-day)
-per call. Live clock reads and modifiers are unsupported.
+The zone offset comes from the input. Live clock reads are unsupported.
+
+### Invoice deadlines
+
+Which Chinook invoices fall due on April 14 under 14-day payment terms?
+
+```sql
+SELECT InvoiceId, datetime(InvoiceDate, '+14 days') AS due
+FROM Invoice
+WHERE datetime(InvoiceDate, '+14 days') = '2025-04-14 00:00:00'
+ORDER BY InvoiceId;
+```
+
+Invoices 350 and 351 both qualify. Bind the offset as text to change the
+terms without changing the SQL. Use a negative [whole-day offset](dialect.md#time-of-day)
+to count back from a deadline.
 
 ### Timestamps across midnight
 

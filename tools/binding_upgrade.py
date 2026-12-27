@@ -211,6 +211,8 @@ def preview_probes(app, db):
            ["%Y-%m-%d %H:%M:%S"], [(1, "2000-01-02 00:30:00"), (2, "1999-12-31 23:15:00"), (3, None), (4, None)])
     record("SELECT id,datetime(stamp) AS issued FROM times WHERE datetime(stamp)>=datetime(?) ORDER BY id",
            ["2000-01-01"], [(1, "2000-01-02 00:30:00")])
+    record("SELECT id,datetime(stamp,?) AS due FROM times WHERE datetime(stamp,?)>=? ORDER BY id",
+           ["+1 day", "-1 day", "2000-01-01"], [(1, "2000-01-03 00:30:00")])
     db.executescript("""CREATE TABLE bands(id INTEGER PRIMARY KEY,label TEXT,lo TEXT,hi TEXT);
         INSERT INTO bands VALUES(1,'a','A','a'),(2,'b',NULL,'a'),(3,'é','a','雪');""")
     record("WITH q AS (SELECT id,label,lo,hi FROM bands ORDER BY id LIMIT ?) "

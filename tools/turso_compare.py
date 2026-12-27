@@ -215,6 +215,14 @@ def clock_reports(app, env, node, wheel, music, path):
     ]
     if check(app, env, node, wheel, "Invoice datetime", music, by_date) != 356:
         raise ValueError("changed invoice datetime groups")
+    due = [
+        ("totals", "SELECT datetime(InvoiceDate,?) AS due,count(*) AS n FROM Invoice GROUP BY 1 ORDER BY 1",
+         ["+14 days"]),
+        ("April payments", "SELECT InvoiceId,datetime(InvoiceDate,?) AS due FROM Invoice "
+         "WHERE datetime(InvoiceDate,?)=? ORDER BY InvoiceId", ["+14 days", "+14 days", "2025-04-14 00:00:00"]),
+    ]
+    if check(app, env, node, wheel, "Invoice deadlines", music, due) != 356:
+        raise ValueError("changed invoice deadlines")
     stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "23:30-01:00",
               "24:00", "24:59:59Z", "00:30:15", "2024-02-29", None, "bad"]
     with closing(sqlite3.connect(path)) as db:
@@ -249,6 +257,12 @@ def clock_reports(app, env, node, wheel, music, path):
     ]
     if check(app, env, node, wheel, "Event datetime", path, events) != 11:
         raise ValueError("changed event datetime readings")
+    shifted = [(mod, "SELECT id,datetime(stamp,?) AS due FROM events ORDER BY id", [mod])
+               for mod in ("+1 day", "0 days", "-7 days")]
+    shifted.append(("leap day", "SELECT id,datetime(stamp,?) AS due FROM events "
+                    "WHERE datetime(stamp,?)=? ORDER BY id", ["1 day", "-1 day", "2024-02-28 23:30:45"]))
+    if check(app, env, node, wheel, "Event deadlines", path, shifted) != 28:
+        raise ValueError("changed event deadlines")
 
 
 def recursive_series(app, env, node, wheel, path, graph):
