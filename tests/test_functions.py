@@ -310,6 +310,27 @@ class Functions(DatabaseCase):
         for group in ("time(s)", "time(s,'0 seconds')", "datetime(s,'unixepoch')"):
             self.cli(f"SELECT time(s,'unixepoch'),count(*) FROM t GROUP BY {group}", error=True)
 
+    def test_unixepoch_integer(self):
+        stamps = ["1970-01-01 00:00:10", "1970-01-01 00:00:02", "1969-12-31 23:59:59.999",
+                  "1970-01-01 00:59:59.999+01:00", "1969-12-31 24:00", "2024-01-29 24:00",
+                  "0000-01-01", "9999-12-31 23:59:59", 0, 2440587.5, 5373484.5, None, "bad"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(stamps)))
+        self.compare("SELECT typeof(unixepoch('1970-01-01')),unixepoch(0),unixepoch(NULL),unixepoch('24:00')",
+                     "SELECT id,unixepoch(s),strftime('%s',s) FROM t ORDER BY id",
+                     "SELECT id,unixepoch(s) AS stamp FROM t ORDER BY stamp,id",
+                     "SELECT id FROM t WHERE unixepoch(s) BETWEEN -1 AND 10 ORDER BY unixepoch(s),id",
+                     "SELECT id FROM t WHERE unixepoch(s)>=unixepoch('1970-01-01') ORDER BY id",
+                     "SELECT id FROM t WHERE unixepoch(s) IS NULL ORDER BY id",
+                     "SELECT id FROM t WHERE unixepoch(s) ORDER BY id",
+                     "SELECT unixepoch(s),count(*) FROM t GROUP BY unixepoch(s) ORDER BY 1",
+                     "SELECT unixepoch(max(s)) FROM t WHERE id<3",
+                     "SELECT id,unixepoch(lag(s) OVER (ORDER BY id)) FROM t ORDER BY id",
+                     "WITH q AS (SELECT id,s FROM t) SELECT id FROM q WHERE unixepoch(s)<0 ORDER BY id")
+        for arg in ("", "'now'", "'subsec'", "'-0200-03-01'", "'23:59:59.9995'", "x'31'", "0,'unixepoch'"):
+            self.cli(f"SELECT unixepoch({arg})", error=True)
+        self.cli("SELECT unixepoch(s),count(*) FROM t GROUP BY strftime('%s',s)", error=True)
+        self.cli("SELECT unixepoch(s,'subsec') FROM t WHERE id<0", error=True)
+
     def test_strftime_epoch_seconds(self):
         # Turso's strftime-seconds-since-epoch and strftime-at-1-millisecond-before-epochtime.
         stamps = ["2025-01-23T13:14:30.567", "1969-12-31T23:59:59.999", "1970-01-01 00:00:00.001",

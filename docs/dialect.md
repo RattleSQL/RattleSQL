@@ -462,6 +462,11 @@ Use `'unixepoch'` for integer seconds. A timestamp one millisecond before
 fractions finer than milliseconds and disputed negative-century inputs.
 Text ordering of these results can differ from chronological order.
 
+Use [`unixepoch(stamp)`](cli.md#filter-by-unix-seconds) for numeric ranges and ordering.
+It returns an integer or NULL and accepts one argument with the same clock restrictions.
+A number here means a Julian day. Modifiers and implicit current time are unsupported.
+Bind integer bounds. One millisecond before 1970 returns the integer −1.
+
 SQLite versions disagree on some negative years. For Unix timestamp
 `-156805121932` (January 16, year −2999), SQLite 3.46.1 gives day 015
 and ISO week 02. SQLite 3.53.1 gives 016 and 03. RattleSQL rejects
@@ -479,6 +484,8 @@ out-of-range timestamps. [Unix calendar reports](cli.md#find-the-week-of-a-unix-
 add three Chinook queries (70 rows) and 18 event queries (189 rows).
 Exporting seconds adds two Chinook queries (356 rows) and three event
 queries (21 rows), including a round trip through integer timestamps.
+Integer `unixepoch()` checks add 356 Chinook rows across two queries and
+11 event rows across three queries, including a pre-1970 range filter.
 
 [Clock labels](cli.md#clock-labels) use the same inputs as `time()`.
 Choose `%H` for hours (00–24), `%M` for minutes and `%S` for whole seconds.

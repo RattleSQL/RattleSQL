@@ -72,6 +72,7 @@ pub enum Key {
     Json(crate::json::Call),
     Length,
     OctetLength,
+    UnixEpoch,
     Encode { format: Encoding, real: bool },
     Date(crate::time::Shift),
     Pattern { pattern: Option<String>, glob: bool, negated: bool },
@@ -139,7 +140,7 @@ impl Key {
                 _ => a == b,
             },
             (Key::Encode { format: a, real: x }, Key::Encode { format: b, real: y }) => a == b && x == y,
-            (Key::Length, Key::Length) | (Key::OctetLength, Key::OctetLength) => true,
+            (Key::UnixEpoch, Key::UnixEpoch) | (Key::Length, Key::Length) | (Key::OctetLength, Key::OctetLength) => true,
             (Key::Date(a), Key::Date(b)) => a == b,
             (Key::NullTest(a), Key::NullTest(b)) => a == b,
             (Key::Is(a, _), Key::Is(b, _)) => a == b,
@@ -181,6 +182,7 @@ impl Key {
             Key::ModConstant(v, true) => scalar::modulo(&v.cell(), cell),
             Key::ModConstant(v, false) => scalar::modulo(cell, &v.cell()),
             Key::PairName(..) | Key::CompareName(..) | Key::Pair { .. } => Err("missing right column"),
+            Key::UnixEpoch => crate::time::unixepoch(cell),
             Key::Length | Key::OctetLength => length(cell, matches!(self, Key::OctetLength)),
             Key::Encode { format, real } => match cell {
                 // A computed sort or group key sees the physical record.

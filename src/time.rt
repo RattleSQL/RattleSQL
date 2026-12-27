@@ -55,7 +55,7 @@ pub fn clock_offset(base: Shift, modifier: Value) -> Check<Shift> {
     }
 }
 
-fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value> {
+fn clock_reading(cell: &Cell<'_>, format: Clock) -> Check<Option<(i64, i64)>> {
     // An explicit zero normalizes hour 24, unlike an omitted modifier.
     let offset = match format {
         Clock::Time(seconds) | Clock::DateTime(seconds) => seconds,
@@ -97,7 +97,21 @@ fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value>
             }
         }
     };
-    let Some((jd, n)) = reading else { return Ok(Value::Null); };
+    Ok(reading)
+}
+
+// Drop milliseconds before subtracting the epoch so 1969-12-31 23:59:59.999 yields -1.
+fn epoch_seconds(jd: i64, n: i64) -> i64 { jd * DAY + n - DAY / 2 - EPOCH }
+
+pub fn unixepoch(cell: &Cell<'_>) -> Check<Value> {
+    Ok(match clock_reading(cell, Clock::EpochSeconds)? {
+        Some((jd, n)) => Value::Integer(epoch_seconds(jd, n)),
+        None => Value::Null,
+    })
+}
+
+fn clock_label(cell: &Cell<'_>, format: Clock, room: &mut usize) -> Check<Value> {
+    let Some((jd, n)) = clock_reading(cell, format)? else { return Ok(Value::Null); };
     render_clock(format, jd, n, room)
 }
 
@@ -123,8 +137,7 @@ fn render_clock(format: Clock, jd: i64, n: i64, room: &mut usize) -> Check<Value
             let sep = if format == Clock::IsoSecond { 'T' } else { ' ' };
             format!("{:04}-{:02}-{:02}{}{:02}:{:02}:{:02}", year, month, day, sep, hour, minute, second)
         }
-        // Drop milliseconds before subtracting the epoch so 1969-12-31 23:59:59.999 yields -1.
-        Clock::EpochSeconds => (jd * DAY + n - DAY / 2 - EPOCH).to_string(),
+        Clock::EpochSeconds => epoch_seconds(jd, n).to_string(),
         Clock::Hour => format!("{:02}", hour),
         Clock::Minute => format!("{:02}", minute),
         Clock::Second => format!("{:02}", second),

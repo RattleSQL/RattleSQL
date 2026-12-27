@@ -1443,6 +1443,21 @@ Invoices 350 and 351 both match midnight on March 31, 2025.
 Bind the timestamp as an integer. For just the clock reading,
 `time(-1, 'unixepoch')` returns `23:59:59`, one second before 1970.
 
+### Filter by Unix seconds
+
+Which invoices fall inside a log window covering March 31, 2025 UTC?
+Bind both ends as integers. `unixepoch()` returns whole seconds, so 2 sorts before 10.
+
+```sql
+SELECT InvoiceId, unixepoch(InvoiceDate) AS seconds
+FROM Invoice
+WHERE unixepoch(InvoiceDate) BETWEEN 1743379200 AND 1743465599
+ORDER BY unixepoch(InvoiceDate), InvoiceId;
+```
+
+Invoices 350 and 351 both return 1743379200. The bounds include midnight
+and the last second of the day. Use the next example for text output.
+
 ### Export Unix seconds
 
 A log records the timestamp `1743379200`. Which invoices share it?
