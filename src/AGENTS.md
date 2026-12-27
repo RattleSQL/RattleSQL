@@ -263,7 +263,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Keep the output format and offset in the grouping key. Check test_time_offsets.
   Preserve the difference between an omitted modifier and zero days. Shift the UTC instant before
   checking the result range. Keep test_datetime_days for hour 24 and both Julian boundaries.
-  Keep datetime separate from strftime in key identity. Only datetime pads the year magnitude after the sign.
+  Keep date and datetime distinct from strftime in key identity. Both pad the year magnitude after the sign.
+  Check test_unixepoch_dates for the last second of year -0001 and grouping across UTC midnight.
   Refuse conflicting negative century conversions in both. Check test_datetime_negative_century.
   Share clock_label with time() for strftime clock fields. Keep %M (minutes) separate from %m (months).
   Keep the day and clock together through offset conversion. At hour 24 only explicit dates can retain

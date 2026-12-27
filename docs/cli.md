@@ -1428,6 +1428,22 @@ Invoices 350 and 351 both match midnight on March 31, 2025.
 Bind the timestamp as an integer. For just the clock reading,
 `time(-1, 'unixepoch')` returns `23:59:59`, one second before 1970.
 
+### Match an event by day
+
+What if the log records noon and the invoices record midnight? Compare
+the UTC dates to find invoices from the same day.
+
+```sql
+SELECT InvoiceId, date(InvoiceDate) AS issued
+FROM Invoice
+WHERE date(InvoiceDate) = date(1743422400, 'unixepoch')
+ORDER BY InvoiceId;
+```
+
+The noon event still matches invoices 350 and 351 on March 31.
+For a daily report, group by `date(InvoiceDate)`. The 412 invoices
+fall on 354 different dates.
+
 ### Daily reminder schedule
 
 How many reminders go out at each hour and minute? Group by the UTC

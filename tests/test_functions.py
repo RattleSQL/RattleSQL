@@ -310,6 +310,23 @@ class Functions(DatabaseCase):
         for group in ("time(s)", "time(s,'0 seconds')", "datetime(s,'unixepoch')"):
             self.cli(f"SELECT time(s,'unixepoch'),count(*) FROM t GROUP BY {group}", error=True)
 
+    def test_unixepoch_dates(self):
+        stamps = [-(2**63), -210866760001, -210866760000, -62167219201, -62167219200, -1, 0,
+                  86399, 86400, 1709164800, 253402300799, 253402300800, 2**63-1, None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s INTEGER)", rows=list(enumerate(stamps)))
+        self.compare("SELECT date(-1,'unixepoch'),date(0,'UNIXEPOCH'),date(NULL,'unixepoch')",
+                     "SELECT id,date(s,'unixepoch') FROM t ORDER BY id",
+                     "SELECT date(s,'unixepoch'),count(*) FROM t GROUP BY date(s,'unixepoch') ORDER BY 1",
+                     "SELECT id FROM t WHERE date(s,'unixepoch')=date(0,'unixepoch') ORDER BY id",
+                     "SELECT date(max(s),'unixepoch') FROM t WHERE s<0",
+                     "SELECT id,date(lag(s) OVER (ORDER BY id),'unixepoch') FROM t ORDER BY id")
+        for arg in ("'1'", "1.5", "x'31'", "'now'"):
+            self.cli(f"SELECT date({arg},'unixepoch')", error=True)
+        for args in ("'unixepoch','1 day'", "'1 day','unixepoch'", "'unixepoch','weekday 1'"):
+            self.cli(f"SELECT date(s,{args}) FROM t WHERE id<0", error=True)
+        for group in ("date(s)", "time(s,'unixepoch')", "datetime(s,'unixepoch')"):
+            self.cli(f"SELECT date(s,'unixepoch'),count(*) FROM t GROUP BY {group}", error=True)
+
     def test_datetime(self):
         stamps = ["-0001-06-15 12:30:45", "0000-01-01 00:00+01:00", "2024-01-28 24:30",
                   "2024-01-29 24:30", "2024-02-31", "2024-03-01T00:30:45+01:00",
@@ -438,7 +455,7 @@ class Functions(DatabaseCase):
                      "SELECT id FROM t WHERE date(date,'-1 day')='2024-02-28' ORDER BY date(date,'+2 days'),id",
                      "SELECT date(lag(date) OVER (ORDER BY id),'+1 day') AS due FROM t ORDER BY id",
                      "SELECT date(max(date),'-1 day') FROM t")
-        for arg in ("date,'unixepoch'", "date,'+1 month'", "date,1", "date,date", "date,'1 day','1 day'"):
+        for arg in ("date,'auto'", "date,'+1 month'", "date,1", "date,date", "date,'1 day','1 day'"):
             self.cli(f"SELECT date({arg}) FROM t", error=True)
         for stamp in ("now", "2024-03-01T01:02:03.1234", b"2024-03-01", 2460082):
             self.create("CREATE TABLE t(s)", rows=[(stamp,)])

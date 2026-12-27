@@ -1288,6 +1288,13 @@ def parameter_cases(path):
             ("WITH q AS (SELECT id,stamp FROM dates ORDER BY id LIMIT ?) SELECT id,date(stamp,?,?,?) AS closing FROM q "
              "WHERE date(q.stamp,?,?)=? ORDER BY id LIMIT ?",
              [7, "start of month", "+2 months", "-1 day", "start of month", "-1 month", "2024-01-01", 2]),
+            ("SELECT date(?,?) AS day,date(?,?) AS next", [-1, "unixepoch", 0, "UNIXEPOCH"]),
+            ("SELECT date(?,?),date(?,?)", [-(2**63), "unixepoch", 2**63-1, "unixepoch"]),
+            ("SELECT id,date(stamp,?) AS day FROM epochs ORDER BY id", ["unixepoch"]),
+            ("SELECT date(stamp,?) AS day,count(*) FROM epochs GROUP BY 1 ORDER BY 1", ["unixepoch"]),
+            ("WITH q AS (SELECT id,stamp FROM epochs ORDER BY id LIMIT ?) SELECT id,date(stamp,?) AS day FROM q "
+             "WHERE date(q.stamp,?)=? ORDER BY id LIMIT ?", [9, "unixepoch", "unixepoch", "1970-01-01", 3]),
+            ("SELECT id,date(lag(stamp,?) OVER (ORDER BY id),?) FROM epochs ORDER BY id", [1, "unixepoch"]),
             ("SELECT datetime(?,?) AS issued,time(?,?) AS clock", [-1, "unixepoch", 1, "UNIXEPOCH"]),
             ("SELECT datetime(?,?),datetime(?,?)", [-(2**63), "unixepoch", 2**63-1, "unixepoch"]),
             ("SELECT id,datetime(stamp,?),time(stamp,?) FROM epochs ORDER BY id", ["unixepoch", "unixepoch"]),
@@ -2955,6 +2962,8 @@ def parameter_cases(path):
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
     ("WITH q AS (SELECT id,stamp FROM clocks) SELECT id FROM q WHERE time(stamp,?) IS NULL", ["unixepoch"], "id"),
+    ("SELECT id FROM dates WHERE date(stamp,?) IS NULL", ["unixepoch"], "id"),
+    ("SELECT date(stamp,?) AS day FROM clocks WHERE id=7", ["unixepoch"], "day"),
     ("SELECT datetime(stamp,?) AS issued FROM clocks WHERE id=7", ["unixepoch"], "issued"),
     ("WITH q AS (SELECT state FROM mixed_states WHERE state=?) "
      "SELECT state FROM q WHERE state LIKE concat('%',state,'%')", [b"CA"], "state"),
@@ -3508,7 +3517,10 @@ REJECTED = [
     ("SELECT id FROM visible WHERE key=?", [1]),
     ("SELECT * FROM visible_again WHERE key=?", [2]),
     ("SELECT date(?)", ["2024-01-01 12:00:00.1234"]),
-    ("SELECT id FROM dates WHERE date(stamp,?) IS NULL", ["unixepoch"]),
+    ("SELECT id FROM dates WHERE date(stamp,?) IS NULL", ["auto"]),
+    ("SELECT date(?,?)", ["0", "unixepoch"]),
+    ("SELECT date(stamp,?,?) FROM epochs WHERE id<0", ["unixepoch", "1 day"]),
+    ("SELECT date(stamp,?),count(*) FROM epochs GROUP BY datetime(stamp,?)", ["unixepoch", "unixepoch"]),
     ("SELECT date(stamp,?,?) FROM dates WHERE id<0", ["1 day", "weekday 7"]),
     ("SELECT id FROM dates WHERE date(stamp,?,?) IS NULL", ["weekday 1", "1 day"]),
     ("SELECT date(?,?,?,?)", ["2024-01-01", "14 days", "weekday 1", "1 day"]),

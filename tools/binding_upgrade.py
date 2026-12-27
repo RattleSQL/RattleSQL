@@ -219,6 +219,8 @@ def preview_probes(app, db):
            ["-1 hour", "+90 minutes", "02:00:00"], [(1, "23:30:00")])
     record("SELECT datetime(?,?) AS issued,time(?,?) AS clock",
            [-1, "unixepoch", 1709164800, "unixepoch"], [("1969-12-31 23:59:59", "00:00:00")])
+    record("SELECT date(?,?) AS previous,date(?,?) AS leap",
+           [-1, "unixepoch", 1709164800, "unixepoch"], [("1969-12-31", "2024-02-29")])
     db.executescript("""CREATE TABLE bands(id INTEGER PRIMARY KEY,label TEXT,lo TEXT,hi TEXT);
         INSERT INTO bands VALUES(1,'a','A','a'),(2,'b',NULL,'a'),(3,'é','a','雪');""")
     record("WITH q AS (SELECT id,label,lo,hi FROM bands ORDER BY id LIMIT ?) "

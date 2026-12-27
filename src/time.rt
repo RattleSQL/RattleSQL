@@ -6,7 +6,7 @@ const DAY: i64 = 86_400;
 const END_MS: i64 = 464_269_060_800_000; // midnight after 9999-12-31
 
 #[derive(PartialEq, Clone, Copy)]
-pub enum Clock { Hour, Minute, Second, Short, Full, DateMinute, DateSecond, IsoSecond, Time(Option<i64>), DateTime(Option<i64>) }
+pub enum Clock { Hour, Minute, Second, Short, Full, DateMinute, DateSecond, IsoSecond, Date, Time(Option<i64>), DateTime(Option<i64>) }
 
 pub const TIME: Shift = Shift::ClockLabel(Clock::Time(None));
 pub const DATETIME: Shift = Shift::ClockLabel(Clock::DateTime(None));
@@ -94,11 +94,15 @@ fn render_clock(format: Clock, jd: i64, n: i64, room: &mut usize) -> Check<Value
             let (year, month, day) = civil_date(jd);
             format!("{:04}-{:02}-{:02} {:02}:{:02}", year, month, day, hour, minute)
         }
-        Clock::DateTime(_) => {
+        Clock::Date | Clock::DateTime(_) => {
             let (year, month, day) = civil_date(jd);
-            // datetime pads the magnitude to four digits. %Y includes the sign in its width.
+            // date and datetime pad the magnitude to four digits. %Y includes the sign in its width.
             let sign = if year < 0 { "-" } else { "" };
-            format!("{}{:04}-{:02}-{:02} {:02}:{:02}:{:02}", sign, year.abs(), month, day, hour, minute, second)
+            if format == Clock::Date {
+                format!("{}{:04}-{:02}-{:02}", sign, year.abs(), month, day)
+            } else {
+                format!("{}{:04}-{:02}-{:02} {:02}:{:02}:{:02}", sign, year.abs(), month, day, hour, minute, second)
+            }
         }
         Clock::DateSecond | Clock::IsoSecond => {
             let (year, month, day) = civil_date(jd);
@@ -271,10 +275,11 @@ pub fn shift(modifier: Value) -> Check<Shift> {
     match modifier {
         Value::Null => Ok(Shift::Null),
         Value::Text(m) => {
+            if m.eq_ignore_ascii_case("unixepoch") { return Ok(Shift::UnixEpoch(Clock::Date)); }
             if m.eq_ignore_ascii_case("start of day") { return Ok(Shift::StartDay); }
             if m.eq_ignore_ascii_case("start of month") { return Ok(Shift::StartMonth); }
             if m.eq_ignore_ascii_case("start of year") { return Ok(Shift::StartYear); }
-            let error = "expected a day offset, weekday N or start of day, month or year";
+            let error = "expected unixepoch, a day offset, weekday N or start of day, month or year";
             let (count, unit) = m.split_once(' ').ok_or(error)?;
             if count.eq_ignore_ascii_case("weekday") {
                 let target = unit.parse::<i64>().map_err(|_| "expected weekday 0 through 6")?;
