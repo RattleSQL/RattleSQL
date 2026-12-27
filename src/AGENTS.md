@@ -253,6 +253,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Parse strftime formats before column arguments and keep them in key identity. Check test_strftime across year zero.
   At hour 24, %d and %Y-%m-%d follow date() for days 1 through 28 while %w and %u follow the instant.
   Keep January 28 and 29 side by side in test_strftime_days. A nonzero offset forces UTC conversion.
+  For %j, %W and %U count days from January 1 at the same clock time. Keep the hour-24 cases in
+  test_strftime_ordinal. Compare %U only with SQLite 3.46 or later.
   Share the UTC instant with date(). Apply whole-day shifts before checking the Julian range.
   Parse column shifts before filter bounds and keep the shift in key identity. Zero days still normalizes hour 24.
   For start of day, month or year preserve written fields until a nonzero zone forces UTC. Check test_date_periods.

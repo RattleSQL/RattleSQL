@@ -1336,6 +1336,20 @@ Invoices 350 and 351 share March 31, 2025. To count invoices by
 [weekday](dialect.md#invoice-labels), use `%u` in the grouped query above.
 Monday leads with 60 invoices.
 
+### Day 60
+
+Day 60 is February 29 in a leap year and March 1 otherwise.
+Which date appears on the only Chinook invoice issued on day 60?
+
+```sql
+SELECT InvoiceId, strftime('%Y-%m-%d', InvoiceDate) AS issued
+FROM Invoice WHERE strftime('%j', InvoiceDate) = '060' ORDER BY InvoiceId;
+```
+
+Invoice 345 was issued on March 1, 2025. The leading zero matters because
+`%j` returns three characters. Use `%Y-%j` to keep years separate or
+[group by week](dialect.md#invoice-labels) with `%W` or `%U`.
+
 ### Time of day
 
 ```sql

@@ -140,6 +140,10 @@ pub enum Shift {
     YearText,
     MonthText,
     YearMonthText,
+    OrdinalText,
+    YearOrdinalText,
+    MondayWeekText,
+    SundayWeekText,
     DayText,
     DateText,
     WeekdayText,
@@ -323,6 +327,18 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
     // Weekdays always follow the instant, even when the written day survives.
     // The strftime year width includes the sign.
     let label = match modifier {
+        Shift::OrdinalText | Shift::YearOrdinalText | Shift::MondayWeekText | Shift::SundayWeekText => {
+            // SQLite measures whole days since January 1 at the same clock
+            // time. A retained hour 24 moves that anchor forward one day.
+            // At New Year the negative fraction truncates toward zero.
+            let elapsed = (jd - julian_day(year, 1, 1) - seconds / DAY).max(0);
+            Some(match modifier {
+                Shift::MondayWeekText => format!("{:02}", (elapsed + 7 - jd % 7) / 7),
+                Shift::SundayWeekText => format!("{:02}", (elapsed + 7 - (jd + 1) % 7) / 7),
+                Shift::YearOrdinalText => format!("{:04}-{:03}", year, elapsed + 1),
+                _ => format!("{:03}", elapsed + 1),
+            })
+        }
         Shift::WeekdayText => Some(((jd + 1) % 7).to_string()),
         Shift::IsoWeekdayText => Some((jd % 7 + 1).to_string()),
         Shift::DayText => Some(format!("{:02}", day)),

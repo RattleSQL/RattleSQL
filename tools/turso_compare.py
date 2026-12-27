@@ -382,18 +382,19 @@ def recursive_series(app, env, node, wheel, path, graph):
     ]
     if check(app, env, node, wheel, "Annual reports", path, annual) != 15:
         raise ValueError("changed annual invoices")
-    labels = [(fmt, "SELECT strftime(?,InvoiceDate) AS period,count(*) AS n FROM Invoice GROUP BY 1 ORDER BY 1",
-               [fmt]) for fmt in ("%Y", "%m", "%Y-%m")]
-    labels.append(("February", "SELECT InvoiceId,strftime(?,InvoiceDate) AS period FROM Invoice "
-                   "WHERE strftime(?,InvoiceDate)=? ORDER BY InvoiceId", ["%Y-%m", "%Y-%m", "2024-02"]))
-    if check(app, env, node, wheel, "Invoice labels", path, labels) != 84:
-        raise ValueError("changed invoice labels")
-    daily = [(fmt, "SELECT strftime(?,InvoiceDate) AS period,count(*) AS n FROM Invoice GROUP BY 1 ORDER BY 1",
-              [fmt]) for fmt in ("%d", "%Y-%m-%d", "%w", "%u")]
-    daily.append(("31st", "SELECT InvoiceId,strftime(?,InvoiceDate) AS period FROM Invoice "
-                  "WHERE strftime(?,InvoiceDate)=? ORDER BY InvoiceId", ["%Y-%m-%d", "%d", "31"]))
-    if check(app, env, node, wheel, "Daily invoices", path, daily) != 406:
-        raise ValueError("changed daily invoices")
+    # Keep these supplemental reports separate from the fixed benchmark.
+    def invoice_labels(suite, formats, display, key, value, expected_rows):
+        groups = "SELECT strftime(?,InvoiceDate) AS period,count(*) AS n FROM Invoice GROUP BY 1 ORDER BY 1"
+        detail = ("SELECT InvoiceId,strftime(?,InvoiceDate) AS period FROM Invoice "
+                  "WHERE strftime(?,InvoiceDate)=? ORDER BY InvoiceId")
+        reports = [(fmt, groups, [fmt]) for fmt in formats]
+        reports.append((value, detail, [display, key, value]))
+        if check(app, env, node, wheel, suite, path, reports) != expected_rows:
+            raise ValueError(f"changed row count for {suite}")
+
+    invoice_labels("Invoice labels", ("%Y", "%m", "%Y-%m"), "%Y-%m", "%Y-%m", "2024-02", 84)
+    invoice_labels("Daily invoices", ("%d", "%Y-%m-%d", "%w", "%u"), "%Y-%m-%d", "%d", "31", 406)
+    invoice_labels("Days and weeks", ("%j", "%Y-%j", "%W", "%U"), "%Y-%m-%d", "%j", "060", 756)
     # Chinook stores EmployeeId in the rowid and leaves the top manager's ReportsTo NULL.
     hierarchy = [
         ("team", "WITH team(n) AS (VALUES(?) UNION SELECT e.EmployeeId FROM Employee e JOIN team "

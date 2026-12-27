@@ -483,6 +483,34 @@ class Functions(DatabaseCase):
         self.cli("SELECT strftime('%w',s),count(*) FROM t GROUP BY strftime('%u',s)", error=True)
         self.cli("SELECT strftime('%Y-%m-%d',s,'utc') FROM t WHERE id<0", error=True)
 
+    def test_strftime_ordinal(self):
+        stamps = [None, "2023-02-01", "2025-01-23T13:10:30.567", "1900-03-01", "2000-02-29",
+                  "2024-01-01 24:00", "2024-02-29 24:30", "2023-12-31 24:59", "2024-02-31",
+                  "2024-03-01 00:30+01:00", "2023-12-31 23:30-02:00", "2024-12-31",
+                  "0000-01-01 00:00+01:00", "9999-12-31 24:00", "2024-13-01"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", rows=list(enumerate(stamps)))
+        self.compare("SELECT strftime('%j','2023-02-01'),strftime('%j','2025-01-23T13:10:30.567')",
+                     "SELECT id,strftime('%j',s),strftime('%Y-%j',s),strftime('%W',s) FROM t ORDER BY id",
+                     "SELECT strftime('%j',s),count(*) FROM t GROUP BY strftime('%j',s) ORDER BY 1",
+                     "SELECT id FROM t WHERE strftime('%j',s)='060' ORDER BY strftime('%Y-%j',s),id")
+        if sqlite3.sqlite_version_info >= (3, 46):
+            self.compare("SELECT id,strftime('%U',s) FROM t ORDER BY id")
+        self.cli("SELECT strftime('%U',s),count(*) FROM t GROUP BY strftime('%W',s)", error=True)
+        self.cli("SELECT strftime('%V',s) FROM t WHERE id<0", error=True)
+
+    def test_strftime_gregorian_cycle(self):
+        # One full cycle includes century exceptions and every January 1 weekday.
+        from datetime import date, timedelta
+        start = date(1800, 1, 1)
+        days = (date(2200, 1, 1) - start).days
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)",
+                    rows=[(i, (start + timedelta(days=i)).isoformat()) for i in range(days)])
+        fields = "strftime('%j',s),strftime('%Y-%j',s),strftime('%W',s)"
+        if sqlite3.sqlite_version_info >= (3, 46):
+            fields += ",strftime('%U',s)"
+        for lo in range(0, days, 10000):
+            self.compare(f"SELECT id,{fields} FROM t WHERE id>={lo} AND id<{lo+10000} ORDER BY id")
+
     def test_date_errors(self):
         for args in ("", "'now'", "'2024-01-01 12:00:00.1234'", "2460082", "'2024-01-01','1.5 days'",
                      "'2024-01-01','1 month'", "'2024-01-01','1 day','2 days'", "'2024-01-01','--1 day'"):

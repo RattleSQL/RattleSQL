@@ -2880,6 +2880,10 @@ pub(crate) fn time_format(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut us
         else { Value::Text(t.literal()?) };
     let op = match format {
         Value::Null => Shift::Null,
+        Value::Text(m) if m == "%j" => Shift::OrdinalText,
+        Value::Text(m) if m == "%Y-%j" => Shift::YearOrdinalText,
+        Value::Text(m) if m == "%W" => Shift::MondayWeekText,
+        Value::Text(m) if m == "%U" => Shift::SundayWeekText,
         Value::Text(m) if m == "%d" => Shift::DayText,
         Value::Text(m) if m == "%Y-%m-%d" => Shift::DateText,
         Value::Text(m) if m == "%w" => Shift::WeekdayText,

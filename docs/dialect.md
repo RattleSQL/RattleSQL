@@ -397,6 +397,9 @@ Only invoice 412 qualifies. Both sets run outside the fixed comparison.
 `strftime(format, stamp)` returns text. Choose `%Y`, `%m`, `%d`, `%Y-%m` or
 `%Y-%m-%d` for calendar labels. For weekdays, `%w` numbers Sunday through
 Saturday from 0 to 6 and `%u` numbers Monday through Sunday from 1 to 7.
+Use `%j` for day of year (001–366) or `%Y-%j` to include the year.
+Week 01 starts on the first Monday for `%W` and the first Sunday for `%U`.
+Earlier days belong to week 00. ISO week numbers remain unsupported.
 Use a literal or bind the format with `?`. NULL in either position gives NULL.
 Other formats and extra modifiers are unsupported. The input follows the
 [calendar date](#calendar-dates) limits. A nonzero offset converts the stamp
@@ -407,12 +410,21 @@ on days 1 through 28. Weekdays always follow the instant. For example,
 `2024-01-28 24:00` displays January 28 with weekday 1 (Monday), while
 `2024-01-29 24:00` displays January 30 with weekday 2 (Tuesday).
 
+For day-of-year and week numbers, SQLite counts days from January 1
+at the same clock time. At `2024-02-29 24:30`, the calendar label is
+March 1 and the day number is still 060. The [calendar regression](../tests/test_functions.py)
+compares all 146,097 dates from 1800 through 2199 with SQLite.
+It includes `%U` on SQLite 3.46 and later.
+
 Outside the fixed comparison, `make turso-compare` checks three
 [Chinook reports](cli.md#invoice-labels) and the February 2024 filter.
 The CLI, Python, Node and pinned pyturso each compare 84 rows with SQLite
 (5 years, 12 month numbers, 60 year-month pairs and 7 invoices).
 Five [daily queries](cli.md#invoices-on-the-31st) compare another 406 rows
 (31 day numbers, 354 dates, both sets of seven weekdays and seven invoices).
+Five [day-of-year and week queries](cli.md#day-60) compare 756 rows
+(294 day numbers, 354 year and day pairs, 54 Monday weeks, 53 Sunday
+weeks and one invoice).
 
 ### Time of day
 
