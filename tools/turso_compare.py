@@ -395,6 +395,7 @@ def recursive_series(app, env, node, wheel, path, graph):
     invoice_labels("Invoice labels", ("%Y", "%m", "%Y-%m"), "%Y-%m", "%Y-%m", "2024-02", 84)
     invoice_labels("Daily invoices", ("%d", "%Y-%m-%d", "%w", "%u"), "%Y-%m-%d", "%d", "31", 406)
     invoice_labels("Days and weeks", ("%j", "%Y-%j", "%W", "%U"), "%Y-%m-%d", "%j", "060", 756)
+    invoice_labels("ISO weeks", ("%G", "%V", "%G-W%V", "%g", "%G-W%V-%u"), "%Y-%m-%d", "%G-W%V", "2020-W53", 624)
     # Chinook stores EmployeeId in the rowid and leaves the top manager's ReportsTo NULL.
     hierarchy = [
         ("team", "WITH team(n) AS (VALUES(?) UNION SELECT e.EmployeeId FROM Employee e JOIN team "

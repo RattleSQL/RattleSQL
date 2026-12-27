@@ -148,6 +148,11 @@ pub enum Shift {
     DateText,
     WeekdayText,
     IsoWeekdayText,
+    IsoYearText,
+    IsoShortYearText,
+    IsoWeekText,
+    IsoYearWeekText,
+    IsoDateText,
     Unmodified,
     Null,
     Days(i64),
@@ -328,15 +333,26 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
     // The strftime year width includes the sign.
     let label = match modifier {
         Shift::OrdinalText | Shift::YearOrdinalText | Shift::MondayWeekText | Shift::SundayWeekText => {
-            // SQLite measures whole days since January 1 at the same clock
-            // time. A retained hour 24 moves that anchor forward one day.
-            // At New Year the negative fraction truncates toward zero.
-            let elapsed = (jd - julian_day(year, 1, 1) - seconds / DAY).max(0);
+            let elapsed = elapsed_days(jd, year, seconds);
             Some(match modifier {
                 Shift::MondayWeekText => format!("{:02}", (elapsed + 7 - jd % 7) / 7),
                 Shift::SundayWeekText => format!("{:02}", (elapsed + 7 - (jd + 1) % 7) / 7),
                 Shift::YearOrdinalText => format!("{:04}-{:03}", year, elapsed + 1),
                 _ => format!("{:03}", elapsed + 1),
+            })
+        }
+        Shift::IsoYearText | Shift::IsoShortYearText | Shift::IsoWeekText |
+        Shift::IsoYearWeekText | Shift::IsoDateText => {
+            // Thursday determines the ISO year. Its first Thursday is in week 01.
+            let thursday = jd + 3 - jd % 7;
+            let iso_year = civil_date(thursday).0;
+            let week = elapsed_days(thursday, iso_year, seconds) / 7 + 1;
+            Some(match modifier {
+                Shift::IsoYearText => format!("{:04}", iso_year),
+                Shift::IsoShortYearText => format!("{:02}", iso_year % 100),
+                Shift::IsoWeekText => format!("{:02}", week),
+                Shift::IsoYearWeekText => format!("{:04}-W{:02}", iso_year, week),
+                _ => format!("{:04}-W{:02}-{}", iso_year, week, jd % 7 + 1),
             })
         }
         Shift::WeekdayText => Some(((jd + 1) % 7).to_string()),
@@ -357,6 +373,13 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
     let sign = if year < 0 { "-" } else { "" };
     crate::function::charge(room, 10 + sign.len())?;
     Ok(Value::Text(format!("{}{:04}-{:02}-{:02}", sign, year.abs(), month, day)))
+}
+
+fn elapsed_days(jd: i64, year: i64, seconds: i64) -> i64 {
+    // SQLite measures whole days since January 1 at the same clock
+    // time. A retained hour 24 moves that anchor forward one day.
+    // At New Year the negative fraction truncates toward zero.
+    (jd - julian_day(year, 1, 1) - seconds / DAY).max(0)
 }
 
 fn civil_date(jd: i64) -> (i64, i64, i64) {

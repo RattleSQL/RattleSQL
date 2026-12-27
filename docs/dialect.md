@@ -399,7 +399,13 @@ Only invoice 412 qualifies. Both sets run outside the fixed comparison.
 Saturday from 0 to 6 and `%u` numbers Monday through Sunday from 1 to 7.
 Use `%j` for day of year (001–366) or `%Y-%j` to include the year.
 Week 01 starts on the first Monday for `%W` and the first Sunday for `%U`.
-Earlier days belong to week 00. ISO week numbers remain unsupported.
+Earlier days belong to week 00.
+
+For [ISO weeks](cli.md#iso-weeks), `%G` gives the year of the week's
+Thursday, `%g` its two-digit form and `%V` the week number (01–53).
+Use `%G-W%V` for a weekly label or `%G-W%V-%u` to include the weekday.
+These formats follow SQLite 3.46 and later.
+
 Use a literal or bind the format with `?`. NULL in either position gives NULL.
 Other formats and extra modifiers are unsupported. The input follows the
 [calendar date](#calendar-dates) limits. A nonzero offset converts the stamp
@@ -414,7 +420,10 @@ For day-of-year and week numbers, SQLite counts days from January 1
 at the same clock time. At `2024-02-29 24:30`, the calendar label is
 March 1 and the day number is still 060. The [calendar regression](../tests/test_functions.py)
 compares all 146,097 dates from 1800 through 2199 with SQLite.
-It includes `%U` on SQLite 3.46 and later.
+It includes `%U` and ISO week dates on SQLite 3.46 and later.
+SQLite retains hour 24 when counting days to the week's Thursday.
+Both 3.46.1 and 3.53.1 return `2015-W01-1` for `2015-01-04 24:00`
+and `2015-W02-1` for `2015-01-05 00:00` at the same instant.
 
 Outside the fixed comparison, `make turso-compare` checks three
 [Chinook reports](cli.md#invoice-labels) and the February 2024 filter.
@@ -425,6 +434,8 @@ Five [daily queries](cli.md#invoices-on-the-31st) compare another 406 rows
 Five [day-of-year and week queries](cli.md#day-60) compare 756 rows
 (294 day numbers, 354 year and day pairs, 54 Monday weeks, 53 Sunday
 weeks and one invoice).
+Six ISO queries compare 624 rows across five groupings and the three
+invoices in 2020-W53. These include 202 distinct weeks and 354 dates.
 
 ### Time of day
 

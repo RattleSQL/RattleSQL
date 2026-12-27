@@ -2103,6 +2103,13 @@ def parameter_cases(path):
         ])
         if sqlite3.sqlite_version_info >= (3, 46):
             cases.extend([
+                ("SELECT strftime(?,?) AS week", ["%G-W%V", "2021-01-01"]),
+                ("SELECT strftime(?,?) AS week", ["%G-W%V-%u", "2024-12-29 23:30-01:00"]),
+                ("SELECT id,strftime(?,stamp),strftime(?,stamp),strftime(?,stamp) FROM dates ORDER BY id",
+                 ["%G", "%g", "%V"]),
+                ("SELECT strftime(?,stamp) AS week,count(*) AS n FROM dates GROUP BY 1 ORDER BY 1", ["%G-W%V"]),
+                ("WITH q AS (SELECT id,stamp FROM dates ORDER BY id LIMIT ?) SELECT id,strftime(?,stamp) AS issued "
+                 "FROM q WHERE strftime(?,q.stamp)=? ORDER BY id LIMIT ?", [7, "%G-W%V-%u", "%G-W%V", "2024-W09", 3]),
                 ("SELECT strftime(?,stamp) AS week,count(*) AS n FROM dates GROUP BY 1 ORDER BY 1", ["%U"]),
                 ("SELECT id,strftime(?,stamp),strftime(?,stamp),strftime(?,stamp),strftime(?,stamp) FROM dates ORDER BY id",
                  ["%d", "%Y-%m-%d", "%w", "%u"]),
@@ -3456,6 +3463,9 @@ REJECTED = [
     ("SELECT date(stamp,?,?) FROM dates WHERE id<0", ["start of month", "-176547 months"]),
     ("SELECT strftime(?,stamp),count(*) FROM dates GROUP BY strftime(?,stamp)", ["%w", "%u"]),
     ("SELECT strftime(?,stamp) FROM dates WHERE id<0", ["%Y-%m-%d %H:%M"]),
+    ("SELECT strftime(?,stamp),count(*) FROM dates GROUP BY strftime(?,stamp)", ["%G", "%Y"]),
+    ("SELECT strftime(?,stamp) FROM dates WHERE id<0", ["%Y-W%V"]),
+    ("SELECT strftime(?,stamp,?) FROM dates WHERE id<0", ["%V", "localtime"]),
     ("SELECT strftime(?,stamp),count(*) FROM dates GROUP BY strftime(?,stamp)", ["%W", "%U"]),
     ("SELECT strftime(?,stamp) FROM dates WHERE id<0", ["%J"]),
     ("SELECT strftime(?,stamp) FROM dates WHERE id<0", ["%H"]),

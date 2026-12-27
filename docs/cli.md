@@ -1350,6 +1350,22 @@ Invoice 345 was issued on March 1, 2025. The leading zero matters because
 `%j` returns three characters. Use `%Y-%j` to keep years separate or
 [group by week](dialect.md#invoice-labels) with `%W` or `%U`.
 
+### ISO weeks
+
+Why does a database of invoices from 2021 to 2025 have a week in 2020?
+ISO weeks start on Monday and belong to the year of their Thursday.
+The first three Chinook invoices share a week with Thursday, December 31, 2020.
+
+```sql
+SELECT InvoiceId, strftime('%Y-%m-%d', InvoiceDate) AS issued
+FROM Invoice WHERE strftime('%G-W%V', InvoiceDate) = '2020-W53'
+ORDER BY InvoiceId;
+```
+
+To see all 202 weeks with invoices, group by `strftime('%G-W%V', InvoiceDate)`.
+Grouping by `%V` alone combines the same week number across years.
+See [format limits and hour 24](dialect.md#invoice-labels).
+
 ### Time of day
 
 ```sql

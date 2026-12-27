@@ -496,7 +496,22 @@ class Functions(DatabaseCase):
         if sqlite3.sqlite_version_info >= (3, 46):
             self.compare("SELECT id,strftime('%U',s) FROM t ORDER BY id")
         self.cli("SELECT strftime('%U',s),count(*) FROM t GROUP BY strftime('%W',s)", error=True)
-        self.cli("SELECT strftime('%V',s) FROM t WHERE id<0", error=True)
+        self.cli("SELECT strftime('%Y-W%V',s) FROM t WHERE id<0", error=True)
+
+    def test_strftime_iso(self):
+        if sqlite3.sqlite_version_info < (3, 46):
+            self.skipTest("ISO week formats require SQLite 3.46")
+        stamps = [None, "2025-01-23T13:10:30.567", "2025-01-23T13:14:30.567",
+                  "2015-01-04 24:00", "2015-01-05 00:00", "2015-12-31 24:00", "2021-01-01",
+                  "2021-01-03 24:00", "2024-12-29 23:45-01:00", "2024-12-30 00:30+01:00",
+                  "0000-01-01", "0000-01-01 00:00+01:00", "9999-12-31", "9999-12-31 24:00", "2024-13-01"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", rows=list(enumerate(stamps)))
+        self.compare("SELECT id,strftime('%G',s),strftime('%g',s),strftime('%V',s),strftime('%G-W%V-%u',s) "
+                     "FROM t ORDER BY id",
+                     "SELECT strftime('%G-W%V',s),count(*) FROM t GROUP BY strftime('%G-W%V',s) ORDER BY 1",
+                     "SELECT id FROM t WHERE strftime('%G',s)='2020' ORDER BY strftime('%V',s),id")
+        self.cli("SELECT strftime('%G',s),count(*) FROM t GROUP BY strftime('%Y',s)", error=True)
+        self.cli("SELECT strftime('%V',s,'utc') FROM t WHERE id<0", error=True)
 
     def test_strftime_gregorian_cycle(self):
         # One full cycle includes century exceptions and every January 1 weekday.
@@ -507,7 +522,7 @@ class Functions(DatabaseCase):
                     rows=[(i, (start + timedelta(days=i)).isoformat()) for i in range(days)])
         fields = "strftime('%j',s),strftime('%Y-%j',s),strftime('%W',s)"
         if sqlite3.sqlite_version_info >= (3, 46):
-            fields += ",strftime('%U',s)"
+            fields += ",strftime('%U',s),strftime('%G-W%V-%u',s),strftime('%g',s)"
         for lo in range(0, days, 10000):
             self.compare(f"SELECT id,{fields} FROM t WHERE id>={lo} AND id<{lo+10000} ORDER BY id")
 

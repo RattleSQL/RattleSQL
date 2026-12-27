@@ -200,6 +200,9 @@ def preview_probes(app, db):
            ["%Y-%m-%d", "%w"], [(1, "2024-02-29", "4"), (2, "2024-03-01", "5"), (3, None, None)])
     record("SELECT id,strftime(?,stamp) AS ordinal FROM dates WHERE strftime(?,stamp)=? ORDER BY id",
            ["%Y-%j", "%j", "060"], [(1, "2024-060")])
+    if sqlite3.sqlite_version_info >= (3, 46):
+        record("SELECT id,strftime(?,stamp) AS issued FROM dates WHERE strftime(?,stamp)=? ORDER BY id",
+               ["%G-W%V-%u", "%G-W%V", "2024-W09"], [(1, "2024-W09-4"), (2, "2024-W09-5")])
     db.executescript("""CREATE TABLE times(id INTEGER PRIMARY KEY,stamp TEXT);
         INSERT INTO times VALUES(1,'23:30-01:00'),(2,'00:15+01:00'),(3,'bad'),(4,NULL);""")
     db.executescript("""CREATE TABLE bands(id INTEGER PRIMARY KEY,label TEXT,lo TEXT,hi TEXT);
