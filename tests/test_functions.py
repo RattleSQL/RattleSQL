@@ -453,6 +453,22 @@ class Functions(DatabaseCase):
                      "'start of year','14714 years'", "'start of year','1 year','-2 days'"):
             self.cli(f"SELECT date(s,{args}) FROM t WHERE id<0", error=True)
 
+    def test_strftime(self):
+        stamps = [None, "2024-02-31", "2024-01-31 24:00", "2024-03-01T00:30+01:00",
+                  "2023-12-31 23:30-02:00", "0000-01-01 00:00+01:00", "2024-13-01"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", rows=list(enumerate(stamps)))
+        self.compare("SELECT strftime('%Y','0001-02-03'),strftime('%m',NULL),strftime(NULL,'2024-03-01')",
+                     "SELECT id,strftime('%Y',s),strftime('%m',s),strftime('%Y-%m',s) FROM t ORDER BY id",
+                     "SELECT strftime('%Y-%m',s),count(*) FROM t GROUP BY 1 ORDER BY 1",
+                     "SELECT strftime('%m',s),count(*) FROM t GROUP BY strftime('%m',s) ORDER BY strftime('%m',s)",
+                     "SELECT id,strftime('%m',s) AS period FROM t ORDER BY strftime('%Y',s),id LIMIT 3",
+                     "SELECT strftime('%Y',max(s)) FROM t WHERE id<4",
+                     "SELECT id FROM t WHERE strftime('%Y-%m',s)='2024-02' ORDER BY id")
+        for args in ("'%H',s", "s,s", "'%Y',s,'utc'", "'%y',s"):
+            self.cli(f"SELECT strftime({args}) FROM t WHERE id<0", error=True)
+        self.cli("SELECT strftime('%Y',s),count(*) FROM t GROUP BY strftime('%m',s)", error=True)
+        self.cli("SELECT strftime('%Y','now')", error=True)
+
     def test_date_errors(self):
         for args in ("", "'now'", "'2024-01-01 12:00:00.1234'", "2460082", "'2024-01-01','1.5 days'",
                      "'2024-01-01','1 month'", "'2024-01-01','1 day','2 days'", "'2024-01-01','--1 day'"):

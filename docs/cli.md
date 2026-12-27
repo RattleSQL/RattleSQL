@@ -1309,6 +1309,20 @@ Standalone modifiers include day shifts, `weekday N`, `start of day`,
 Clock reads, numeric Julian dates, BLOBs
 and fractions finer than milliseconds are unsupported. NULL stays NULL.
 
+### Invoice labels
+
+Which February? Grouping by `%m` combines every February in the database.
+Use `%Y-%m` to give each month its own row.
+
+```sql
+SELECT strftime('%Y-%m', InvoiceDate) AS period, count(*) AS n
+FROM Invoice GROUP BY 1 ORDER BY 1;
+```
+
+In Chinook, the row for `2024-02` counts seven invoices (257 through 263).
+Switch to `%Y` for five annual totals. These three formats accept
+[calendar dates](dialect.md#invoice-labels) with optional times and offsets.
+
 ### Time of day
 
 ```sql

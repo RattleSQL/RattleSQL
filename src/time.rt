@@ -137,6 +137,9 @@ impl Input<'_> {
 
 #[derive(PartialEq, Clone, Copy)]
 pub enum Shift {
+    YearText,
+    MonthText,
+    YearMonthText,
     Unmodified,
     Null,
     Days(i64),
@@ -311,6 +314,17 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
     let jd = (shifted + DAY / 2) / DAY;
 
     let (year, month, day) = civil_date(jd);
+    // strftime normalizes before extraction. Its year width includes the sign.
+    let label = match modifier {
+        Shift::YearText => Some(format!("{:04}", year)),
+        Shift::MonthText => Some(format!("{:02}", month)),
+        Shift::YearMonthText => Some(format!("{:04}-{:02}", year, month)),
+        _ => None,
+    };
+    if let Some(text) = label {
+        crate::function::charge(room, text.len())?;
+        return Ok(Value::Text(text));
+    }
     let month = if modifier == Shift::StartYear { 1 } else { month };
     let day = if matches!(modifier, Shift::StartMonth | Shift::StartYear) { 1 } else { day };
     let sign = if year < 0 { "-" } else { "" };

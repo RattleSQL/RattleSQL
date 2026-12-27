@@ -250,6 +250,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   new SQLite before widening the range. Embedded zeros end quoted text but survive in hex.
 - [Time](time.rt) returns NULL for malformed timestamps. Reject unsupported precision, clock reads and
   modifiers explicitly. Compare test_time_matrix with old and new SQLite before widening the range.
+  Parse strftime formats before column arguments and keep them in key identity. Extract normalized UTC fields
+  even at hour 24. Check test_strftime for the year sign and padding across year zero.
   Share the UTC instant with date(). Apply whole-day shifts before checking the Julian range.
   Parse column shifts before filter bounds and keep the shift in key identity. Zero days still normalizes hour 24.
   For start of day, month or year preserve written fields until a nonzero zone forces UTC. Check test_date_periods.

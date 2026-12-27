@@ -392,6 +392,19 @@ all 21 rows with both CTE hints and the default. A second set of three
 queries adds 14 days to each invoice and filters for January 2026.
 Only invoice 412 qualifies. Both sets run outside the fixed comparison.
 
+### Invoice labels
+
+`strftime(format, stamp)` returns text for `%Y`, `%m` and `%Y-%m`.
+Use a literal or bind the format with `?`. NULL in either position gives NULL.
+Other formats and extra modifiers are unsupported. The input follows the
+[calendar date](#calendar-dates) limits. Extraction uses the normalized UTC
+day, so `2024-03-01 00:30+01:00` belongs to February.
+
+Outside the fixed comparison, `make turso-compare` checks three
+[Chinook reports](cli.md#invoice-labels) and the February 2024 filter.
+The CLI, Python, Node and pinned pyturso each compare 84 rows with SQLite
+(5 years, 12 month numbers, 60 year-month pairs and 7 invoices).
+
 ### Time of day
 
 The [last query in the WHERE sample](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/where/default.sqltest#L880-L886)
