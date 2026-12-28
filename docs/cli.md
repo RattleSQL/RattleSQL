@@ -1208,6 +1208,27 @@ ORDER BY InvoiceId;
 Chinook returns invoices 350 and 351. On this Sunday, `'+1 day'`
 gives the same result. On a Monday, `'weekday 1'` keeps the original date.
 
+### Convert invoice timestamps to Julian days
+
+A log records Unix second 1743379200. Which invoices share that instant,
+and what Julian day should a noon report use?
+
+```sql
+SELECT InvoiceId, julianday(InvoiceDate) AS issued,
+       julianday(InvoiceDate, '+12 hours') AS noon
+FROM Invoice
+WHERE julianday(InvoiceDate) = julianday(1743379200, 'unixepoch')
+ORDER BY InvoiceId;
+```
+
+| InvoiceId | issued | noon |
+| ---: | ---: | ---: |
+| 350 | 2460765.5 | 2460766.0 |
+| 351 | 2460765.5 | 2460766.0 |
+
+[Julian days](dialect.md#julian-day-numbers) start at noon UTC.
+Midnight on March 31 falls halfway through the preceding Julian day.
+
 ### Invoices in the same period
 
 Julian day 2460766 falls on March 31, 2025. To find the invoices for

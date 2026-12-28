@@ -980,7 +980,7 @@ fn temporal_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope,
 }
 
 fn numeric_unary_key(t: &mut Tokens<'_>) -> Option<Key> {
-    if t.eat("unixepoch") { return Some(Key::UnixEpoch(crate::time::INTEGER_EPOCH)); }
+    if let Some(clock) = scalar::numeric_clock(t) { return Some(Key::NumericTime(clock)); }
     if t.eat("length") { return Some(Key::Length); }
     if t.eat("octet_length") { return Some(Key::OctetLength); }
     None
@@ -995,7 +995,7 @@ fn numeric_unary_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope,
         return Err("expected a column for numeric function".into());
     }
     let key = key_slot(&mut probe, table, visible, KeyUse::Input)?;
-    if let Key::UnixEpoch(shift) = &mut op {
+    if let Key::NumericTime(shift) = &mut op {
         *shift = clock_shift(*shift, &mut probe, params, next)?;
     } else if key < table.cols.len() && table.cols[key].real {
         return Err("length of a real is unsupported".into());
@@ -1510,7 +1510,8 @@ fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
                 let mut start = Tokens { rest: t.rest };
                 if start.eat("case") {
                     case_filter(t, table, visible, params, next, program, depth)?;
-                } else if start.eat("unixepoch") || start.eat("datetime") || start.eat("time") || start.eat("date") || start.eat("typeof") {
+                } else if scalar::numeric_clock(&mut start).is_some() || start.eat("datetime")
+                    || start.eat("time") || start.eat("date") || start.eat("typeof") {
                     if !start.eat("(") || scalar::starts(&start, booleans) { return Err(error); }
                     program.push(predicate(t, table, visible, params, next)?);
                 } else if start.eat("strftime") || start.eat("mod") || start.eat("glob") || start.eat("like")
@@ -2418,7 +2419,7 @@ fn predicate_argument(t: &Tokens<'_>) -> bool {
 // followed by '(', so a column called length remains a valid operand.
 fn function_modifier(calc: &mut Calculation, t: &mut Tokens<'_>, params: &[Cell<'_>],
                      next: &mut usize) -> Prepared<()> {
-    if let Calculation::Key(Key::UnixEpoch(shift) | Key::Date(shift)) = calc {
+    if let Calculation::Key(Key::NumericTime(shift) | Key::Date(shift)) = calc {
         if matches!(*shift, crate::time::Shift::ClockLabel(_) | crate::time::Shift::Calendar(_) | crate::time::Shift::Null) {
             *shift = clock_shift(*shift, t, params, next)?;
         } else if *shift == crate::time::Shift::Unmodified {
@@ -3162,7 +3163,8 @@ fn calculated_order(t: &mut Tokens<'_>, table: &Table, visible: &Scope, slots: &
         Some(n)
     } else {
         // Ordinary names, ordinals and raw aggregates go through group_field.
-        if unary.is_none() && !["unixepoch", "length", "octet_length", "round", "upper", "lower", "typeof", "concat", "quote", "hex"].iter()
+        if unary.is_none() && !["julianday", "unixepoch", "length", "octet_length", "round", "upper", "lower",
+                               "typeof", "concat", "quote", "hex"].iter()
             .any(|name| name.eq_ignore_ascii_case(token)) { return Ok(None); }
         probe.rest = start;
         None

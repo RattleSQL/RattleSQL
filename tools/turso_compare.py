@@ -354,6 +354,18 @@ def clock_reports(app, env, node, wheel, music, path):
     if check(app, env, node, wheel, "Billing days", music, billing_days) != 356:
         raise ValueError("changed billing day results")
 
+    invoice_instants = [
+        ("noon", "SELECT InvoiceId,julianday(InvoiceDate) AS issued,julianday(InvoiceDate,?) AS noon "
+         "FROM Invoice WHERE julianday(InvoiceDate)=julianday(?,?) ORDER BY InvoiceId",
+         ["+12 hours", 1743379200, "unixepoch"]),
+        ("daily", "SELECT julianday(InvoiceDate) AS jd,count(*) AS n FROM Invoice GROUP BY 1 ORDER BY 1", []),
+        ("march", "SELECT InvoiceId,julianday(InvoiceDate,?) AS cutoff FROM Invoice "
+         "WHERE julianday(InvoiceDate)>=julianday(?) AND julianday(InvoiceDate)<julianday(?) "
+         "ORDER BY cutoff,InvoiceId", ["-1 second", "2025-03-01", "2025-04-01"]),
+    ]
+    if check(app, env, node, wheel, "Invoice instants", music, invoice_instants) != 363:
+        raise ValueError("changed invoice Julian days")
+
     invoice_day = "SELECT InvoiceId,InvoiceDate FROM Invoice WHERE date(InvoiceDate)=date(?,?) ORDER BY InvoiceId"
     runs = [(mod, invoice_day, [2460765, mod]) for mod in ("+1 day", "weekday 1")]
     if check(app, env, node, wheel, "Julian invoices", music, runs) != 4:
@@ -445,6 +457,16 @@ def clock_reports(app, env, node, wheel, music, path):
         db.execute("CREATE TABLE historical(id INTEGER PRIMARY KEY,stamp TEXT)")
         db.execute("INSERT INTO historical VALUES(1,'-0001-06-15 12:30:45')")
         db.commit()
+    julian_cases = [
+        ("ticks", "SELECT id,julianday(stamp) AS jd,julianday(stamp,?) AS prior FROM ticks ORDER BY id",
+         ["-1 second"]),
+        ("seconds", "SELECT id,julianday(stamp,?) AS jd,julianday(stamp,?,?) AS noon FROM epochs ORDER BY id",
+         ["unixepoch", "unixepoch", "+12 hours"]),
+        ("rollover", "SELECT julianday(prior) AS prior_day,julianday(midnight) AS day FROM boundary", []),
+        ("readings", "SELECT id,julianday(stamp) AS jd FROM readings ORDER BY id", []),
+    ]
+    if check(app, env, node, wheel, "Julian instants", path, julian_cases) != 37:
+        raise ValueError("changed Julian day conversion")
     epoch_cases = [
         ("ticks", "SELECT id,unixepoch(stamp,?) AS seconds,strftime(?,stamp,?) AS label FROM ticks ORDER BY id",
          ["subsec", "%s", "subsecond"]),

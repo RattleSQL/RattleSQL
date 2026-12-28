@@ -4,6 +4,18 @@ use crate::{Cell, Check, Value};
 use crate::sql::{Prepared, PrepareError, operand};
 use crate::token::Tokens;
 
+pub fn numeric_clock(t: &mut Tokens<'_>) -> Option<crate::time::Shift> {
+    if t.eat("julianday") { Some(crate::time::JULIAN_DAY) }
+    else if t.eat("unixepoch") { Some(crate::time::INTEGER_EPOCH) }
+    else { None }
+}
+
+fn clock_call(t: &mut Tokens<'_>) -> Option<crate::time::Shift> {
+    if t.eat("datetime") { Some(crate::time::DATETIME) }
+    else if t.eat("time") { Some(crate::time::TIME) }
+    else { numeric_clock(t) }
+}
+
 pub fn starts(t: &Tokens<'_>, booleans: bool) -> bool {
     let s = t.rest.trim_start();
     let mut probe = Tokens { rest: s };
@@ -12,7 +24,8 @@ pub fn starts(t: &Tokens<'_>, booleans: bool) -> bool {
     }
     if crate::json::start(&mut probe).is_some() || constructor(&mut probe).is_some() { return true; }
     if crate::function::Encoding::parse(&mut probe).is_some() { return probe.eat("("); }
-    if probe.eat("unixepoch") || probe.eat("datetime") || probe.eat("strftime") || probe.eat("mod") || probe.eat("date") || probe.eat("time") || probe.eat("typeof") || probe.eat("coalesce") || probe.eat("ifnull") || probe.eat("cast")
+    if clock_call(&mut probe).is_some() || probe.eat("strftime") || probe.eat("mod") || probe.eat("date")
+        || probe.eat("typeof") || probe.eat("coalesce") || probe.eat("ifnull") || probe.eat("cast")
         || probe.eat("printf") || probe.eat("format") || probe.eat("glob") || probe.eat("like") { return probe.eat("("); }
     s.starts_with("x'") || s.starts_with("X'") || probe.eat("null") || probe.eat("case")
         || (booleans && (probe.eat("true") || probe.eat("false")))
@@ -456,7 +469,8 @@ pub fn fallback_literal(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usiz
 pub fn temporal_argument(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
     -> Prepared<Option<Value>> {
     let mut probe = Tokens { rest: t.rest };
-    if (!probe.eat("unixepoch") && !probe.eat("time") && !probe.eat("date") && !probe.eat("strftime") && !probe.eat("datetime")) || !probe.eat("(") { return Ok(None); }
+    if clock_call(&mut probe).is_none() && !probe.eat("date") && !probe.eat("strftime") { return Ok(None); }
+    if !probe.eat("(") { return Ok(None); }
     Ok(Some(primary(t, params, next, &mut Eval::new(false), 0, true)?))
 }
 
@@ -519,14 +533,13 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
         return format.render(&value.cell(), &mut state.room)
             .map_err(|e| crate::sql::operand_error(before, *next, e));
     }
-    let epoch = t.eat("unixepoch");
-    let datetime = !epoch && t.eat("datetime");
-    let time = !epoch && !datetime && t.eat("time");
-    if epoch || datetime || time || t.eat("strftime") {
+    let clock = clock_call(t);
+    if clock.is_some() || t.eat("strftime") {
         t.expect("(")?;
-        let mut fmt = if epoch { crate::time::INTEGER_EPOCH }
-            else if datetime { crate::time::DATETIME } else if time { crate::time::TIME }
-            else { crate::sql::time_format(t, params, next)? };
+        let mut fmt = match clock {
+            Some(fmt) => fmt,
+            None => crate::sql::time_format(t, params, next)?,
+        };
         let before = *next;
         let value = evaluate(t, params, next, state, depth+1, active)?;
         if t.eat(",") {

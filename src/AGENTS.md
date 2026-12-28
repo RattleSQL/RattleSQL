@@ -261,6 +261,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   test_strftime_ordinal. Compare %U and ISO week labels only with SQLite 3.46 or later.
   Use Thursday for both ISO year and week. Retain the clock when counting days to Thursday.
   Check 2015-01-04 24:00 against 2015-01-05 00:00 in test_strftime_iso.
+  Parse numeric time functions through scalar::numeric_clock. Keep the output in Key::NumericTime
+  for grouping. For julianday, normalize hour 24 and divide integer milliseconds from noon once.
+  Check test_julianday for REAL output at noon and the adjacent milliseconds.
   Keep Unix seconds distinct from Julian days. Check the integer range before adding the epoch.
   Exercise both i64 extremes in test_unixepoch_modifier and reject noninteger storage classes.
   Use clock_offset for time, datetime, unixepoch and strftime. Bound counts before scaling.

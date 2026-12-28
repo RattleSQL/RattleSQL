@@ -530,6 +530,26 @@ Outside the fixed sample, `make turso-compare` checks three [receipt
 queries](cli.md#subsecond-receipts) (10 rows) and four clock queries
 (40 rows) against SQLite through the CLI, Python, Node and pyturso 0.8.4.
 
+### Julian day numbers
+
+`julianday(value)` returns a REAL number of days since noon UTC on
+November 24, year −4713 in the proleptic Gregorian calendar. For example,
+`julianday('1970-01-01')` returns 2440587.5 and noon returns 2440588.0.
+The reader converts the UTC instant to integer milliseconds first.
+
+Supply a timestamp, a clock reading, a Julian day or integer Unix seconds
+with `'unixepoch'`. One whole day, hour, minute or second shift is optional.
+NULL, malformed timestamps and out-of-range results yield NULL. The reader
+rejects implicit clock reads, BLOBs, disputed negative centuries, precision
+beyond milliseconds and Julian inputs near a [rounding boundary](#fractional-seconds).
+The explicit `'julianday'` and `'auto'` modifiers remain unsupported.
+
+Outside the fixed sample, `make turso-compare` checks three [Chinook
+reports](cli.md#convert-invoice-timestamps-to-julian-days) (363 rows)
+and four timestamp queries (37 rows) through the CLI, Python, Node and
+pyturso 0.8.4 against SQLite. The [engine tests](../tests/test_functions.py)
+cover the milliseconds around noon, grouping and window results.
+
 ### Time of day
 
 With [`unixepoch`](cli.md#unix-seconds) as the only modifier, `date()`,

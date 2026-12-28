@@ -11,10 +11,11 @@ pub enum Clock {
     Fraction, FullFraction, DateFraction(bool, bool), // T separator and trailing Z
     SpaceHour, Hour12, SpaceHour12, UpperPeriod, LowerPeriod,
     Hour, Minute, Second, EpochSeconds, Short, Full, DateMinute, DateSecond, IsoSecond,
-    Date, IntegerEpoch, RealEpoch, TextEpochMillis, Time, DateTime, TimeMillis, DateTimeMillis,
+    Date, JulianDay, IntegerEpoch, RealEpoch, TextEpochMillis, Time, DateTime, TimeMillis, DateTimeMillis,
 }
 
 // All epoch outputs normalize hour 24, even without a modifier.
+pub const JULIAN_DAY: Shift = Shift::ClockLabel(Clock::JulianDay);
 pub const INTEGER_EPOCH: Shift = Shift::ClockLabel(Clock::IntegerEpoch);
 pub const TIME: Shift = Shift::ClockLabel(Clock::Time);
 pub const DATETIME: Shift = Shift::ClockLabel(Clock::DateTime);
@@ -123,12 +124,12 @@ fn read_clock(cell: &Cell<'_>, mode: Reading, shift: Option<i64>,
     // An explicit zero normalizes hour 24. Epoch outputs always need the normalized instant.
     let offset = match mode {
         Reading::Display(Clock::EpochSeconds | Clock::IntegerEpoch | Clock::RealEpoch |
-                         Clock::TextEpochMillis) => Some(shift.unwrap_or(0)),
+                         Clock::TextEpochMillis | Clock::JulianDay) => Some(shift.unwrap_or(0)),
         _ => shift,
     };
     let fractional = matches!(mode, Reading::Display(Clock::Fraction | Clock::FullFraction |
         Clock::RealEpoch | Clock::TextEpochMillis | Clock::TimeMillis | Clock::DateTimeMillis |
-        Clock::DateFraction(_, _)));
+        Clock::DateFraction(_, _) | Clock::JulianDay));
     let reading = match cell {
         Cell::Null => None,
         Cell::Integer(n) => julian(*n as f64, offset, fractional)?,
@@ -156,7 +157,7 @@ fn read_clock(cell: &Cell<'_>, mode: Reading, shift: Option<i64>,
                 let converts_date = match mode {
                     Reading::Display(format) => matches!(format, Clock::EpochSeconds | Clock::IntegerEpoch |
                         Clock::RealEpoch | Clock::TextEpochMillis | Clock::Date | Clock::DateTime |
-                        Clock::DateTimeMillis |
+                        Clock::DateTimeMillis | Clock::JulianDay |
                         Clock::DateMinute | Clock::DateSecond | Clock::IsoSecond |
                         Clock::DateFraction(_, _))
                         && (offset.is_some() || !input.early_day || matches!(result, Some((_, _, false)))),
@@ -228,6 +229,12 @@ fn render_clock(format: Clock, jd: i64, n: i64, millis: i64, written: Option<Civ
             let suffix = if zulu { "Z" } else { "" };
             format!("{:04}-{:02}-{:02}{}{:02}:{:02}:{:02}.{:03}{}",
                     year, month, day, sep, hour, minute, second, millis, suffix)
+        }
+        Clock::JulianDay => {
+            // Julian days begin at noon. As in Turso, divide once after combining
+            // the normalized day and time into an exact millisecond count.
+            let ms = (jd * DAY + n - DAY / 2) * 1000 + millis;
+            return Ok(Value::Real(ms as f64 / 86_400_000.0));
         }
         Clock::RealEpoch | Clock::TextEpochMillis => {
             // Like Turso's unixepoch-with-subsec, subtract in integer milliseconds.

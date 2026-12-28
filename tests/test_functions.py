@@ -390,6 +390,31 @@ class Functions(DatabaseCase):
             self.cli(f"SELECT strftime('%s',{arg})", error=True)
         self.cli("SELECT strftime('%s',s),count(*) FROM t GROUP BY strftime('%S',s)", error=True)
 
+    def test_julianday(self):
+        # Pinned Turso julianday-negative-timezone, -z-suffix and -string-with-modifier.
+        stamps = ["2023-05-18 15:30:45-05:00", "2023-05-18 15:30:45Z", "2023-05-18 12:00:00",
+                  "-4713-11-24 12:00", "-4713-11-24 11:59:59.999", "9999-12-31 23:59:59.999",
+                  "1969-12-31 24:00", "1970-01-01", "1970-01-01 11:59:59.999", "1970-01-01 12:00",
+                  "1970-01-01 12:00:00.001", "24:59:59", "00:30+01:00", "2024-02-30", 0, 2440587.5,
+                  "2459717.08070103", 5373484.5, -1, "bad", None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(stamps)))
+        self.compare("SELECT id,julianday(s),julianday(s,'+1 day'),julianday(s,'-1 second') FROM t ORDER BY id",
+                     "SELECT id FROM t WHERE julianday(s)>=julianday('1970-01-01') ORDER BY julianday(s),id",
+                     "SELECT julianday(s) AS jd,count(*) FROM t GROUP BY 1 ORDER BY 1",
+                     "SELECT id,julianday(lag(s) OVER (ORDER BY id),'+1 hour') FROM t ORDER BY id",
+                     "SELECT julianday(max(s)) FROM t WHERE id<3",
+                     "WITH q AS (SELECT id,s FROM t) SELECT id FROM q WHERE julianday(s)<2440588 ORDER BY id",
+                     "SELECT julianday(-1,'unixepoch','+1 second'),julianday(0,'unixepoch'),julianday(0,NULL)",
+                     "SELECT julianday('2023-05-18 12:00:00','+1 day'),typeof(julianday(0))")
+        noon = json.loads(self.cli("SELECT julianday(s) FROM t WHERE id=9"))[0]
+        self.assertIs(type(noon), float)
+        self.assertEqual(noon, 2440588.0)
+        for arg in ("", "'now'", "'subsec'", "'-0200-03-01'", "'12:00:00.1234'", "2440587.500000006",
+                    "1.5,'unixepoch'", "x'31'", "1,'auto'", "1,'+1 day','+1 hour'"):
+            self.cli(f"SELECT julianday({arg})", error=True)
+        self.cli("SELECT julianday(s),count(*) FROM t GROUP BY unixepoch(s)", error=True)
+        self.cli("SELECT julianday(s,'localtime') FROM t WHERE id<0", error=True)
+
     def test_fractional_epoch(self):
         # Turso unixepoch-with-subsec and strftime-with-subsec, plus both sides of zero.
         stamps = ["2023-05-18 15:30:45.123", "2000-01-01 12:00:00.123", "1969-12-31 23:59:59.999",
