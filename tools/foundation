@@ -21,7 +21,7 @@ mkdir -p .local
 work=$(mktemp -d "$PWD/.local/foundation.XXXXXXXX")
 cleanup() {
     if [[ -x "$work/sql/.local/bazel" ]]; then
-        "$work/sql/.local/bazel" --output_user_root="$work/sql/.local/bazel-data" shutdown || true
+        "$work/sql/tools/bazel" shutdown || true
     fi
     # Bazel leaves read-only output directories.
     find "$work" -type d ! -writable -exec chmod u+w {} +
