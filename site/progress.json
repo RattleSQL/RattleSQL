@@ -36,7 +36,7 @@
       "detail": "All of a change is saved, or none of it",
       "works": [1, "Prototype"],
       "tested": [1, "Process stops and torn bytes"],
-      "proved": [1, "Order of writes, what to back up"]
+      "proved": [1, "Order of writes, repeated repairs"]
     },
     {
       "name": "Share a file",

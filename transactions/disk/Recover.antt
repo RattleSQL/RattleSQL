@@ -1,0 +1,907 @@
+-- The repair of a database whose commit was cut off, as `restart` in transactions/src/recovery.rt asks
+-- for it. It can be cut off too, any number of times.
+--
+-- Like `commit` this is a transcript, written by hand. What it takes from the journal is given: `old`
+-- is the database before the commit, and `saved` says which parts of it the journal holds. That the
+-- program reads both correctly is tested, and not proved.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleDisk.Disk use
+    Action, AtEveryPoint, Bytes, Crash, Disk, File, Folder, Name, Names, SomeOf, Survives, act,
+    content, names_of, overwrite, read, resize, run, same, settled, sync_file, sync_folder, unlink
+from RattleDisk.Lemmas use
+    all_is_kept, any_version_survives, at_a_point, is_last_version, one_after_another, run_both,
+    same_itself, settled_survives
+from RattleSqlDisk.Commit use
+    AlwaysFine, Apart, At, Edit, Held, Loose, Start, armed, asked, asked_all, commit,
+    commit_is_held, content_of_all, cut, db_survives, done, drop_name, during, edit_db, edited,
+    edited_all, fine_after, kept_names, log_survives, put, ready, settled_is_whole, sync_db,
+    sync_names, touched, touched_all
+from native.Bool use eqb, eqb-eq-true_iff
+from native.Decide use dec_le, dec_lt
+from native.List use
+    drop, ext_get_or, get_or, get_or-append, get_or-append_right, get_or-drop, get_or-eq_default,
+    get_or-replicate, get_or-take, length, length-append, length-drop, length-replicate,
+    length-take_of_le, replicate, take, take_of_length-le
+from native.Nat use le_antisymm
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The program
+
+-- The parts of the old database that the journal holds, each with its place and its length.
+abbrev pub Saved : Type 0
+Saved = List (ℕ × ℕ)
+
+abbrev pub piece : Bytes → (at size : ℕ) → Bytes
+piece old at size = take size (drop at old)
+
+abbrev pub put_back : Bytes → Saved → List Edit
+put_back old [] = []
+put_back old ((at, size) ∷ rest) = put at (piece old at size) ∷ put_back old rest
+
+-- The file gets its old length back if it has another.
+abbrev pub trim : (old torn : Bytes) → List Edit
+trim old torn = cond (eqb (length torn) (length old)) [] [ cut (length old) ]
+
+abbrev pub undo : Bytes → Saved → (torn : Bytes) → List Edit
+undo old saved torn = put_back old saved ++ trim old torn
+
+abbrev pub finish : (folder db : ℕ) → Name → List Action
+finish folder db journal = [ sync_file db, unlink folder journal, sync_folder folder ]
+
+-- `torn` and the last argument are what the program reads. A journal without its first byte was
+-- never in use, so it only has to go.
+abbrev pub repair :
+    (folder db : ℕ) → Name → Bytes → Saved → (torn : Bytes) → Option Bytes → List Action
+repair folder db journal old saved torn none = []
+repair folder db journal old saved torn (some []) = finish folder db journal
+repair folder db journal old saved torn (some (zero ∷ _)) = finish folder db journal
+repair folder db journal old saved torn (some (suc _ ∷ _)) =
+    asked_all db (undo old saved torn) ++ finish folder db journal
+
+-- ---- What the journal has to hold
+
+abbrev pub Covers : Saved → ℕ → Type 0
+Covers [] i = ⊥
+Covers ((at, size) ∷ rest) i = ((at ≤ i) × (i < at + size)) ⊎ Covers rest i
+
+abbrev pub Fits : (limit : ℕ) → Saved → Type 0
+Fits limit [] = Unit {0}
+Fits limit ((at, size) ∷ rest) = (at + size ≤ limit) × Fits limit rest
+
+abbrev pub Spares : ℕ → Edit → Type 0
+Spares i (put at bytes) = (i < at) ⊎ (at + length bytes ≤ i)
+Spares i (cut size) = i < size
+
+abbrev pub SparesAll : ℕ → List Edit → Type 0
+SparesAll i [] = Unit {0}
+SparesAll i (edit ∷ rest) = Spares i edit × SparesAll i rest
+
+-- Each old byte is in the journal, or no edit touches it.
+abbrev pub Enough : Bytes → Saved → List Edit → Type 0
+Enough old saved edits = (i : ℕ) → i < length old → Covers saved i ⊎ SparesAll i edits
+
+-- ---- Bytes
+
+not_le : {m n : ℕ} → ¬ (m ≤ n) → n < m
+not_le it = omega it
+
+not_lt : {m n : ℕ} → ¬ (m < n) → n ≤ m
+not_lt it = omega it
+
+-- The first part of an `overwrite`, and all of a `resize`.
+front_length : (v : Bytes) (at : ℕ) → length (resize v at) ≡ at
+front_length v at = elim (dec_le at (length v)) [
+  | yes le ↦
+      length-append (take at v) (replicate (at - length v) 0)
+      ∙ rw (length-take_of_le at v le, length-replicate {A = ℕ} (at - length v) 0) (omega le)
+  | no it ↦
+      let lt = not_le it in
+      length-append (take at v) (replicate (at - length v) 0)
+      ∙ rw (take_of_length-le v {i = at} (omega lt), length-replicate {A = ℕ} (at - length v) 0)
+          (omega lt)
+]
+
+get_front : (v : Bytes) (at i : ℕ) → i < at → get_or (resize v at) i 0 ≡ get_or v i 0
+get_front v at i lt = elim (dec_le at (length v)) [
+  | yes le ↦
+      get_or-append (take at v) _ 0 i (rw (length-take_of_le at v le) lt) ∙ get_or-take at v i 0 lt
+  | no it ↦
+      let long = not_le it in
+      ap (λ first. get_or (first ++ replicate (at - length v) 0) i 0)
+        (take_of_length-le v {i = at} (omega long))
+      ∙ elim (dec_lt i (length v)) [
+        | yes within ↦ get_or-append v _ 0 i within
+        | no past ↦
+            let after = not_lt past in
+            get_or-append_right v _ 0 i after
+            ∙ get_or-replicate 0 0 (at - length v) (omega (after, lt, long))
+            ∙ sym (get_or-eq_default v 0 after)
+      ]
+]
+
+overwrite_is : (v : Bytes) (at byte : ℕ) (more : Bytes)
+    → overwrite v at (byte ∷ more)
+      ≡ resize v at ++ ((byte ∷ more) ++ drop (at + length (byte ∷ more)) v)
+overwrite_is v at byte more =
+    append_assoc (resize v at) (byte ∷ more) (drop (at + length (byte ∷ more)) v)
+
+get_before : (v : Bytes) (at : ℕ) (bytes : Bytes) (i : ℕ)
+    → i < at
+    → get_or (overwrite v at bytes) i 0 ≡ get_or v i 0
+get_before v at [] i lt = refl
+get_before v at (byte ∷ more) i lt =
+    ap (λ all. get_or all i 0) (overwrite_is v at byte more)
+    ∙ get_or-append (resize v at) _ 0 i (rw (front_length v at) lt)
+    ∙ get_front v at i lt
+
+get_from : (v : Bytes) (at byte : ℕ) (more : Bytes) (i : ℕ)
+    → at ≤ i
+    → get_or (overwrite v at (byte ∷ more)) i 0
+      ≡ get_or ((byte ∷ more) ++ drop (at + length (byte ∷ more)) v) (i - at) 0
+get_from v at byte more i le =
+    let rest = (byte ∷ more) ++ drop (at + length (byte ∷ more)) v in
+    ap (λ all. get_or all i 0) (overwrite_is v at byte more)
+    ∙ get_or-append_right (resize v at) _ 0 i (rw (front_length v at) le)
+    ∙ ap (λ n. get_or rest (i - n) 0) (front_length v at)
+
+get_inside : (v : Bytes) (at : ℕ) (bytes : Bytes) (i : ℕ)
+    → at ≤ i
+    → i < at + length bytes
+    → get_or (overwrite v at bytes) i 0 ≡ get_or bytes (i - at) 0
+get_inside v at [] i le lt = absurd (omega (le, lt))
+get_inside v at (byte ∷ more) i le lt =
+    get_from v at byte more i le ∙ get_or-append (byte ∷ more) _ 0 (i - at) (omega (le, lt))
+
+get_after : (v : Bytes) (at : ℕ) (bytes : Bytes) (i : ℕ)
+    → at + length bytes ≤ i
+    → get_or (overwrite v at bytes) i 0 ≡ get_or v i 0
+get_after v at [] i le = refl
+get_after v at (byte ∷ more) i le =
+    let n = length (byte ∷ more) in
+    let is_i : at + n + (i - at - n) ≡ i = omega le in
+    get_from v at byte more i (omega le)
+    ∙ get_or-append_right (byte ∷ more) _ 0 (i - at) (omega le)
+    ∙ get_or-drop (at + n) v (i - at - n) 0
+    ∙ ap (λ k. get_or v k 0) is_i
+
+same_length : (v : Bytes) (at : ℕ) (bytes : Bytes)
+    → at + length bytes ≤ length v
+    → length (overwrite v at bytes) ≡ length v
+same_length v at [] le = refl
+same_length v at (byte ∷ more) le =
+    let n = length (byte ∷ more) in
+    ap length (overwrite_is v at byte more)
+    ∙ length-append (resize v at) _
+    ∙ rw (front_length v at, length-append (byte ∷ more) (drop (at + n) v), length-drop (at + n) v)
+        (omega le)
+
+length_piece :
+    (old : Bytes) (at size : ℕ) → at + size ≤ length old → length (piece old at size) ≡ size
+length_piece old at size le =
+    length-take_of_le size (drop at old) (rw (length-drop at old) (omega le))
+
+get_piece : (old : Bytes) (at size i : ℕ)
+    → at ≤ i
+    → i < at + size
+    → get_or (piece old at size) (i - at) 0 ≡ get_or old i 0
+get_piece old at size i le lt =
+    let is_i : at + (i - at) ≡ i = omega le in
+    get_or-take size (drop at old) (i - at) 0 (omega (le, lt))
+    ∙ get_or-drop at old (i - at) 0
+    ∙ ap (λ k. get_or old k 0) is_i
+
+-- ---- Edits, one byte at a time
+
+abbrev pub Same : Bytes → ℕ → Bytes → Type 0
+Same old i bytes = get_or bytes i 0 ≡ get_or old i 0
+
+-- A database from which the journal can bring `old` back.
+abbrev pub Restorable : Bytes → Saved → Bytes → Type 0
+Restorable old saved bytes = (i : ℕ) → i < length old → Covers saved i ⊎ Same old i bytes
+
+spare_edit :
+    (v : Bytes) (edit : Edit) (i : ℕ) → Spares i edit → get_or (edited v edit) i 0 ≡ get_or v i 0
+spare_edit v (put at bytes) i (inl before) = get_before v at bytes i before
+spare_edit v (put at bytes) i (inr after) = get_after v at bytes i after
+spare_edit v (cut size) i within = get_front v size i within
+
+put_back_inside : (old v : Bytes) (at size i : ℕ)
+    → at + size ≤ length old
+    → at ≤ i
+    → i < at + size
+    → Same old i (overwrite v at (piece old at size))
+put_back_inside old v at size i fits le lt =
+    get_inside v at (piece old at size) i le (rw (length_piece old at size fits) lt)
+    ∙ get_piece old at size i le lt
+
+-- To put a part back harms no byte that is right already.
+put_back_keeps : (old v : Bytes) (at size i : ℕ)
+    → at + size ≤ length old
+    → Same old i v
+    → Same old i (overwrite v at (piece old at size))
+put_back_keeps old v at size i fits right = elim (dec_lt i at) [
+  | yes before ↦ get_before v at (piece old at size) i before ∙ right
+  | no not_before ↦ elim (dec_lt i (at + size)) [
+    | yes lt ↦ put_back_inside old v at size i fits (not_lt not_before) lt
+    | no past ↦
+        let after = not_lt past in
+        get_after v at (piece old at size) i (rw (length_piece old at size fits) after) ∙ right
+  ]
+]
+
+or_later : (at size i : ℕ) (rest : Saved)
+    → Covers rest i ⊎ ¬ (Covers rest i)
+    → ¬ ((at ≤ i) × (i < at + size))
+    → Covers ((at, size) ∷ rest) i ⊎ ¬ (Covers ((at, size) ∷ rest) i)
+or_later at size i rest (inl it) not_here = inl (inr it)
+or_later at size i rest (inr not_there) not_here =
+    inr λ it. elim it [ inl here ↦ not_here here | inr there ↦ not_there there ]
+
+covers_or_not : (saved : Saved) (i : ℕ) → Covers saved i ⊎ ¬ (Covers saved i)
+covers_or_not [] i = inr λ it. it
+covers_or_not ((at, size) ∷ rest) i = elim (dec_le at i) [
+  | yes le ↦ elim (dec_lt i (at + size)) [
+    | yes lt ↦ inl (inl (le, lt))
+    | no past ↦ or_later at size i rest (covers_or_not rest i) λ it. past it.1
+  ]
+  | no before ↦ or_later at size i rest (covers_or_not rest i) λ it. before it.0
+]
+
+put_back_restores : (old : Bytes) (saved : Saved) (v : Bytes) (i : ℕ)
+    → Fits (length old) saved
+    → Covers saved i ⊎ Same old i v
+    → Same old i (edited_all v (put_back old saved))
+put_back_restores old [] v i fits (inl it) = absurd it
+put_back_restores old [] v i fits (inr right) = right
+put_back_restores old ((at, size) ∷ rest) v i fits (inl (inl (le, lt))) =
+    put_back_restores old rest _ i fits.1 (inr (put_back_inside old v at size i fits.0 le lt))
+put_back_restores old ((at, size) ∷ rest) v i fits (inl (inr later)) =
+    put_back_restores old rest _ i fits.1 (inl later)
+put_back_restores old ((at, size) ∷ rest) v i fits (inr right) =
+    put_back_restores old rest _ i fits.1 (inr (put_back_keeps old v at size i fits.0 right))
+
+put_back_length : (old : Bytes) (saved : Saved) (v : Bytes)
+    → Fits (length old) saved
+    → length v ≡ length old
+    → length (edited_all v (put_back old saved)) ≡ length old
+put_back_length old [] v fits e = e
+put_back_length old ((at, size) ∷ rest) v fits e =
+    put_back_length old rest _ fits.1
+      (same_length v at (piece old at size) (rw (length_piece old at size fits.0, e) fits.0) ∙ e)
+
+edited_both : (v : Bytes) (first second : List Edit)
+    → edited_all v (first ++ second) ≡ edited_all (edited_all v first) second
+edited_both v [] second = refl
+edited_both v (edit ∷ first) second = edited_both (edited v edit) first second
+
+-- To replay a journal that holds enough gives the old database back, byte for byte.
+pub undo_gives_the_old : (old : Bytes) (saved : Saved) (torn : Bytes)
+    → Fits (length old) saved
+    → Restorable old saved torn
+    → edited_all torn (undo old saved torn) ≡ old
+undo_gives_the_old old saved torn fits enough =
+    edited_both torn (put_back old saved) (trim old torn) ∙ go (eqb (length torn) (length old)) refl
+  where
+    back : Bytes
+    back = edited_all torn (put_back old saved)
+
+    right : (i : ℕ) → i < length old → Same old i back
+    right i lt = put_back_restores old saved torn i fits (enough i lt)
+
+    go : (is_it : Bool)
+        → eqb (length torn) (length old) ≡ is_it
+        → edited_all back (cond is_it [] [ cut (length old) ]) ≡ old
+    go true e =
+        let size = put_back_length old saved torn fits ((eqb-eq-true_iff _ _).0 e) in
+        ext_get_or 0 back old size λ i lt. right i (subst (λ n. i < n) size lt)
+    go false e =
+        let size = front_length back (length old) in
+        ext_get_or 0 (resize back (length old)) old size λ i lt.
+          let within : i < length old = subst (λ n. i < n) size lt in
+          get_front back (length old) i within ∙ right i within
+
+-- ---- Every version that a file has had
+
+abbrev Each : (Bytes → Type 0) → Bytes → List Bytes → Type 0
+Each P synced [] = P synced
+Each P synced (version ∷ older) = P version × Each P synced older
+
+abbrev EachIn : (Bytes → Type 0) → File → Type 0
+EachIn P file = Each P file.synced file.later
+
+each_of_all : {P : Bytes → Type 0} (synced : Bytes) (later : List Bytes)
+    → ((version : Bytes) → SomeOf (λ other. other ≡ version) synced later → P version)
+    → Each P synced later
+each_of_all synced [] all = all synced refl
+each_of_all synced (version ∷ older) all =
+    (all version (inl refl), each_of_all synced older λ other it. all other (inr it))
+
+newest : {P : Bytes → Type 0} (synced : Bytes) (later : List Bytes)
+    → Each P synced later
+    → P (content (record { synced = synced; later = later }))
+newest synced [] each = each
+newest synced (_ ∷ _) each = each.0
+
+one_of : {P Q R : Bytes → Type 0} (synced : Bytes) (later : List Bytes)
+    → ((version : Bytes) → P version → Q version → R version)
+    → Each P synced later
+    → SomeOf Q synced later
+    → (version : Bytes) × R version
+one_of synced [] both each it = (synced, both synced each it)
+one_of synced (version ∷ older) both each (inl it) = (version, both version each.0 it)
+one_of synced (version ∷ older) both each (inr it) = one_of synced older both each.1 it
+
+-- If a byte is right in every version, a crash leaves it right.
+survives_right : (old : Bytes) (i : ℕ) (file : File) (left : Bytes)
+    → EachIn (Same old i) file
+    → Survives file left
+    → Same old i left
+survives_right old i file left each it = elim (dec_lt i (length left)) [
+  | yes lt ↦
+      (one_of {R = λ _. Same old i left} file.synced file.later (λ version right e. e ∙ right) each
+        (it.bytes i lt)).1
+  | no past ↦
+      let after = not_lt past in
+      (one_of {R = λ _. Same old i left} file.synced file.later
+        (λ version right shorter.
+          get_or-eq_default left 0 after
+          ∙ sym (get_or-eq_default version 0 (omega (after, shorter)))
+          ∙ right)
+        each it.no_shorter).1
+]
+
+survives_same : (old : Bytes) (file : File) (left : Bytes)
+    → EachIn (λ version. version ≡ old) file
+    → Survives file left
+    → left ≡ old
+survives_same old file left each it =
+    let no_longer : length left ≤ length old =
+      (one_of {R = λ _. length left ≤ length old} file.synced file.later
+        (λ version e le. subst (λ bytes. length left ≤ length bytes) e le) each it.no_longer).1 in
+    let no_shorter : length old ≤ length left =
+      (one_of {R = λ _. length old ≤ length left} file.synced file.later
+        (λ version e le. subst (λ bytes. length bytes ≤ length left) e le) each it.no_shorter).1 in
+    ext_get_or 0 left old (le_antisymm no_longer no_shorter) λ i lt.
+      (one_of {R = λ _. Same old i left} file.synced file.later
+        (λ version e here. here ∙ ap (λ bytes. get_or bytes i 0) e) each (it.bytes i lt)).1
+
+all_survive : (P : Bytes → Type 0) (file : File)
+    → ((left : Bytes) → Survives file left → P left)
+    → EachIn P file
+all_survive P file all =
+    each_of_all file.synced file.later
+      λ version it. all version (any_version_survives file version it)
+
+content_survives : (file : File) → Survives file (content file)
+content_survives file = any_version_survives file (content file) (is_last_version file)
+
+-- ---- Edits that leave a file restorable
+
+abbrev KeepsAll : Bytes → ℕ → List Edit → Type 0
+KeepsAll old i [] = Unit {0}
+KeepsAll old i (edit ∷ rest) =
+    ((v : Bytes) → Same old i v → Same old i (edited v edit)) × KeepsAll old i rest
+
+keeps_both : (old : Bytes) (i : ℕ) (first second : List Edit)
+    → KeepsAll old i first
+    → KeepsAll old i second
+    → KeepsAll old i (first ++ second)
+keeps_both old i [] second a b = b
+keeps_both old i (_ ∷ first) second a b = (a.0, keeps_both old i first second a.1 b)
+
+spares_keeps : (old : Bytes) (i : ℕ) (edits : List Edit) → SparesAll i edits → KeepsAll old i edits
+spares_keeps old i [] it = tt
+spares_keeps old i (edit ∷ rest) it =
+    (λ v right. spare_edit v edit i it.0 ∙ right, spares_keeps old i rest it.1)
+
+put_back_keeps_all : (old : Bytes) (saved : Saved) (i : ℕ)
+    → Fits (length old) saved
+    → KeepsAll old i (put_back old saved)
+put_back_keeps_all old [] i fits = tt
+put_back_keeps_all old ((at, size) ∷ rest) i fits =
+    (λ v right. put_back_keeps old v at size i fits.0 right, put_back_keeps_all old rest i fits.1)
+
+undo_keeps : (old : Bytes) (saved : Saved) (torn : Bytes) (i : ℕ)
+    → Fits (length old) saved
+    → i < length old
+    → KeepsAll old i (undo old saved torn)
+undo_keeps old saved torn i fits lt =
+    keeps_both old i (put_back old saved) (trim old torn) (put_back_keeps_all old saved i fits)
+      (go (eqb (length torn) (length old)))
+  where
+    go : (is_it : Bool) → KeepsAll old i (cond is_it [] [ cut (length old) ])
+    go true = tt
+    go false = (λ v right. get_front v (length old) i lt ∙ right, tt)
+
+always_restorable : (old : Bytes) (saved : Saved) (d : File) (todo : List Edit)
+    → ((i : ℕ) → i < length old → Covers saved i ⊎ (EachIn (Same old i) d × KeepsAll old i todo))
+    → AlwaysFine (Restorable old saved) d todo
+always_restorable old saved d [] all = λ left survives i lt. elim (all i lt) [
+  | inl it ↦ inl it
+  | inr it ↦ inr (survives_right old i d left it.0 survives)
+]
+always_restorable old saved d (edit ∷ rest) all =
+    (λ left survives i lt. elim (all i lt) [
+      | inl it ↦ inl it
+      | inr it ↦ inr (survives_right old i d left it.0 survives)
+    ],
+      always_restorable old saved (touched d edit) rest λ i lt. elim (all i lt) [
+        | inl it ↦ inl it
+        | inr it ↦ inr ((it.1.0 (content d) (newest d.synced d.later it.0), it.0), it.1.1)
+      ])
+
+-- A commit whose journal holds enough can be undone from any point.
+pub commit_is_restorable : (old : Bytes) (saved : Saved) (edits : List Edit)
+    → Enough old saved edits
+    → AlwaysFine (Restorable old saved) (settled old) edits
+commit_is_restorable old saved edits enough =
+    always_restorable old saved (settled old) edits λ i lt. elim (enough i lt) [
+      | inl it ↦ inl it
+      | inr it ↦ inr (refl, spares_keeps old i edits it)
+    ]
+
+-- So can an undo that is itself cut off.
+undo_is_restorable : (old : Bytes) (saved : Saved) (d : File)
+    → Fits (length old) saved
+    → ((left : Bytes) → Survives d left → Restorable old saved left)
+    → AlwaysFine (Restorable old saved) d (undo old saved (content d))
+undo_is_restorable old saved d fits fine =
+    always_restorable old saved d (undo old saved (content d)) λ i lt.
+      elim (covers_or_not saved i) [
+        | inl it ↦ inl it
+        | inr not_it ↦
+            inr
+              (all_survive (Same old i) d λ left survives. elim (fine left survives i lt) [
+                | inl it ↦ absurd (not_it it)
+                | inr right ↦ right
+              ],
+                undo_keeps old saved (content d) i fits lt)
+      ]
+
+-- On the old database an undo changes nothing.
+put_back_on_old : (old : Bytes) (at size : ℕ)
+    → at + size ≤ length old
+    → overwrite old at (piece old at size) ≡ old
+put_back_on_old old at size fits =
+    ext_get_or 0 _ old
+      (same_length old at (piece old at size) (rw (length_piece old at size fits) fits))
+      λ i _. put_back_keeps old old at size i fits refl
+
+abbrev Idle : Bytes → List Edit → Type 0
+Idle old [] = Unit {0}
+Idle old (edit ∷ rest) = (edited old edit ≡ old) × Idle old rest
+
+undo_is_idle : (old : Bytes) (saved : Saved) (torn : Bytes)
+    → Fits (length old) saved
+    → torn ≡ old
+    → Idle old (undo old saved torn)
+undo_is_idle old saved torn fits e = go saved fits
+  where
+    no_trim : trim old torn ≡ []
+    no_trim =
+        ap (λ is_it. cond is_it [] [ cut (length old) ])
+          ((eqb-eq-true_iff (length torn) (length old)).1 (ap length e))
+
+    go : (some_ : Saved) → Fits (length old) some_ → Idle old (put_back old some_ ++ trim old torn)
+    go [] _ = rw no_trim tt
+    go ((at, size) ∷ rest) fits = (put_back_on_old old at size fits.0, go rest fits.1)
+
+-- ---- One repair
+
+mod _ (folder db : ℕ) (name journal : Name) (journal_isnt_name : same journal name ≡ false)
+    (old new : Bytes) (mark : ℕ) (rest : Bytes) (saved : Saved)
+    (fits : Fits (length old) saved) where
+  abbrev full : Bytes
+  full = suc mark ∷ rest
+
+  -- The state of a disk while a commit or its repair is on the way.
+  abbrev pub Sound : Disk → Type 0
+  Sound = Held folder db name journal old new full (Restorable old saved)
+
+  abbrev Lax : (log : ℕ) → File → Folder → Type 0
+  Lax = Loose folder db name journal old new full (Restorable old saved)
+
+  -- What an application finds: the old database or the new one, and no journal.
+  pub record Clean (disk : Disk) : Type 0 where
+    pub old_or_new : (read disk folder name ≡ some old) ⊎ (read disk folder name ≡ some new)
+    pub no_journal : read disk folder journal ≡ none
+
+  -- What the program does to the disk that it finds.
+  abbrev pub repair_of : Disk → List Action
+  repair_of disk =
+      repair folder db journal old saved (content (disk.files db)) (read disk folder journal)
+
+  read_name : {log next : ℕ} {d l : File} {f : Folder} {disk : Disk}
+      → At folder db log next d l f disk
+      → names_of f name ≡ some db
+      → read disk folder name ≡ some (content d)
+  read_name it e = rw (it.at_folder, e, it.at_db) refl
+
+  read_journal : {log next : ℕ} {d l : File} {f : Folder} {disk : Disk}
+      → At folder db log next d l f disk
+      → names_of f journal ≡ some log
+      → read disk folder journal ≡ some (content l)
+  read_journal it e = rw (it.at_folder, e, it.at_log) refl
+
+  read_nothing : {log next : ℕ} {d l : File} {f : Folder} {disk : Disk}
+      → At folder db log next d l f disk
+      → names_of f journal ≡ none
+      → read disk folder journal ≡ none
+  read_nothing it e = rw (it.at_folder, e) refl
+
+  -- ---- The last three calls
+
+  abbrev without_journal : Folder → Folder
+  without_journal f = record f { later = [ (journal, none) ] ∷ f.later }
+
+  lax_after_unlink : {log : ℕ} {l : File} (f : Folder) → Lax log l f → Lax log l (without_journal f)
+  lax_after_unlink f lax left kept =
+      let before = lax kept.0 kept.1 in
+      elim kept.2 [
+        | inl e ↦ (rw (e, journal_isnt_name) before.0, inl (rw (e, same_itself journal) refl))
+        | inr e ↦ rw e before
+      ]
+
+  lax_after_sync : {log : ℕ} {l : File} (f : Folder)
+      → Lax log l f
+      → Lax log l (record { synced = names_of f; later = [] })
+  lax_after_sync f lax left kept = rw kept (lax (names_of f) (all_is_kept f.synced f.later))
+
+  abbrev drop_journal : List Action
+  drop_journal = [ unlink folder journal, sync_folder folder ]
+
+  drop_from_old : {log next : ℕ} {d l : File} {f : Folder} (disk : Disk)
+      → Apart db log next
+      → At folder db log next d l f disk
+      → ((left : Bytes) → Survives d left → left ≡ old)
+      → Lax log l f
+      → AtEveryPoint Sound disk drop_journal × Clean (run disk drop_journal)
+  drop_from_old {log} {next} {d} {l} {f} disk apart it same lax = ((ready apart it same lax,
+        (ready apart a1 same lax1, ready apart a2 same lax2)),
+      record {
+        old_or_new =
+            inl (read_name a2 (lax2 _ refl).0 ∙ ap some (same (content d) (content_survives d)));
+        no_journal = read_nothing a2 (rw (same_itself journal) refl);
+      })
+    where
+      d1 : Disk
+      d1 = act disk (unlink folder journal)
+
+      a1 : At folder db log next d l (without_journal f) d1
+      a1 = drop_name folder db log apart.db_log apart.log_db journal it
+
+      lax1 : Lax log l (without_journal f)
+      lax1 = lax_after_unlink f lax
+
+      a2 :
+          At folder db log next d l
+            (record { synced = names_of (without_journal f); later = [] })
+            (act d1 (sync_folder folder))
+      a2 = sync_names folder db log apart.db_log apart.log_db a1
+
+      lax2 : Lax log l (record { synced = names_of (without_journal f); later = [] })
+      lax2 = lax_after_sync (without_journal f) lax1
+
+  -- Once the old database is synced, only the journal has to go.
+  finish_after : {log next : ℕ} {d l : File} {f : Folder} (disk : Disk)
+      → Sound disk
+      → Apart db log next
+      → At folder db log next d l f disk
+      → content d ≡ old
+      → Lax log l f
+      → AtEveryPoint Sound disk (finish folder db journal)
+        × Clean (run disk (finish folder db journal))
+  finish_after {log} disk here apart it e lax =
+      let after =
+        drop_from_old (act disk (sync_file db)) apart
+          (sync_db folder db log apart.db_log apart.log_db it)
+          (λ left survives. settled_survives survives ∙ e) lax in
+      ((here, after.0), after.1)
+
+  finish_from_old : {log next : ℕ} {d l : File} {f : Folder} (disk : Disk)
+      → Apart db log next
+      → At folder db log next d l f disk
+      → ((left : Bytes) → Survives d left → left ≡ old)
+      → Lax log l f
+      → AtEveryPoint Sound disk (finish folder db journal)
+        × Clean (run disk (finish folder db journal))
+  finish_from_old {d} disk apart it same lax =
+      finish_after disk (ready apart it same lax) apart it (same (content d) (content_survives d))
+        lax
+
+  -- ---- An undo on the old database
+
+  idle_edits : {log next : ℕ} {l : File} {f : Folder} (d : File) (todo : List Edit) (disk : Disk)
+      → Apart db log next
+      → At folder db log next d l f disk
+      → EachIn (λ version. version ≡ old) d
+      → Lax log l f
+      → Idle old todo
+      → AtEveryPoint Sound disk (asked_all db todo)
+        × ((after : File) × At folder db log next after l f (run disk (asked_all db todo))
+            × EachIn (λ version. version ≡ old) after)
+  idle_edits d [] disk apart it same lax idle =
+      (ready apart it (λ left. survives_same old d left same) lax, (d, it, same))
+  idle_edits {log} d (edit ∷ todo) disk apart it same lax idle =
+      let same_edit : edited (content d) edit ≡ old =
+        ap (λ v. edited v edit) (newest d.synced d.later same) ∙ idle.0 in
+      let later =
+        idle_edits (touched d edit) todo (act disk (asked db edit)) apart
+          (edit_db folder db log apart.db_log apart.log_db edit it) (same_edit, same) lax idle.1 in
+      ((ready apart it (λ left. survives_same old d left same) lax, later.0), later.1)
+
+  -- Two lists of calls, one after the other.
+  both : (disk : Disk) (first second : List Action)
+      → AtEveryPoint Sound disk first
+      → AtEveryPoint Sound (run disk first) second × Clean (run (run disk first) second)
+      → AtEveryPoint Sound disk (first ++ second) × Clean (run disk (first ++ second))
+  both disk first second now then = (one_after_another Sound disk first second now then.0,
+      subst Clean (sym (run_both disk first second)) then.1)
+
+  undo_from_old : {log next : ℕ} {d l : File} {f : Folder} (disk : Disk)
+      → Apart db log next
+      → At folder db log next d l f disk
+      → ((left : Bytes) → Survives d left → left ≡ old)
+      → Lax log l f
+      → let calls : List Action =
+          asked_all db (undo old saved (content (disk.files db))) ++ finish folder db journal in
+        AtEveryPoint Sound disk calls × Clean (run disk calls)
+  undo_from_old {d} disk apart it same lax =
+      let now : content (disk.files db) ≡ old =
+        ap content it.at_db ∙ same (content d) (content_survives d) in
+      let edits = undo old saved (content (disk.files db)) in
+      let done_ =
+        idle_edits d edits disk apart it (all_survive (λ version. version ≡ old) d same) lax
+          (undo_is_idle old saved (content (disk.files db)) fits now) in
+      both disk (asked_all db edits) (finish folder db journal) done_.0
+        (finish_from_old _ apart done_.1.1 (λ left. survives_same old done_.1.0 left done_.1.2) lax)
+
+  -- ---- An undo on a database that was cut off
+
+  undo_from_torn : {log next : ℕ} {d : File} {names : Names} (disk : Disk)
+      → Apart db log next
+      → At folder db log next d (settled full) (record { synced = names; later = [] }) disk
+      → names name ≡ some db
+      → names journal ≡ some log
+      → ((left : Bytes) → Survives d left → Restorable old saved left)
+      → let calls : List Action =
+          asked_all db (undo old saved (content (disk.files db))) ++ finish folder db journal in
+        AtEveryPoint Sound disk calls × Clean (run disk calls)
+  undo_from_torn {log} {next} {d} {names} disk apart it here there fine =
+      subst
+        (λ torn.
+          let calls : List Action =
+            asked_all db (undo old saved torn) ++ finish folder db journal in
+          AtEveryPoint Sound disk calls × Clean (run disk calls))
+        (sym (ap content it.at_db)) undone
+    where
+      torn : Bytes
+      torn = content d
+
+      edits : List Edit
+      edits = undo old saved torn
+
+      always : AlwaysFine (Restorable old saved) d edits
+      always = undo_is_restorable old saved d fits fine
+
+      wrote :
+          AtEveryPoint Sound disk (asked_all db edits)
+          × At folder db log next
+              (touched_all d edits)
+              (settled full)
+              (record { synced = names; later = [] })
+              (run disk (asked_all db edits))
+      wrote =
+          during folder db name journal old new full (Restorable old saved) log next d edits disk
+            apart here there always it
+
+      written_disk : Disk
+      written_disk = run disk (asked_all db edits)
+
+      last_point : Sound written_disk
+      last_point =
+          armed apart wrote.1 here there
+            (fine_after folder db name journal old new full (Restorable old saved) d edits always)
+
+      is_old : content (touched_all d edits) ≡ old
+      is_old =
+          content_of_all d edits
+          ∙ undo_gives_the_old old saved torn fits (fine torn (content_survives d))
+
+      lax : Lax log (settled full) (record { synced = names; later = [] })
+      lax left kept = (ap (λ it. it name) kept ∙ here,
+          inr (ap (λ it. it journal) kept ∙ there, settled_is_whole full))
+
+      ended :
+          AtEveryPoint Sound written_disk (finish folder db journal)
+          × Clean (run written_disk (finish folder db journal))
+      ended = finish_after written_disk last_point apart wrote.1 is_old lax
+
+      undone :
+          AtEveryPoint Sound disk (asked_all db edits ++ finish folder db journal)
+          × Clean (run disk (asked_all db edits ++ finish folder db journal))
+      undone = both disk (asked_all db edits) (finish folder db journal) wrote.0 ended
+
+  -- ---- Any repair
+
+  -- Every point of a repair is sound, and once it has finished the database is whole.
+  pub repair_is_sound : (disk : Disk)
+      → Sound disk
+      → AtEveryPoint Sound disk (repair_of disk) × Clean (run disk (repair_of disk))
+  repair_is_sound disk (ready {log} {d} {l} {f} apart it same lax) =
+      let now = lax (names_of f) (all_is_kept f.synced f.later) in
+      elim now.1 [
+        | inl gone ↦
+            subst (Result (content (disk.files db))) (sym (read_nothing it gone))
+              (ready apart it same lax,
+                record {
+                  old_or_new =
+                      inl (read_name it now.0 ∙ ap some (same (content d) (content_survives d)));
+                  no_journal = read_nothing it gone;
+                })
+        | inr (there, _) ↦
+            subst (Result (content (disk.files db))) (sym (read_journal it there))
+              (by_journal (content l))
+      ]
+    where
+      Result : Bytes → Option Bytes → Type 0
+      Result torn found =
+          AtEveryPoint Sound disk (repair folder db journal old saved torn found)
+          × Clean (run disk (repair folder db journal old saved torn found))
+
+      by_journal : (log_bytes : Bytes) → Result (content (disk.files db)) (some log_bytes)
+      by_journal [] = finish_from_old disk apart it same lax
+      by_journal (zero ∷ _) = finish_from_old disk apart it same lax
+      by_journal (suc _ ∷ _) = undo_from_old disk apart it same lax
+  repair_is_sound disk (armed apart it here there fine) =
+      subst
+        (λ found.
+          AtEveryPoint Sound disk
+            (repair folder db journal old saved (content (disk.files db)) found)
+          × Clean (run disk (repair folder db journal old saved (content (disk.files db)) found)))
+        (sym (read_journal it there)) (undo_from_torn disk apart it here there fine)
+  repair_is_sound disk (done {f} apart it lax gone fine) =
+      let now = lax (names_of f) (all_is_kept f.synced f.later) in
+      subst
+        (λ found.
+          AtEveryPoint Sound disk
+            (repair folder db journal old saved (content (disk.files db)) found)
+          × Clean (run disk (repair folder db journal old saved (content (disk.files db)) found)))
+        (sym (read_nothing it gone)) (done apart it lax gone fine,
+          record { old_or_new = inr (read_name it now.0); no_journal = read_nothing it gone })
+
+  -- ---- Any crash
+
+  at_after : {log next : ℕ} {d l : File} {f : Folder} {disk after : Disk}
+      → At folder db log next d l f disk
+      → (crash : Crash disk after)
+      → At folder db log next
+          (settled (crash.left_of db))
+          (settled (crash.left_of log))
+          (record { synced = crash.names folder; later = [] })
+          after
+  at_after {log} it crash = record {
+    at_db = crash.files db;
+    at_log = crash.files log;
+    at_folder = crash.folders folder;
+    at_next = crash.next ∙ it.at_next;
+  }
+
+  -- A power cut at a sound point leaves a sound disk. So the next repair can start from there.
+  pub crash_is_sound : (disk after : Disk) → Sound disk → Crash disk after → Sound after
+  crash_is_sound disk after (ready {log} {l} apart it same lax) crash =
+      let names =
+        lax (crash.names folder)
+          (kept_names folder db name journal old new full (Restorable old saved) it crash) in
+      let of_db = db_survives folder db name journal old new full (Restorable old saved) it crash in
+      let of_log =
+        log_survives folder db name journal old new full (Restorable old saved) it crash in
+      ready apart (at_after it crash)
+        (λ left survives. settled_survives survives ∙ same (crash.left_of db) of_db)
+        λ left kept. (ap (λ it. it name) kept ∙ names.0,
+          elim names.1 [
+            | inl gone ↦ inl (ap (λ it. it journal) kept ∙ gone)
+            | inr (there, whole) ↦ inr (ap (λ it. it journal) kept ∙ there,
+                λ left survives first.
+                  let e = settled_survives survives in
+                  e
+                  ∙ whole (crash.left_of log) of_log
+                      λ zeros. first (ap (λ bytes. get_or bytes 0 0) e ∙ zeros))
+          ])
+  crash_is_sound disk after (armed {log} {next} apart it here there fine) crash =
+      let kept = kept_names folder db name journal old new full (Restorable old saved) it crash in
+      let of_db = db_survives folder db name journal old new full (Restorable old saved) it crash in
+      let whole =
+        settled_survives
+          (log_survives folder db name journal old new full (Restorable old saved) it crash) in
+      armed apart
+        (subst
+          (λ bytes.
+            At folder db log next (settled (crash.left_of db)) (settled bytes)
+              (record { synced = crash.names folder; later = [] }) after)
+          whole (at_after it crash))
+        (ap (λ it. it name) kept ∙ here) (ap (λ it. it journal) kept ∙ there)
+        λ left survives.
+          subst (Restorable old saved) (sym (settled_survives survives))
+            (fine (crash.left_of db) of_db)
+  crash_is_sound disk after (done {log} {next} apart it lax gone fine) crash =
+      let names =
+        lax (crash.names folder)
+          (kept_names folder db name journal old new full (Restorable old saved) it crash) in
+      let is_new =
+        settled_survives
+          (db_survives folder db name journal old new full (Restorable old saved) it crash) in
+      let whole =
+        settled_survives
+          (log_survives folder db name journal old new full (Restorable old saved) it crash) in
+      let now : At folder db log next (settled new) (settled full)
+          (record { synced = crash.names folder; later = [] }) after =
+        subst
+          (λ bytes.
+            At folder db log next (settled bytes) (settled full)
+              (record { synced = crash.names folder; later = [] }) after)
+          is_new
+          (subst
+            (λ bytes.
+              At folder db log next (settled (crash.left_of db)) (settled bytes)
+                (record { synced = crash.names folder; later = [] }) after)
+            whole (at_after it crash)) in
+      elim names.1 [
+        | inl left_gone ↦
+            done apart now
+              (λ left kept.
+                (ap (λ it. it name) kept ∙ names.0, inl (ap (λ it. it journal) kept ∙ left_gone)))
+              left_gone fine
+        | inr (there, _) ↦
+            armed apart now names.0 there
+              λ left survives. subst (Restorable old saved) (sym (settled_survives survives)) fine
+      ]
+
+  -- ---- However often it happens
+
+  mod _ (edits : List Edit) (is_new : new ≡ edited_all old edits) (body : 0 < length rest)
+      (enough : Enough old saved edits) (disk : Disk)
+      (start : Start folder db name journal old disk) where
+    abbrev pub committing : List Action
+    committing = commit folder db disk.next journal (suc mark) rest edits
+
+    -- A disk that the commit can come to, when the program is killed at any point or the power is
+    -- cut, and each repair after that can meet the same end.
+    pub data Reached : Disk → Type 0 where
+      working : (done_ left : List Action) → committing ≡ done_ ++ left → Reached (run disk done_)
+      power_cut : {before after : Disk} → Reached before → Crash before after → Reached after
+      repairing : {before : Disk}
+          → Reached before
+          → (done_ left : List Action) → repair_of before ≡ done_ ++ left
+          → Reached (run before done_)
+
+    commit_is_sound : AtEveryPoint Sound disk committing
+    commit_is_sound =
+        subst
+          (λ after.
+            AtEveryPoint (Held folder db name journal old after full (Restorable old saved)) disk
+              committing)
+          (sym is_new)
+          (commit_is_held folder db name journal old (suc mark) rest edits journal_isnt_name
+            (λ e. absurd (omega e)) body (Restorable old saved) disk
+            (commit_is_restorable old saved edits enough) start).0
+
+    pub reached_is_sound : {now : Disk} → Reached now → Sound now
+    reached_is_sound (working done_ left e) =
+        at_a_point Sound disk done_ left
+          (subst (λ calls. AtEveryPoint Sound disk calls) e commit_is_sound)
+    reached_is_sound (power_cut {before} {after} it crash) =
+        crash_is_sound before after (reached_is_sound it) crash
+    reached_is_sound (repairing {before} it done_ left e) = at_a_point Sound before done_ left (
+        subst (λ calls. AtEveryPoint Sound before calls) e
+          (repair_is_sound before (reached_is_sound it)).0)
+
+    -- However often the program was killed and the power was cut, during the commit or during any
+    -- repair, one repair that finishes leaves the old database or the new one, and no journal.
+    pub one_repair_is_enough : (now : Disk) → Reached now → Clean (run now (repair_of now))
+    one_repair_is_enough now it = (repair_is_sound now (reached_is_sound it)).1

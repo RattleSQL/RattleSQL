@@ -1,3 +1,4 @@
 pub mod Commit
+pub mod Recover
 pub mod Transfer
 mod Traces

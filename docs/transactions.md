@@ -332,8 +332,7 @@ Cut the power before, between or after the calls. When the system starts again
 3. once the last call has returned, the new database is there and the journal is gone
 
 The model’s page explains why a cut during a call adds nothing new. After the
-last call the disk again meets the conditions that the next commit starts from. If replaying a complete journal restores the old database, an
-application sees only the old state or the new one.
+last call the disk again meets the conditions that the next commit starts from.
 
 The proof uses the [disk model](https://github.com/rattle-foundation/rattle/blob/9e57822798fe1ee3dd8db771fc9cd88ac631c053/docs/CRASH.md)
 of the Rattle Foundation. A write can tear at any byte and reach the disk in
@@ -357,11 +356,38 @@ and leaves the general link between the executable and the model open.
 | The order of nine calls, plus one per page written and one to shorten the file | [Three observed commits](../transactions/disk/Traces.antt). Other executions remain open |
 | Tears and reordering between syncs | Calls that fail, disks that ignore a sync, damaged neighbors |
 | One writer on ext4 or xfs | Other writers and readers, other file systems |
-| A crash during the commit | A second crash during recovery, and replay itself |
-| Any journal contents | Which pages it holds. That is [another rule](#the-missing-page) |
+| A crash during the commit or [any repair](#however-often-the-power-goes) | Reading the journal: its header, page numbers and checksums |
+| Any journal that holds each old byte the commit changes | That our writer saves those pages. The [page rule](#the-missing-page) is proved for one page at a time |
 
 The statement is a draft that we are [discussing](https://github.com/RattleSQL/RattleSQL/issues/4)
 with the model's author.
+
+### However often the power goes
+
+A repair takes time too. What if the power goes again while the old pages are
+going back, and once more during the next try?
+
+[This proof](../transactions/disk/Recover.antt) allows any number of kills and power
+cuts, in any order, during the commit and during every repair. **One repair that
+finishes leaves the old database or the new one, byte for byte, and no journal.**
+
+It rests on one condition. Each old byte is in the journal, or the commit never
+touches it. Then replaying the journal gives back the old database, whatever
+mixture of old, new and zero bytes the cuts have left.
+
+[Transfer.antt](../transactions/disk/Transfer.antt) follows 40 credits through two power
+cuts. It also shows why the repair has to sync the database before it deletes the
+journal. Without that sync a second cut leaves 30 and 30 with nothing to undo it.
+
+Three limits to keep in mind.
+
+- Until COMMIT has returned, the answer can still change. A program killed just after deleting
+  the journal can show the new database, and a power cut can then bring the journal back.
+  The next repair restores the old one. Once the last sync has returned this cannot happen.
+- The list of calls is written by hand from `restore` in [recovery.rt](../transactions/src/recovery.rt).
+  The [strace check](#failed-system-calls) covers the transfer's repair.
+- Our prototype [refuses](#torn-bytes) some torn drafts that this repair would discard. It leaves both
+  files as they are.
 
 ### What the checker establishes
 

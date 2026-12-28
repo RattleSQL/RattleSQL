@@ -24,18 +24,18 @@ receipt today. Take the page size, page count and records from the journal itsel
 first. Compare bytes with SQLite on journals that SQLite wrote, with one segment and several, on private
 copies of ordinary schemas. Run make crash-test crash-verify. Keep the calls and their order as they are.
 
-**Taken.** The proof that repair survives any number of interruptions, for any page plan and truncation, is being
-written in transactions/disk/Recover.antt outside the hourly run. Leave transactions/disk alone until it lands.
-
 **Queue.** When the next action is done, move the top item up and make it concrete. Split anything too big for
 one run. Add a discovery where it belongs in the order. Skip an item only if it is blocked, and say by what.
 
-1. Change one value in place. Start with a closed table that SQLite created, a rowid and a new value of the same
+1. Join two proofs. `journal_action` in [wire](wire/src/lib.rt) decides page by page what to save. `Enough` in
+   [Recover.antt](transactions/disk/Recover.antt) needs every changed byte saved. Prove that the plan it makes for
+   two page-aligned images meets `Fits` and `Enough`. Trace a growing and a shrinking repair as in Traces.antt.
+2. Change one value in place. Start with a closed table that SQLite created, a rowid and a new value of the same
    stored size. Only that leaf and the header counters may change. Refuse indexed columns, overflow, triggers
    and WAL. Check the rows and integrity in SQLite, compare all other bytes and kill it at every step.
-2. Take SQLite's locks around that update. Return busy to a live SQLite reader or writer, and let it win.
+3. Take SQLite's locks around that update. Return busy to a live SQLite reader or writer, and let it win.
    Recheck the change counter under the lock. Extend make cursor-demo and test_existing.py.
-3. Offer it from Python as an experimental call on an existing file. Prepare v0.3 and ask the owner to release it.
+4. Offer it from Python as an experimental call on an existing file. Prepare v0.3 and ask the owner to release it.
 
 ## SQLite replacement gates
 
@@ -110,6 +110,7 @@ Keep the [checks that already pass](docs/checks.md) green. No SQLite fallback in
   - [Transfer](docs/transactions.md#torn-bytes) covers 16 byte mixtures and five omitted syncs.
     [Any commit](docs/transactions.md#any-commit-any-power-cut) keeps the old or new database through a power
     cut on the Foundation's disk model. The [statement](https://github.com/RattleSQL/RattleSQL/issues/4) is a draft.
+    [Repair](docs/transactions.md#however-often-the-power-goes) survives any number of kills and power cuts.
     Isolate both [varint failures](docs/varint.md) for [#794](https://github.com/rattle-foundation/rattle/issues/794).
   - [Installed drivers](bindings/README.md#stop-and-retry-a-query) survive SQLite recovery, a blocked commit,
     retry, rollback and [WAL mode changes](bindings/README.md#when-is-it-safe-to-retry). ABI policy remains open.

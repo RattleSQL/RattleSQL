@@ -3,16 +3,18 @@
 
 from Prim.Native.Nat use suc, zero, ℕ
 from RattleDisk.Disk use
-    AfterCrash, AtEveryPoint, Bytes, Crash, Disk, Name, SomeVersion, Survives, content, create,
-    names_of, read, run, same, settled, sync_file, sync_folder, unlink, write
-from RattleDisk.Lemmas use all_is_kept, any_version_survives, is_last_version
-from RattleSqlDisk.Commit use Edit, Safe, Start, commit, commit_is_safe, put
+    Action, AfterCrash, AtEveryPoint, Bytes, Crash, Disk, Name, SomeVersion, Survives, content,
+    create, names_of, read, run, same, settled, sync_file, sync_folder, unlink, write
+from RattleDisk.Lemmas use all_is_kept, any_version_survives, is_first_version, is_last_version
+from RattleSqlDisk.Commit use Edit, Safe, Start, commit, commit_is_safe, edited_all, put
+from RattleSqlDisk.Recover use
+    Clean, Enough, one_repair_is_enough, power_cut, repair_of, repairing, working
 from native.List use get_or, replicate
 from std.Bool use cond
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use none, some
-from std.Path use refl, ◌≡◌
+from std.Path use Path, refl, ◌≡◌
 
 abbrev database : Name
 database = [ 1 ]
@@ -96,3 +98,98 @@ it_can_happen = record {
 -- Titan has paid, Europa has nothing, and no journal says so. 40 credits are gone.
 pub the_money_is_gone : (read lost 0 database ≡ some [ 30, 30 ]) × (read lost 0 journal ≡ none)
 the_money_is_gone = (refl, refl)
+
+-- ---- Two power cuts
+
+-- The journal holds both bytes.
+abbrev saved : List (ℕ × ℕ)
+saved = [ (0, 1), (1, 1) ]
+
+holds_enough : Enough [ 70, 30 ] saved transfer
+holds_enough zero lt = inl (inl (omega, omega))
+holds_enough (suc zero) lt = inl (inr (inl (omega, omega)))
+holds_enough (suc (suc i)) lt = absurd (omega lt)
+
+sent : Path Bytes [ 30, 70 ] (edited_all [ 70, 30 ] transfer)
+unfolding replicate
+sent = refl
+
+abbrev calls_so_far : List Action
+calls_so_far = [ create 0 journal, write 1 1 [ 70, 30 ], sync_file 1, write 1 0 [ 217 ],
+    sync_file 1, sync_folder 0, write 0 0 [ 30 ] ]
+
+-- Titan has paid and the power goes. The repair gives Titan's credits back, and the power goes again.
+-- Whatever the second cut leaves, one more repair ends with 70 and 30 or with 30 and 70.
+pub twice : (first : Disk)
+    → Crash (run before calls_so_far) first
+    → (done_ left : List Action)
+    → repair_of 0 0 database journal refl
+        [ 70, 30 ]
+        [ 30, 70 ]
+        216
+        [ 70, 30 ]
+        saved
+        (omega, (omega, tt))
+        first
+      ≡ done_ ++ left
+    → (second : Disk) → Crash (run first done_) second
+    → Clean 0 0 database journal refl
+        [ 70, 30 ]
+        [ 30, 70 ]
+        216
+        [ 70, 30 ]
+        saved
+        (omega, (omega, tt))
+        (run second (
+          repair_of 0 0 database journal refl
+            [ 70, 30 ]
+            [ 30, 70 ]
+            216
+            [ 70, 30 ]
+            saved
+            (omega, (omega, tt))
+            second))
+twice first crash done_ left e second again =
+    one_repair_is_enough 0 0 database journal refl [ 70, 30 ] [ 30, 70 ] 216 [ 70, 30 ] saved
+      (omega, (omega, tt)) transfer sent omega holds_enough before starts second
+      (power_cut (repairing (power_cut (working calls_so_far _ refl) crash) done_ left e) again)
+
+-- ---- A repair without its sync
+
+-- Only the debit is on the disk, beside the whole journal.
+abbrev halfway : Disk
+halfway = record {
+  files = λ n. settled (elim n [ zero ↦ [ 30, 30 ] | suc _ ↦ [ 217, 70, 30 ] ]);
+  folders = λ _. record {
+    synced = λ name. cond (same journal name) (some 1) (cond (same database name) (some 0) none);
+    later = [];
+  };
+  next = 2;
+}
+
+-- The calls of `repair`, but for the sync of the database.
+abbrev hasty : Disk
+hasty = run halfway [ write 0 0 [ 70 ], write 0 1 [ 30 ], unlink 0 journal, sync_folder 0 ]
+
+abbrev lost_again : Disk
+lost_again = record {
+  files = λ n. settled (hasty.files n).synced;
+  folders = λ n. record { synced = names_of (hasty.folders n); later = [] };
+  next = hasty.next;
+}
+
+pub it_can_happen_to_a_repair : Crash hasty lost_again
+it_can_happen_to_a_repair = record {
+  left_of = λ n. (hasty.files n).synced;
+  survives = λ n. any_version_survives (hasty.files n) _ (is_first_version _ (hasty.files n).later);
+  files = λ n. refl;
+  names = λ n. names_of (hasty.folders n);
+  kept = λ n. all_is_kept (hasty.folders n).synced (hasty.folders n).later;
+  folders = λ n. refl;
+  next = refl;
+}
+
+-- The payment stays half done, and the journal that could undo it is gone.
+pub the_repair_loses_it :
+    (read lost_again 0 database ≡ some [ 30, 30 ]) × (read lost_again 0 journal ≡ none)
+the_repair_loses_it = (refl, refl)
