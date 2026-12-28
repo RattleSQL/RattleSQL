@@ -278,12 +278,14 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Share render_calendar between text and Unix inputs. Check disputed_century against the March-based
   year of January 1, using Thursday’s year for ISO weeks. Keep test_unix_calendar_century.
   Refuse conflicting negative century conversions in both. Check test_datetime_negative_century.
-  Share epoch_seconds with unixepoch(). Keep its integer key distinct from %s text in grouping,
+  Share epoch_seconds with unixepoch(). Keep INTEGER and REAL keys distinct from %s text in grouping,
   ordering and numeric filters. Parse the modifier before numeric bounds, including derived columns.
   Check test_unixepoch_integer and test_unixepoch_offsets. For explicit Unix input, validate the
   integer before shifting and the result afterward. Keep test_unixepoch_then_shift for both edges.
-  Normalize hour 24 before rendering %s. Drop fractions before subtracting the epoch so the last
+  Normalize hour 24 before rendering %s. Without subsec, drop fractions before subtracting the epoch so the last
   millisecond of 1969 returns text "-1". Keep %s distinct from %S in test_strftime_epoch_seconds.
+  With subsec, compute signed integer milliseconds before dividing once or formatting the magnitude.
+  Check -0.001 and the REAL type of 0.0 in test_fractional_epoch.
   Carry milliseconds separately through whole-second shifts. For %f, check Julian rounding at each
   half millisecond. For whole seconds only the last half millisecond of the second matters.
   Keep test_strftime_milliseconds and test_strftime_fraction_digits across midnight and the Unix epoch.

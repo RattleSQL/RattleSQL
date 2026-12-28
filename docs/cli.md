@@ -1561,7 +1561,7 @@ returns `2025-03`. Bind the timestamp as an integer.
 ### Filter by Unix seconds
 
 Which invoices fall inside a log window covering March 31, 2025 UTC?
-Bind both ends as integers. `unixepoch()` returns whole seconds, so 2 sorts before 10.
+Bind both ends as integers. By default `unixepoch()` returns whole seconds, so 2 sorts before 10.
 
 ```sql
 SELECT InvoiceId, unixepoch(InvoiceDate) AS seconds
@@ -1571,7 +1571,7 @@ ORDER BY unixepoch(InvoiceDate), InvoiceId;
 ```
 
 Invoices 350 and 351 both return 1743379200. The bounds include midnight
-and the last second of the day. Use the next example for text output.
+and the last second of the day. Use [formatted seconds](#export-unix-seconds) for text output.
 
 ### Invoice due times
 
@@ -1604,6 +1604,29 @@ ORDER BY InvoiceId;
 Invoices 350 and 351 both return `'1743379200'`. Bind the log value as
 text for this comparison. Lowercase `%s` counts whole seconds since 1970.
 Uppercase `%S` gives the second within the minute, here `'00'`.
+
+### Fractional Unix seconds
+
+To sort by time and export a label with three decimal places, request
+both forms of [fractional seconds](dialect.md#subsecond-modifiers).
+
+```sql
+SELECT InvoiceId, unixepoch(InvoiceDate, 'subsec') AS seconds,
+       strftime('%s', InvoiceDate, 'subsecond') AS label
+FROM Invoice
+WHERE unixepoch(InvoiceDate, 'subsecond') BETWEEN 1743379200 AND 1743465599
+ORDER BY InvoiceId;
+```
+
+Invoices 350 and 351 both return the number `1743379200.0` and the text
+`'1743379200.000'`. For a timestamp just before 1970, compare the two
+numeric results directly.
+
+```sql
+SELECT unixepoch('1969-12-31 23:59:59.999'),
+       unixepoch('1969-12-31 23:59:59.999', 'subsec');
+-- -1, -0.001
+```
 
 ### Match an event by day
 

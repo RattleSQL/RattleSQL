@@ -519,8 +519,7 @@ also check all 1,000 millisecond values across a minute boundary.
 three fractional digits. Either spelling works with either function.
 You can add one whole day, hour, minute or second shift in either order.
 For integer Unix seconds, put `'unixepoch'` first and precision second.
-Implicit clock reads, finer input precision and fractional `unixepoch()`
-results remain unsupported.
+Implicit clock reads and finer input precision remain unsupported.
 
 With precision alone, SQLite retains the written date even after day 28.
 For example, `datetime('2024-02-29 24:00', 'subsec')` returns
@@ -555,7 +554,7 @@ All 18 [calendar formats](#invoice-labels) also accept Unix seconds.
 as text. It accepts the same inputs as `time()`, including Julian days.
 Use `'unixepoch'` for integer seconds. A timestamp one millisecond before
 1970 returns `'-1'`. Hour 24 advances the date once, so
-`1969-12-31 24:00` returns `'0'`. The reader rejects `subsec`, clock reads,
+`1969-12-31 24:00` returns `'0'`. The reader rejects clock reads,
 fractions finer than milliseconds and disputed negative-century inputs.
 Text ordering of these results can differ from chronological order.
 
@@ -565,6 +564,18 @@ An optional [whole day, hour, minute or second shift](cli.md#invoice-due-times)
 applies in UTC before the range check. A number means a Julian day unless the
 first modifier is `'unixepoch'`, which requires integer seconds as above.
 A NULL modifier returns NULL. Fractional shifts and implicit clock reads are unsupported.
+
+For [fractional Unix seconds](cli.md#fractional-unix-seconds), add `'subsec'` or
+`'subsecond'`. The same [modifier rules](#subsecond-modifiers) apply.
+`unixepoch()` returns REAL even for whole seconds, while `strftime('%s', …)`
+returns text with three decimal places. The final millisecond of 1969
+returns −0.001 and `'-0.001'`, respectively. The reader still requires
+integer input for the `'unixepoch'` modifier.
+
+Outside the fixed sample, `make turso-compare` checks two Chinook queries
+(356 rows) and four timestamp queries (38 rows) against SQLite through
+the CLI, Python, Node and pyturso 0.8.4. The [engine tests](../tests/test_functions.py)
+also compare all 1,000 milliseconds in the second before 1970.
 
 SQLite versions disagree on some negative years. For Unix timestamp
 `-156805121932` (January 16, year −2999), SQLite 3.46.1 gives day 015

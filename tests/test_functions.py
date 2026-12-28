@@ -369,7 +369,7 @@ class Functions(DatabaseCase):
         for arg in ("", "'now'", "'subsec'", "'-0200-03-01'", "'23:59:59.9995'", "x'31'", "0,'auto'"):
             self.cli(f"SELECT unixepoch({arg})", error=True)
         self.cli("SELECT unixepoch(s),count(*) FROM t GROUP BY strftime('%s',s)", error=True)
-        self.cli("SELECT unixepoch(s,'subsec') FROM t WHERE id<0", error=True)
+        self.cli("SELECT unixepoch(s,'subsecs') FROM t WHERE id<0", error=True)
 
     def test_strftime_epoch_seconds(self):
         # Turso's strftime-seconds-since-epoch and strftime-at-1-millisecond-before-epochtime.
@@ -386,9 +386,34 @@ class Functions(DatabaseCase):
                      "SELECT strftime('%s',max(s)) FROM t WHERE id<3",
                      "SELECT id,strftime('%s',lag(s) OVER (ORDER BY id)) FROM t ORDER BY id",
                      "SELECT strftime('%s',-1,'unixepoch'),strftime('%s',253402300800,'unixepoch')")
-        for arg in ("'now'", "'-0200-03-01'", "'23:59:59.9995'", "x'31'", "0,'subsec'"):
+        for arg in ("'now'", "'-0200-03-01'", "'23:59:59.9995'", "x'31'", "0,'subsecs'"):
             self.cli(f"SELECT strftime('%s',{arg})", error=True)
         self.cli("SELECT strftime('%s',s),count(*) FROM t GROUP BY strftime('%S',s)", error=True)
+
+    def test_fractional_epoch(self):
+        # Turso unixepoch-with-subsec and strftime-with-subsec, plus both sides of zero.
+        stamps = ["2023-05-18 15:30:45.123", "2000-01-01 12:00:00.123", "1969-12-31 23:59:59.999",
+                  "1970-01-01 00:59:59.999+01:00", "1969-12-31 24:00", "1970-01-01 00:00:00.001",
+                  "9999-12-31 23:59:59.999", "24:59:59.001", 0, 2440587.5, 2459717.08070103, None, "bad"]
+        stamps.extend(f"1969-12-31 23:59:59.{n:03}" for n in range(1000))
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(stamps)))
+        self.compare("SELECT id,unixepoch(s,'SubSec'),strftime('%s',s,'subsecond') FROM t ORDER BY id",
+                     "SELECT id,unixepoch(s,'-1 second','subsec'),strftime('%s',s,'subsec','+1 second') "
+                     "FROM t ORDER BY id",
+                     "SELECT unixepoch(s,'subsec') AS ts,count(*) FROM t GROUP BY 1 ORDER BY 1",
+                     "SELECT id FROM t WHERE unixepoch(s,'subsecond')<0 ORDER BY unixepoch(s,'subsec'),id",
+                     "SELECT id,unixepoch(lag(s) OVER (ORDER BY id),'subsec') FROM t ORDER BY id",
+                     "SELECT unixepoch(-1,'unixepoch','subsec'),strftime('%s',0,'unixepoch','subsec')",
+                     "SELECT typeof(unixepoch(0,'subsec')),typeof(strftime('%s',0,'subsecond'))")
+        row = json.loads(self.cli("SELECT unixepoch(s),unixepoch(s,'subsec'),strftime('%s',s,'subsec') "
+                                  "FROM t WHERE id=4"))
+        self.assertEqual(row, [0, 0.0, "0.000"])
+        self.assertEqual(list(map(type, row)), [int, float, str])
+        for arg in ("'now'", "'subsecond'", "'12:00:00.1234'", "2440587.500000006", "x'31'"):
+            self.cli(f"SELECT unixepoch({arg},'subsec')", error=True)
+            self.cli(f"SELECT strftime('%s',{arg},'subsec')", error=True)
+        self.cli("SELECT unixepoch(s,'subsec'),count(*) FROM t GROUP BY unixepoch(s)", error=True)
+        self.cli("SELECT unixepoch(1.25,'unixepoch','subsec')", error=True)
 
     def test_subsec(self):
         stamps = ["2023-05-18 15:30:45.123", "2024-01-15 12:30:45.123", "-0001-01-01 00:00:00.009",

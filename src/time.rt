@@ -11,10 +11,10 @@ pub enum Clock {
     Fraction, FullFraction, DateFraction(bool, bool), // T separator and trailing Z
     SpaceHour, Hour12, SpaceHour12, UpperPeriod, LowerPeriod,
     Hour, Minute, Second, EpochSeconds, Short, Full, DateMinute, DateSecond, IsoSecond,
-    Date, IntegerEpoch, Time, DateTime, TimeMillis, DateTimeMillis,
+    Date, IntegerEpoch, RealEpoch, TextEpochMillis, Time, DateTime, TimeMillis, DateTimeMillis,
 }
 
-// Both epoch outputs normalize hour 24, even without a modifier.
+// All epoch outputs normalize hour 24, even without a modifier.
 pub const INTEGER_EPOCH: Shift = Shift::ClockLabel(Clock::IntegerEpoch);
 pub const TIME: Shift = Shift::ClockLabel(Clock::Time);
 pub const DATETIME: Shift = Shift::ClockLabel(Clock::DateTime);
@@ -36,6 +36,8 @@ fn precision(base: Shift, text: &str) -> Option<Shift> {
         _ => return None,
     };
     let label = match format {
+        Clock::IntegerEpoch => Clock::RealEpoch,
+        Clock::EpochSeconds => Clock::TextEpochMillis,
         Clock::Time => Clock::TimeMillis,
         Clock::DateTime => Clock::DateTimeMillis,
         _ => return None,
@@ -87,7 +89,8 @@ pub fn second_modifier(base: Shift, modifier: Value) -> Check<Shift> {
     let error = "unsupported pair of clock modifiers";
     if let Value::Text(text) = &modifier {
         if let Some(label) = precision(base, text) { return Ok(label); }
-        if let Shift::ClockLabel(format @ (Clock::TimeMillis | Clock::DateTimeMillis)) = base {
+        if let Shift::ClockLabel(format @ (Clock::TimeMillis | Clock::DateTimeMillis |
+                                            Clock::RealEpoch | Clock::TextEpochMillis)) = base {
             return Ok(Shift::ShiftedClock(format, whole_seconds(text)?));
         }
     }
@@ -119,11 +122,13 @@ fn read_clock(cell: &Cell<'_>, mode: Reading, shift: Option<i64>,
               written: &mut Option<Civil>) -> Check<Option<(i64, i64, i64)>> {
     // An explicit zero normalizes hour 24. Epoch outputs always need the normalized instant.
     let offset = match mode {
-        Reading::Display(Clock::EpochSeconds | Clock::IntegerEpoch) => Some(shift.unwrap_or(0)),
+        Reading::Display(Clock::EpochSeconds | Clock::IntegerEpoch | Clock::RealEpoch |
+                         Clock::TextEpochMillis) => Some(shift.unwrap_or(0)),
         _ => shift,
     };
     let fractional = matches!(mode, Reading::Display(Clock::Fraction | Clock::FullFraction |
-        Clock::TimeMillis | Clock::DateTimeMillis | Clock::DateFraction(_, _)));
+        Clock::RealEpoch | Clock::TextEpochMillis | Clock::TimeMillis | Clock::DateTimeMillis |
+        Clock::DateFraction(_, _)));
     let reading = match cell {
         Cell::Null => None,
         Cell::Integer(n) => julian(*n as f64, offset, fractional)?,
@@ -150,7 +155,8 @@ fn read_clock(cell: &Cell<'_>, mode: Reading, shift: Option<i64>,
                 }
                 let converts_date = match mode {
                     Reading::Display(format) => matches!(format, Clock::EpochSeconds | Clock::IntegerEpoch |
-                        Clock::Date | Clock::DateTime | Clock::DateTimeMillis |
+                        Clock::RealEpoch | Clock::TextEpochMillis | Clock::Date | Clock::DateTime |
+                        Clock::DateTimeMillis |
                         Clock::DateMinute | Clock::DateSecond | Clock::IsoSecond |
                         Clock::DateFraction(_, _))
                         && (offset.is_some() || !input.early_day || matches!(result, Some((_, _, false)))),
@@ -222,6 +228,14 @@ fn render_clock(format: Clock, jd: i64, n: i64, millis: i64, written: Option<Civ
             let suffix = if zulu { "Z" } else { "" };
             format!("{:04}-{:02}-{:02}{}{:02}:{:02}:{:02}.{:03}{}",
                     year, month, day, sep, hour, minute, second, millis, suffix)
+        }
+        Clock::RealEpoch | Clock::TextEpochMillis => {
+            // Like Turso's unixepoch-with-subsec, subtract in integer milliseconds.
+            // The entire Julian range fits exactly in f64 before this single division.
+            let ms = epoch_seconds(jd, n) * 1000 + millis;
+            if format == Clock::RealEpoch { return Ok(Value::Real(ms as f64 / 1000.0)); }
+            let sign = if ms < 0 { "-" } else { "" };
+            format!("{}{}.{:03}", sign, ms.abs() / 1000, ms.abs() % 1000)
         }
         Clock::IntegerEpoch => return Ok(Value::Integer(epoch_seconds(jd, n))),
         Clock::EpochSeconds => epoch_seconds(jd, n).to_string(),

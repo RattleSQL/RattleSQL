@@ -305,6 +305,16 @@ def clock_reports(app, env, node, wheel, music, path):
     if check(app, env, node, wheel, "Numeric invoices", music, numeric) != 356:
         raise ValueError("changed numeric invoices")
 
+    precise_invoices = [
+        ("range", "SELECT InvoiceId,unixepoch(InvoiceDate,?) AS seconds,strftime(?,InvoiceDate,?) AS label "
+         "FROM Invoice WHERE unixepoch(InvoiceDate,?) BETWEEN ? AND ? ORDER BY InvoiceId",
+         ["subsec", "%s", "subsecond", "subsecond", 1743379200, 1743465599]),
+        ("totals", "SELECT unixepoch(InvoiceDate,?,?) AS cutoff,count(*) AS n FROM Invoice GROUP BY 1 ORDER BY 1",
+         ["-1 second", "subsec"]),
+    ]
+    if check(app, env, node, wheel, "Precise invoices", music, precise_invoices) != 356:
+        raise ValueError("changed fractional invoice seconds")
+
     due = [
         ("totals", "SELECT unixepoch(InvoiceDate,?) AS due,count(*) AS n FROM Invoice GROUP BY 1 ORDER BY 1",
          ["+30 days"]),
@@ -435,6 +445,17 @@ def clock_reports(app, env, node, wheel, music, path):
         db.execute("CREATE TABLE historical(id INTEGER PRIMARY KEY,stamp TEXT)")
         db.execute("INSERT INTO historical VALUES(1,'-0001-06-15 12:30:45')")
         db.commit()
+    epoch_cases = [
+        ("ticks", "SELECT id,unixepoch(stamp,?) AS seconds,strftime(?,stamp,?) AS label FROM ticks ORDER BY id",
+         ["subsec", "%s", "subsecond"]),
+        ("shift", "SELECT id,unixepoch(stamp,?,?) AS seconds,strftime(?,stamp,?,?) AS label FROM ticks ORDER BY id",
+         ["+1 second", "subsecond", "%s", "subsec", "+1 second"]),
+        ("zero", "SELECT unixepoch(prior,?) AS before_epoch,unixepoch(midnight,?) AS at_epoch,"
+         "strftime(?,prior,?) AS label FROM boundary", ["subsec", "subsecond", "%s", "subsec"]),
+        ("seconds", "SELECT id,unixepoch(stamp,?,?) AS seconds FROM epochs ORDER BY id", ["unixepoch", "subsec"]),
+    ]
+    if check(app, env, node, wheel, "Fractional epoch", path, epoch_cases) != 38:
+        raise ValueError("changed fractional epoch results")
     precise = [(fn, f"SELECT id,{fn}(stamp,?) AS label,{fn}(stamp,?,?) AS shifted "
                 "FROM ticks ORDER BY id", ["subsec", "+1 second", "subsecond"]) for fn in ("time", "datetime")]
     precise.append(("epoch", "SELECT id,datetime(stamp,?,?) AS issued FROM epochs ORDER BY id",
