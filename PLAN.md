@@ -19,24 +19,23 @@ wrong answers. Add SQL syntax only when an application or an issue needs it, and
 on disposable files. Existing-file and receipt modes remain restricted to the canonical items fixture
 until journal recovery, same-size updates and locking pass and the owner approves a release.
 
-**Next action.** Model the calls of `undo` in transactions/src/recovery.rt after a crash with a complete
-journal. Start with the fixed transfer in transactions/disk/Transfer.antt. Show that every interruption
-leaves the old database or its complete journal. Keep the missing-sync control. Run make disk-proof fault-test.
+**Next action.** Recover any journal. `restore` in [recovery.rt](transactions/src/recovery.rt) needs the plan or a
+receipt today. Take the page size, page count and records from the journal itself and check every checksum
+first. Compare bytes with SQLite on journals that SQLite wrote, with one segment and several, on private
+copies of ordinary schemas. Run make crash-test crash-verify. Keep the calls and their order as they are.
+
+**Taken.** The proof that repair survives any number of interruptions, for any page plan and truncation, is being
+written in transactions/disk/Recover.antt outside the hourly run. Leave transactions/disk alone until it lands.
 
 **Queue.** When the next action is done, move the top item up and make it concrete. Split anything too big for
 one run. Add a discovery where it belongs in the order. Skip an item only if it is blocked, and say by what.
 
-1. Extend interrupted recovery to arbitrary page plans and truncation. Prove that replaying a journal
-   with every changed page gives the old bytes. That is the premise of `reopened` in Commit.antt.
-2. Recover any journal. `restore` needs the plan or a receipt today. Take the page size, page count and records from
-   the journal itself and check every checksum first. Compare bytes with SQLite on journals that SQLite wrote,
-   with one segment and several, on private copies of ordinary schemas.
-3. Change one value in place. Start with a closed table that SQLite created, a rowid and a new value of the same
+1. Change one value in place. Start with a closed table that SQLite created, a rowid and a new value of the same
    stored size. Only that leaf and the header counters may change. Refuse indexed columns, overflow, triggers
    and WAL. Check the rows and integrity in SQLite, compare all other bytes and kill it at every step.
-4. Take SQLite's locks around that update. Return busy to a live SQLite reader or writer, and let it win.
+2. Take SQLite's locks around that update. Return busy to a live SQLite reader or writer, and let it win.
    Recheck the change counter under the lock. Extend make cursor-demo and test_existing.py.
-5. Offer it from Python as an experimental call on an existing file. Prepare v0.3 and ask the owner to release it.
+3. Offer it from Python as an experimental call on an existing file. Prepare v0.3 and ask the owner to release it.
 
 ## SQLite replacement gates
 
