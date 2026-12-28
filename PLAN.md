@@ -30,9 +30,9 @@ one run. Add a discovery where it belongs in the order. Skip an item only if it 
 1. Join two proofs. `journal_action` in [wire](wire/src/lib.rt) decides page by page what to save. `Enough` in
    [Recover.antt](transactions/disk/Recover.antt) needs every changed byte saved. Prove that the plan it makes for
    two page-aligned images meets `Fits` and `Enough`. Trace a growing and a shrinking repair as in Traces.antt.
-2. Change one value in place. Start with a closed table that SQLite created, a rowid and a new value of the same
-   stored size. Only that leaf and the header counters may change. Refuse indexed columns, overflow, triggers
-   and WAL. Check the rows and integrity in SQLite, compare all other bytes and kill it at every step.
+2. Save an edit of any length. [One value of the same size](docs/transactions.md#changing-a-file-that-sqlite-made)
+   already matches SQLite byte for byte. Rebuild the leaf when the size changes and still fits. Move cells, never
+   other rows' contents. Then allow an indexed column by editing that index in the same commit. Keep the refusals.
 3. Take SQLite's locks around that update. Return busy to a live SQLite reader or writer, and let it win.
    Recheck the change counter under the lock. Extend make cursor-demo and test_existing.py.
 4. Offer it from Python as an experimental call on an existing file. Prepare v0.3 and ask the owner to release it.

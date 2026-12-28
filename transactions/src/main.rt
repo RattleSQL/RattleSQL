@@ -8,6 +8,7 @@ mod native;
 mod recovery;
 mod receipt;
 mod shared;
+mod update;
 mod wal;
 
 use images::{Check, PAGE};
@@ -95,6 +96,19 @@ fn run() -> Check<()> {
         // The observer must retain this receipt before acknowledging. No
         // database page or journal has been written at this checkpoint.
         checkpoint(&format!("receipt {} {}", receipt::sum(&plan.before)?, receipt::sum(&plan.after)?))?;
+        return persist(&dir, &db, &plan, mode == "rollback");
+    }
+    if args.len() == 4 && args[2] == "update" && (mode == "commit" || mode == "rollback") {
+        let dir = File::open(".").map_err(|_| "cannot open directory")?;
+        sidecars(false)?;
+        let (db, _) = recovery::open(DB, true, 16384 * PAGE)?;
+        checkpoint("ready")?;
+        exclusive(&db)?;
+        // A peer can commit or die while we wait. Look again under the lock.
+        sidecars(false)?;
+        let actual = recovery::read_database(&db, 16384 * PAGE)?;
+        let Some(plan) = update::plan(&actual, &args[3])? else { return checkpoint("unchanged"); };
+        checkpoint("locked")?;
         return persist(&dir, &db, &plan, mode == "rollback");
     }
     let existing = args.len() >= 4 && args[2] == "existing";

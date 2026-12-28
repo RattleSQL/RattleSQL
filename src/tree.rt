@@ -5,7 +5,7 @@ use crate::pager::Snapshot;
 use crate::Check;
 use crate::filter::{Number, Step, Test, qualifies};
 use crate::format::{be16, be32, varint};
-use crate::record::{Row, Value, record};
+use crate::record::{Row, Value, record, width};
 
 // Completing a derived page is successful. Keep it distinct from a
 // public callback error or a progress cancellation and return all work.
@@ -342,6 +342,51 @@ impl TablePage {
         }
         payload(scan, &cell[at..], len, Some(id))
     }
+}
+
+// One stored field, as offsets from the start of the file.
+pub struct Place { pub tag_at: usize, pub tag: u64, pub body: usize, pub width: usize }
+
+// Descend to a rowid and walk its record header to a physical slot. Only a
+// record that lies whole on its leaf has a place that an update can use.
+pub fn place(db: &Snapshot, root: u32, id: i64, slot: usize) -> Check<Option<Place>> {
+    let mut n = root;
+    for _ in 0..33 {
+        let page = TablePage::parse(db.page(n)?, n)?;
+        let i = lower_bound(&page.bytes, page.slots, page.cells, page.inner, id)?;
+        if page.inner {
+            n = page.child(i)?;
+            continue;
+        }
+        if i == page.cells { return Ok(None); }
+        let cell = cell_at(&page.bytes, page.slots, page.cells, i)?;
+        let mut at = 0;
+        let len = varint(cell, &mut at)? as usize;
+        if varint(cell, &mut at)? as i64 != id { return Ok(None); }
+        if wire::local_payload(db.header.usable, len) != len { return Err("the row uses overflow pages"); }
+        if len > cell.len() - at { return Err("truncated local payload"); }
+        let record = &cell[at..at + len];
+        let start = (n as usize - 1) * db.header.size + be16(&page.bytes, page.slots + i * 2) as usize + at;
+        let mut pos = 0;
+        let header = varint(record, &mut pos)? as usize;
+        if header < pos || header > len { return Err("invalid record header"); }
+        let mut body = header;
+        let mut field = 0;
+        while pos < header {
+            let tag_at = pos;
+            let tag = varint(&record[..header], &mut pos)?;
+            let size = width(tag)?;
+            if size > len - body { return Err("short record body"); }
+            if field == slot {
+                return Ok(Some(Place { tag_at: start + tag_at, tag, body: start + body, width: size }));
+            }
+            body += size;
+            field += 1;
+        }
+        // ADD COLUMN leaves older records short. The default lives in the schema.
+        return Err("the row was written before this column existed");
+    }
+    Err("table too deep")
 }
 
 fn visit<F: FnMut(Row) -> Check<Flow>>(

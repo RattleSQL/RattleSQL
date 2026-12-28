@@ -39,7 +39,7 @@ pub struct Row {
     pub fields: Vec<Value>,
 }
 
-fn width(tag: u64) -> Check<usize> {
+pub fn width(tag: u64) -> Check<usize> {
     match tag {
         0 | 8 | 9 => Ok(0),
         1..=4 => Ok(tag as usize),

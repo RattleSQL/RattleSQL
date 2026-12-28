@@ -1,0 +1,116 @@
+// Replace one stored value with another of the same size. The record, its cell
+// and the page keep their layout, so nothing else in the file has to move.
+// This finds the bytes and says no to everything that would need more. It
+// writes nothing. The caller owns the image, the change counter and the commit.
+use crate::{Check, Database, Value, find_table, schema, tree};
+use crate::token::Tokens;
+
+// Offsets from the start of the file, each with its new bytes.
+pub struct Patch { pub writes: Vec<(usize, Vec<u8>)> }
+
+struct Request { table: String, column: String, value: Value, key: String, id: i64 }
+
+fn integer(t: &mut Tokens<'_>) -> Check<i64> {
+    let negative = t.eat("-");
+    let digits = t.next()?;
+    if !digits.bytes().all(|b| b.is_ascii_digit()) { return Err("expected an integer or a string"); }
+    // Parse the sign with the magnitude so that i64::MIN never needs negation.
+    let text = if negative { format!("-{}", digits) } else { digits.to_string() };
+    text.parse::<i64>().map_err(|_| "integer out of range")
+}
+
+fn parse(query: &str) -> Check<Request> {
+    let mut t = Tokens { rest: query };
+    t.expect("update")?;
+    let table = t.name()?;
+    t.expect("set")?;
+    let column = t.name()?;
+    t.expect("=")?;
+    let quoted = t.rest.trim_start_matches(|c: char| c.is_ascii_whitespace()).starts_with('\'');
+    let value = if quoted { Value::Text(t.literal()?) } else { Value::Integer(integer(&mut t)?) };
+    t.expect("where")?;
+    let key = t.name()?;
+    t.expect("=")?;
+    let id = integer(&mut t)?;
+    t.end()?;
+    Ok(Request { table, column, value, key, id })
+}
+
+// The number of body bytes that SQLite uses for an integer other than 0 and 1.
+fn width(n: i64) -> usize {
+    for bytes in [1usize, 2, 3, 4, 6] {
+        let limit = 1i64 << (8 * bytes - 1);
+        if n >= -limit && n < limit { return bytes; }
+    }
+    8
+}
+
+// Anything else that depends on the column would also have to change. Compare
+// spellings and refuse too much rather than miss a use inside an expression.
+fn dependents(rows: &[crate::Row], table: &str, column: &str) -> Check<()> {
+    if column.bytes().any(|b| b"\"`[]".contains(&b)) { return Err("unsupported column name"); }
+    let wanted = column.to_ascii_lowercase();
+    for row in rows {
+        let [Value::Text(kind), _, Value::Text(owner), _, sql] = &row.fields[..] else {
+            return Err("unexpected schema record");
+        };
+        if !owner.eq_ignore_ascii_case(table) { continue; }
+        if kind == "trigger" { return Err("the table has a trigger"); }
+        if kind == "index" {
+            let Value::Text(ddl) = sql else { return Err("the table has a UNIQUE or PRIMARY KEY index"); };
+            if ddl.to_ascii_lowercase().contains(&wanted) { return Err("an index uses this column"); }
+        }
+    }
+    Ok(())
+}
+
+impl Database {
+    // UPDATE table SET column = value WHERE key = integer
+    pub fn update(&self, query: &str) -> Check<Patch> {
+        let ask = parse(query)?;
+        if ask.table.to_ascii_lowercase().starts_with("sqlite_") { return Err("cannot change a system table"); }
+        let (root, ddl) = find_table(&self.schema, &ask.table)?;
+        dependents(&self.schema, &ask.table, &ask.column)?;
+        let lower = ddl.to_ascii_lowercase();
+        // The words can sit in a name or a string. Then this refuses a harmless update.
+        if lower.contains("check") { return Err("the table has a CHECK constraint"); }
+        if lower.contains("references") { return Err("the table has a foreign key"); }
+        let layout = schema::columns(ddl)?;
+        if layout.leading.is_some() { return Err("WITHOUT ROWID tables are unsupported"); }
+
+        let named = |name: &str| layout.cols.iter().position(|c| c.name.eq_ignore_ascii_case(name));
+        match named(&ask.key) {
+            Some(i) => if !layout.cols[i].alias { return Err("WHERE needs the INTEGER PRIMARY KEY or rowid"); },
+            None => if !["rowid", "oid", "_rowid_"].iter().any(|w| ask.key.eq_ignore_ascii_case(w)) {
+                return Err("unknown column in WHERE");
+            },
+        }
+        let col = &layout.cols[named(&ask.column).ok_or("unknown column in SET")?];
+        if col.alias { return Err("changing a rowid would move the row"); }
+        let place = tree::place(&self.db, root, ask.id, col.stored)?.ok_or("no such row")?;
+
+        let mut writes = Vec::new();
+        match (&ask.value, place.tag) {
+            (Value::Integer(n), 1..=6 | 8 | 9) => {
+                // Affinity would store 7 as 7.0 or '7' here.
+                if col.real || col.text { return Err("an integer would change type in this column"); }
+                if place.width == 0 {
+                    if *n != 0 && *n != 1 { return Err("the new value needs more space"); }
+                    writes.push((place.tag_at, vec![8 + *n as u8]));
+                } else {
+                    // Schema formats before 4 store 0 and 1 in a byte too.
+                    if width(*n) != place.width { return Err("the new value has a different size"); }
+                    writes.push((place.body, n.to_be_bytes()[8 - place.width..].to_vec()));
+                }
+            }
+            (Value::Text(s), tag) if tag >= 13 && tag % 2 == 1 => {
+                // Text that looks like a number changes under numeric affinity.
+                if !col.text && !col.byte_equality { return Err("text can change type in this column"); }
+                if s.len() != place.width { return Err("the new value has a different size"); }
+                writes.push((place.body, s.as_bytes().to_vec()));
+            }
+            _ => return Err("the new value has a different type"),
+        }
+        Ok(Patch { writes })
+    }
+}

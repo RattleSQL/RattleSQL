@@ -1,0 +1,32 @@
+// UPDATE one value in a table that SQLite created. The engine finds the bytes.
+// Every other byte of the image stays, apart from the counters on page one.
+use engine::Database;
+use images::{Check, PAGE};
+use crate::changes::Changes;
+use crate::journal::word;
+
+// None means that the row already holds this value. SQLite then writes nothing,
+// not even its change counter.
+pub fn plan(image: &[u8], query: &str) -> Check<Option<Changes>> {
+    if image.len() < PAGE || image.len() % PAGE != 0 || image[16..18] != [16, 0] || image[20] != 0 {
+        return Err("need 4096-byte pages without reserved space");
+    }
+    let version = word(image, 24);
+    if version == 4294967295 { return Err("unsupported change counter"); }
+    let patch = Database::from_image(image.to_vec())?.update(query)?;
+    let mut after = image.to_vec();
+    for (at, bytes) in &patch.writes { after[*at..*at + bytes.len()].copy_from_slice(bytes); }
+    if after == image { return Ok(None); }
+    // SQLite trusts the page count at 28 only if both counters agree.
+    let counter = (version + 1).to_be_bytes();
+    after[24..28].copy_from_slice(&counter);
+    after[28..32].copy_from_slice(&((image.len() / PAGE) as u32).to_be_bytes());
+    after[92..96].copy_from_slice(&counter);
+    // Read the result back through the B-tree. The same request must land on
+    // the same bytes, and they must hold the new value.
+    let again = Database::from_image(after.to_vec())?.update(query)?;
+    for (at, bytes) in &again.writes {
+        if &after[*at..*at + bytes.len()] != &bytes[..] { return Err("the updated row does not read back"); }
+    }
+    Ok(Some(Changes::plan(image.to_vec(), after, false)?))
+}

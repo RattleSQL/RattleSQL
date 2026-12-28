@@ -20,6 +20,9 @@ database path. Keep it out of the CLI and bindings. It runs in a private tempora
   During rollback, restore pages and undo growth before syncing. Never truncate a live input as cleanup.
   Validate every record before the first write. Hold SQLite-compatible locks. Closing a second handle
   can silently release every POSIX lock on that inode. Test contention from a separate process.
+- [update.rt](update.rt) changes one value in a file that SQLite made. [The engine](../../src/update.rt) returns offsets
+  and never writes. Refuse whatever else depends on the column. Compare every byte with SQLite's own UPDATE
+  in test_update.py. If nothing changes, write nothing. Plan under the lock from bytes read under the lock.
 - The [shared reader](shared.rt) must acquire the pending byte before the shared range and
   release only the pending byte before reading. Check sidecars under lock, never recover.
   Both reads use the one read-only descriptor. Keep this mode out of the CLI and drivers.

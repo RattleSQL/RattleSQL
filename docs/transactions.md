@@ -67,6 +67,7 @@ The released CLI and the bindings remain read-only.
 | --- | --- |
 | What if a WAL commit loses one byte? | [Offline replay](wal.md) |
 | Can each engine undo the other’s writes? | [Kill SQLite](#kill-sqlite-instead) and [interrupt recovery](#a-second-crash-during-recovery) |
+| Can we edit a file that SQLite made? | [One value, byte for byte](#changing-a-file-that-sqlite-made) |
 | Do old and new transactions mix? | [51,200 restarts](#100-seeds) and [alternating commits](#taking-turns-with-sqlite) |
 | Does an error mean rollback? | [73 syscall failures](#failed-system-calls) and [the lost reply](#the-lost-reply) |
 | Can a valid file lose data? | [Missing page](#the-missing-page) and [short writes](#short-writes) |
@@ -696,6 +697,41 @@ The same index layout works with [receipts](#restart-without-the-original-rows) 
 A separate SQLite process commits a deletion between open and lock in one
 test. RattleSQL rejects the pending update and leaves the deletion intact.
 Other tests hold the lock in either engine and check the other sees busy.
+
+### Changing a file that SQLite made
+
+The commits above write files that we also created. This one starts from an
+ordinary database with several tables, an index and a view, made by SQLite.
+
+```sql
+UPDATE notes SET done = 1 WHERE id = 1
+```
+
+The prototype takes one `UPDATE` that sets one column of one row, chosen by its
+integer key. The new value has to fit the space of the old one. The
+[engine](../src/update.rt) finds the bytes through the B-tree. The writer
+changes them and the counters in the file header, then commits through the
+[proved order of calls](#any-commit-any-power-cut).
+
+We ran each statement in SQLite too, on a copy, and compared the files. **All bytes
+are the same**, for more than 120 updates to flags, text and integers of every stored
+width. A kill at each of the 11 steps leaves the old file or the new one after SQLite
+reopens it. A live SQLite reader wins and the update returns busy. If the row already
+has the value, neither engine writes anything.
+
+Everything else is refused before the journal exists.
+
+| Refused | Because |
+| --- | --- |
+| A value of a different size | The record would have to move |
+| A column that an index, trigger, CHECK or foreign key can depend on | They would need to change or run too |
+| Tables with a UNIQUE or PRIMARY KEY index of their own | We don't yet work out which columns it covers |
+| Rows on overflow pages, WITHOUT ROWID, page sizes other than 4,096 | Not supported yet |
+
+The tests for CHECK and foreign keys look for the word anywhere in the
+declaration, so they can refuse a harmless update. Run `make crash-test`, or
+[these tests](../transactions/test_update.py) alone. The process still opens only
+`transfer.db` in its own directory. It isn't part of the CLI or the drivers.
 
 ### When a commit returns busy
 

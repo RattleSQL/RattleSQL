@@ -17,11 +17,13 @@ mod function;
 mod sort;
 mod group;
 mod join;
+mod update;
 
 pub use record::{Cell, Row, Value};
 pub use format::{Header, varint};
 pub use tree::{Progress, Stats};
 pub use sql::PrepareError;
+pub use update::Patch;
 // Also used by the separate fresh-image script reader.
 pub use token::Tokens;
 
