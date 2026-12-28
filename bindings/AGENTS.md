@@ -9,6 +9,8 @@ separate Bazel package and never change a checked target's proof mode to satisfy
 - Keep paths and byte images distinct, even when Python receives a bytes path. Never treat a failed open
   as permission to read the file alone. Run `make bindings-corpus` to check both sources on identical data.
 - Use the shared parameter cases in `fixture.py` for both Python and Node. Preserve integer-only C calls.
+  Put ISO week formats, including bound formats, with the SQLite 3.46+ cases. Older SQLite returns
+  NULL for these directives. Run the parameter comparisons with both versions when adding formats.
   Test invalid ranges, bad UTF-8 and unsupported comparisons before either result callback.
   Use GROUP BY positions or unambiguous aliases. Both sample and samples have a column named b,
   so GROUP BY b resolves to the source BLOB even after SELECT expression AS b.

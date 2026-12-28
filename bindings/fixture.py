@@ -1321,16 +1321,12 @@ def parameter_cases(path):
             ("SELECT id,date(stamp,?,?) AS monday FROM dates ORDER BY id", ["+30 minutes", "weekday 1"]),
             ("WITH q AS (SELECT id,stamp FROM dates ORDER BY id LIMIT ?) SELECT id,date(stamp,?) AS day "
              "FROM q WHERE date(stamp,?)>=? ORDER BY id LIMIT ?", [7, "-1 hour", "+1 second", "2024-01-01", 4]),
-            ("SELECT strftime(?,?,?) AS month,strftime(?,?,?) AS week",
-             ["%Y-%m", "2024-03-01", "-1 second", "%G-W%V", "2021-01-03 23:59:59", "+1 second"]),
             ("SELECT id,strftime(?,stamp,?) AS day FROM dates ORDER BY strftime(?,stamp,?),id",
              ["%Y-%m-%d", "-1 minute", "%Y-%j", "+1 day"]),
             ("SELECT strftime(?,stamp,?) AS month,count(*) FROM dates GROUP BY strftime(?,stamp,?) ORDER BY 1",
              ["%Y-%m", "+1 day", "%Y-%m", "24 hours"]),
             ("SELECT id FROM dates WHERE strftime(?,stamp,?)=strftime(?,?,?) ORDER BY id",
              ["%m", "+1 day", "%m", "2024-03-02", "-1 day"]),
-            ("SELECT id,strftime(?,lag(stamp,?) OVER (ORDER BY id),?) FROM dates ORDER BY id",
-             ["%G-W%V-%u", 1, "-1 day"]),
             ("WITH q AS (SELECT id,stamp FROM dates ORDER BY id LIMIT ?) SELECT id,strftime(?,stamp,?) AS year "
              "FROM q WHERE strftime(?,stamp,?)>=? ORDER BY id LIMIT ?",
              [7, "%Y", "+1 day", "%Y-%m", "-1 hour", "2024-01", 4]),
@@ -2421,6 +2417,10 @@ def parameter_cases(path):
         ])
         if sqlite3.sqlite_version_info >= (3, 46):
             cases.extend([
+                ("SELECT strftime(?,?,?) AS month,strftime(?,?,?) AS week",
+                 ["%Y-%m", "2024-03-01", "-1 second", "%G-W%V", "2021-01-03 23:59:59", "+1 second"]),
+                ("SELECT id,strftime(?,lag(stamp,?) OVER (ORDER BY id),?) FROM dates ORDER BY id",
+                 ["%G-W%V-%u", 1, "-1 day"]),
                 ("SELECT id,strftime(?,stamp) AS issued,strftime(?,stamp) AS day FROM dates ORDER BY id",
                  ["%F", "%e"]),
                 ("SELECT id,strftime(?,stamp) AS hour,strftime(?,stamp) AS period FROM clocks ORDER BY id",
