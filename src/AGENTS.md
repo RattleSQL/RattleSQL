@@ -267,6 +267,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Keep the explicit input base in grouping keys. With 'julianday', parse complete numeric strings
   and return NULL for date text instead of attempting the usual date fallback. Run test_julian_modifier
   and keep the year 9999 overflow separate from matches in tools/turso_compare.py.
+  With auto on text, keep the written date separate from the instant used for weekdays. Preserve
+  None versus Some(0) in input shifts so an explicit zero normalizes hour 24. Check test_auto_text.
   Resolve auto per integer row before applying any shift. Days 0 through 5373484 take priority
   over Unix seconds. Check both cutoffs and mixed storage errors in test_auto_integer.
   Keep Unix seconds distinct from Julian days. Check the integer range before adding the epoch.

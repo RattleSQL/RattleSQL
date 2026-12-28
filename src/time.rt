@@ -70,8 +70,8 @@ pub fn clock_offset(base: Shift, modifier: Value) -> Check<Shift> {
     if let Some(label) = precision(base, &text) { return Ok(label); }
     if let Some(input) = time_base(&text) {
         return match base {
-            Shift::ClockLabel(format) => Ok(Shift::InputClock(input, format, 0)),
-            Shift::Calendar(field) => Ok(Shift::InputCalendar(input, field, 0)),
+            Shift::ClockLabel(format) => Ok(Shift::InputClock(input, format, None)),
+            Shift::Calendar(field) => Ok(Shift::InputCalendar(input, field, None)),
             Shift::Null => Ok(Shift::Null),
             _ => Err(error),
         };
@@ -107,13 +107,13 @@ pub fn second_modifier(base: Shift, modifier: Value) -> Check<Shift> {
             return Ok(Shift::ShiftedClock(format, whole_seconds(text)?));
         }
     }
-    if !matches!(base, Shift::InputClock(_, _, 0) | Shift::InputCalendar(_, _, 0)) { return Err(error); }
+    if !matches!(base, Shift::InputClock(_, _, None) | Shift::InputCalendar(_, _, None)) { return Err(error); }
     if matches!(modifier, Value::Null) { return Ok(Shift::Null); }
     let Value::Text(text) = modifier else { return Err(error); };
     let delta = whole_seconds(&text)?;
     match base {
-        Shift::InputClock(input, format, _) => Ok(Shift::InputClock(input, format, delta)),
-        Shift::InputCalendar(input, field, _) => Ok(Shift::InputCalendar(input, field, delta)),
+        Shift::InputClock(input, format, _) => Ok(Shift::InputClock(input, format, Some(delta))),
+        Shift::InputCalendar(input, field, _) => Ok(Shift::InputCalendar(input, field, Some(delta))),
         _ => Err(error),
     }
 }
@@ -126,7 +126,7 @@ enum Reading {
 }
 
 fn clock_reading(cell: &Cell<'_>, mode: Reading, shift: Option<i64>) -> Check<Option<(i64, i64, i64)>> {
-    read_clock(cell, mode, shift, &mut None)
+    read_clock(cell, mode, shift, false, &mut None)
 }
 
 type Civil = (i64, i64, i64);
@@ -149,7 +149,7 @@ fn needs_millis(format: Clock) -> bool {
 }
 
 fn read_clock(cell: &Cell<'_>, mode: Reading, shift: Option<i64>,
-              written: &mut Option<Civil>) -> Check<Option<(i64, i64, i64)>> {
+              auto_text: bool, written: &mut Option<Civil>) -> Check<Option<(i64, i64, i64)>> {
     // An explicit zero normalizes hour 24. Epoch outputs always need the normalized instant.
     let offset = match mode {
         Reading::Display(Clock::EpochSeconds | Clock::IntegerEpoch | Clock::RealEpoch |
@@ -165,6 +165,7 @@ fn read_clock(cell: &Cell<'_>, mode: Reading, shift: Option<i64>,
         Cell::Text(text) => {
             let s = text.split('\0').next().unwrap_or("");
             if let Some(number) = julian_number(s)? {
+                if auto_text { return Err("auto does not support numeric text"); }
                 julian(number, offset, fractional)?
             } else {
                 let mut input = Input::new(s.as_bytes());
@@ -173,7 +174,7 @@ fn read_clock(cell: &Cell<'_>, mode: Reading, shift: Option<i64>,
                 if input.fine { return Err("time supports up to millisecond precision"); }
                 // With a modifier SQLite skips its single-argument day 29..31
                 // normalization. Precision alone leaves even February 30 intact.
-                if matches!(mode, Reading::Display(Clock::DateTimeMillis)) &&
+                if (auto_text || matches!(mode, Reading::Display(Clock::DateTimeMillis))) &&
                     offset.is_none() && matches!(result, Some((_, _, true))) {
                     *written = input.written;
                 }
@@ -186,7 +187,7 @@ fn read_clock(cell: &Cell<'_>, mode: Reading, shift: Option<i64>,
                         && (offset.is_some() || !input.early_day || matches!(result, Some((_, _, false)))),
                     _ => true,
                 };
-                if input.negative_century && written.is_none() && result.is_some() && converts_date {
+                if input.negative_century && (auto_text || written.is_none()) && result.is_some() && converts_date {
                     return Err("SQLite versions disagree on this negative century date");
                 }
                 result.and_then(|(instant, seconds, _)| {
@@ -199,7 +200,7 @@ fn read_clock(cell: &Cell<'_>, mode: Reading, shift: Option<i64>,
                     let keep_day = matches!(mode, Reading::Display(_) |
                         Reading::Calendar(Calendar::Day | Calendar::SpaceDay | Calendar::Date |
                             Calendar::Month | Calendar::YearMonth));
-                    if keep_day && seconds >= DAY && input.early_day { jd -= 1; }
+                    if !auto_text && keep_day && seconds >= DAY && input.early_day { jd -= 1; }
                     Some((jd, seconds, input.millis))
                 })
             }
@@ -213,7 +214,7 @@ fn epoch_seconds(jd: i64, n: i64) -> i64 { jd * DAY + n - DAY / 2 - EPOCH }
 
 fn clock_label(cell: &Cell<'_>, format: Clock, shift: Option<i64>, room: &mut usize) -> Check<Value> {
     let mut written = None;
-    let Some((jd, n, millis)) = read_clock(cell, Reading::Display(format), shift, &mut written)? else {
+    let Some((jd, n, millis)) = read_clock(cell, Reading::Display(format), shift, false, &mut written)? else {
         return Ok(Value::Null);
     };
     render_clock(format, jd, n, millis, written, room)
@@ -223,7 +224,7 @@ fn render_clock(format: Clock, jd: i64, n: i64, millis: i64, written: Option<Civ
     let (hour, minute, second) = (n / 3600, n / 60 % 60, n % 60);
     let label = match format {
         Clock::DateMinute => {
-            let (year, month, day) = civil_date(jd);
+            let (year, month, day) = written.unwrap_or_else(|| civil_date(jd));
             format!("{:04}-{:02}-{:02} {:02}:{:02}", year, month, day, hour, minute)
         }
         Clock::Date | Clock::DateTime | Clock::DateTimeMillis => {
@@ -240,14 +241,14 @@ fn render_clock(format: Clock, jd: i64, n: i64, millis: i64, written: Option<Civ
             }
         }
         Clock::DateSecond | Clock::IsoSecond => {
-            let (year, month, day) = civil_date(jd);
+            let (year, month, day) = written.unwrap_or_else(|| civil_date(jd));
             let sep = if format == Clock::IsoSecond { 'T' } else { ' ' };
             format!("{:04}-{:02}-{:02}{}{:02}:{:02}:{:02}", year, month, day, sep, hour, minute, second)
         }
         Clock::Fraction => format!("{:02}.{:03}", second, millis),
         Clock::FullFraction | Clock::TimeMillis => format!("{:02}:{:02}:{:02}.{:03}", hour, minute, second, millis),
         Clock::DateFraction(iso, zulu) => {
-            let (year, month, day) = civil_date(jd);
+            let (year, month, day) = written.unwrap_or_else(|| civil_date(jd));
             let sep = if iso { 'T' } else { ' ' };
             let suffix = if zulu { "Z" } else { "" };
             format!("{:04}-{:02}-{:02}{}{:02}:{:02}:{:02}.{:03}{}",
@@ -446,10 +447,10 @@ pub enum Calendar {
 pub enum Shift {
     ClockLabel(Clock),
     ShiftedClock(Clock, i64),
-    InputClock(TimeBase, Clock, i64),
+    InputClock(TimeBase, Clock, Option<i64>),
     Calendar(Calendar),
     ShiftedCalendar(Calendar, i64),
-    InputCalendar(TimeBase, Calendar, i64),
+    InputCalendar(TimeBase, Calendar, Option<i64>),
     Unmodified,
     Null,
     Days(i64),
@@ -467,7 +468,7 @@ pub fn shift(modifier: Value) -> Check<Shift> {
     match modifier {
         Value::Null => Ok(Shift::Null),
         Value::Text(m) => {
-            if let Some(input) = time_base(&m) { return Ok(Shift::InputClock(input, Clock::Date, 0)); }
+            if let Some(input) = time_base(&m) { return Ok(Shift::InputClock(input, Clock::Date, None)); }
             if m.eq_ignore_ascii_case("start of day") { return Ok(Shift::StartDay); }
             if m.eq_ignore_ascii_case("start of month") { return Ok(Shift::StartMonth); }
             if m.eq_ignore_ascii_case("start of year") { return Ok(Shift::StartYear); }
@@ -550,10 +551,21 @@ pub fn chain(first: Shift, second: Value) -> Check<Shift> {
 pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Value> {
     if matches!(value, Cell::Null) || matches!(modifier, Shift::Null) { return Ok(Value::Null); }
     if let Shift::InputClock(input, _, delta) | Shift::InputCalendar(input, _, delta) = modifier {
+        let mut written = None;
         let reading = match input {
+            // A bare auto modifier retains the written date and hour. Even
+            // a zero shift forces normalization, so keep None distinct.
+            TimeBase::Auto if matches!(value, Cell::Text(_)) => {
+                let mode = match modifier {
+                    Shift::InputClock(_, format, _) => Reading::Display(format),
+                    Shift::InputCalendar(_, field, _) => Reading::Calendar(field),
+                    _ => return Err("expected timestamp format"),
+                };
+                read_clock(value, mode, delta, true, &mut written)?
+            }
             TimeBase::Unix | TimeBase::Auto => {
                 let Cell::Integer(n) = value else {
-                    return Err(if input == TimeBase::Auto { "auto requires an integer timestamp" }
+                    return Err(if input == TimeBase::Auto { "auto requires an integer or timestamp text" }
                                else { "unixepoch requires integer seconds" });
                 };
                 // As in Turso's auto_adjust_date, a valid Julian day takes priority
@@ -565,7 +577,7 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
                     if !(-EPOCH..END_MS / 1000 - EPOCH).contains(n) { return Ok(Value::Null); }
                     *n + EPOCH
                 };
-                shifted_clock(instant, delta, 0)
+                shifted_clock(instant, delta.unwrap_or(0), 0)
             }
             TimeBase::Julian => {
                 // Explicit Julian input never falls back to parsing an ISO date or bare time.
@@ -582,13 +594,13 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
                     Cell::Blob(_) => return Err("julianday requires numeric input"),
                 };
                 let fractional = matches!(modifier, Shift::InputClock(_, f, _) if needs_millis(f));
-                julian(number, Some(delta), fractional)?
+                julian(number, delta, fractional)?
             }
         };
         let Some((jd, clock, millis)) = reading else { return Ok(Value::Null); };
         return match modifier {
-            Shift::InputClock(_, format, _) => render_clock(format, jd, clock, millis, None, room),
-            Shift::InputCalendar(_, field, _) => render_calendar(field, jd, clock, room),
+            Shift::InputClock(_, format, _) => render_clock(format, jd, clock, millis, written, room),
+            Shift::InputCalendar(_, field, _) => render_calendar(field, jd, clock, written, room),
             _ => Err("expected numeric timestamp format"),
         };
     }
@@ -602,7 +614,7 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
         let Some((jd, clock, _)) = clock_reading(value, Reading::Calendar(field), offset)? else {
             return Ok(Value::Null);
         };
-        return render_calendar(field, jd, clock, room);
+        return render_calendar(field, jd, clock, None, room);
     }
     if let Shift::Days(days) = modifier { return clock_label(value, Clock::Date, Some(days * DAY), room); }
     if let Shift::Weekday(target) | Shift::SecondsThenWeekday(_, target) = modifier {
@@ -714,8 +726,8 @@ fn disputed_century(march_year: i64) -> bool {
     march_year < 0 && march_year % 100 == 0 && march_year % 400 != 0
 }
 
-fn render_calendar(field: Calendar, jd: i64, seconds: i64, room: &mut usize) -> Check<Value> {
-    let (year, month, day) = civil_date(jd);
+fn render_calendar(field: Calendar, jd: i64, seconds: i64, written: Option<Civil>, room: &mut usize) -> Check<Value> {
+    let (year, month, day) = written.unwrap_or_else(|| civil_date(jd));
     // Weekdays always follow the instant, even when the written day survives.
     // The strftime year width includes the sign.
     let label = match field {

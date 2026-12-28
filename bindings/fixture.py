@@ -1358,6 +1358,19 @@ def parameter_cases(path):
             ("WITH q AS (SELECT id,stamp FROM epochs ORDER BY id LIMIT ?) "
              "SELECT id FROM q WHERE date(stamp,?,?)>=? ORDER BY id LIMIT ?", [9, "unixepoch", "+1 day", "1970-01-01", 4]),
             ("SELECT date(?,?,?),strftime(?,?,?,?)", [0, "unixepoch", None, "%s", 0, "unixepoch", None]),
+            ("SELECT datetime(?,?) AS written,datetime(?,?,?) AS shifted,time(?,?) AS clock",
+             ["2023-12-31 24:00", "auto", "2023-12-31 24:00", "auto", "+0 days", "00:30+01:00", "auto"]),
+            ("SELECT id,date(stamp,?),time(stamp,?),datetime(stamp,?,?) FROM dates ORDER BY id",
+             ["Auto", "auto", "auto", "subsec"]),
+            ("SELECT id,julianday(stamp,?),unixepoch(stamp,?,?) FROM dates ORDER BY id",
+             ["auto", "auto", "subsecond"]),
+            ("SELECT id,strftime(?,stamp,?),strftime(?,stamp,?,?) FROM dates ORDER BY id",
+             ["%Y-%j", "auto", "%Y-%m-%dT%H:%M:%fZ", "auto", "-1 hour"]),
+            ("SELECT date(stamp,?) AS day,count(*) FROM dates GROUP BY 1 ORDER BY 1", ["auto"]),
+            ("SELECT id FROM dates WHERE date(stamp,?) IS NULL ORDER BY id", ["auto"]),
+            ("SELECT id,datetime(lag(stamp,?) OVER (ORDER BY id),?) FROM dates ORDER BY id", [1, "auto"]),
+            ("WITH q AS (SELECT id,stamp FROM clocks WHERE id<>?) "
+             "SELECT id FROM q WHERE time(stamp,?) IS NULL ORDER BY id", [7, "auto"]),
             ("SELECT datetime(?,?) AS last_day,datetime(?,?) AS first_second,datetime(?,?) AS zero",
              [5373484, "auto", 5373485, "AUTO", 0, "auto"]),
             ("SELECT id,date(stamp,?),time(stamp,?),datetime(stamp,?,?) FROM epochs ORDER BY id",
@@ -3189,8 +3202,8 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
-    ("WITH q AS (SELECT id,stamp FROM clocks) SELECT id FROM q WHERE time(stamp,?) IS NULL", ["auto"], "id"),
-    ("SELECT id FROM dates WHERE date(stamp,?) IS NULL", ["auto"], "id"),
+    ("WITH q AS (SELECT id,stamp FROM clocks WHERE id=7) SELECT id FROM q WHERE time(stamp,?) IS NULL", ["auto"], "id"),
+    ("SELECT id FROM clocks WHERE id=7 AND date(stamp,?) IS NULL", ["auto"], "id"),
     ("SELECT datetime(stamp,?) AS instant FROM clocks WHERE id=7", ["auto"], "instant"),
     ("SELECT strftime(?,raw,?) AS day FROM sample WHERE id=2", ["%Y", "auto"], "day"),
     ("WITH q AS (SELECT id,stamp FROM clocks) SELECT id FROM q WHERE time(stamp,?) IS NULL", ["unixepoch"], "id"),
@@ -3794,6 +3807,10 @@ REJECTED = [
     ("SELECT julianday(?,?,?)", [0, "julianday", "julianday"]),
     ("SELECT date(stamp),count(*) FROM clocks GROUP BY date(stamp,?)", ["julianday"]),
     ("SELECT strftime(?,?,?)", ["%j", 625713, "julianday"]),
+    ("SELECT time(?,?)", [" 2440587.5 ", "auto"]),
+    ("SELECT date(?,?)", ["+1e3", "auto"]),
+    ("SELECT datetime(?,?)", ["now", "auto"]),
+    ("SELECT date(stamp,?),count(*) FROM dates GROUP BY date(stamp,?,?)", ["auto", "auto", "+0 days"]),
     ("SELECT datetime(?,?)", ["1711065600", "auto"]),
     ("SELECT date(stamp,?,?) FROM epochs WHERE id<0", ["auto", "auto"]),
     ("SELECT julianday(stamp,?,?) FROM epochs WHERE id<0", ["+1 day", "auto"]),

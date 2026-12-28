@@ -1563,8 +1563,26 @@ invoices 350 and 351. Both show `2025-03-31 00:00:00`.
 **For known Unix seconds, use [unixepoch](#unix-seconds).** SQLite gives
 Julian days priority in the [overlap](dialect.md#automatic-integer-timestamps).
 For example, `datetime(0, 'auto')` gives `-4713-11-24 12:00:00`, while
-`datetime(0, 'unixepoch')` gives `1970-01-01 00:00:00`. RattleSQL currently
-accepts only integers and NULL with `'auto'`.
+`datetime(0, 'unixepoch')` gives `1970-01-01 00:00:00`. The same modifier
+can also read [timestamp text](#match-text-and-integer-timestamps).
+
+### Match text and integer timestamps
+
+A log stores Unix seconds and Chinook stores invoice dates as text.
+Use `'auto'` on both sides to match the same instant.
+
+```sql
+SELECT InvoiceId, datetime(InvoiceDate, 'auto') AS issued
+FROM Invoice
+WHERE datetime(InvoiceDate, 'auto') = datetime(1743379200, 'auto')
+ORDER BY InvoiceId;
+```
+
+Invoices 350 and 351 return `2025-03-31 00:00:00`. Bind the log value
+as an integer. RattleSQL rejects numeric strings with `'auto'`.
+For [clock readings](dialect.md#automatic-text-timestamps), a nonzero
+zone offset converts the result to UTC. For example,
+`time('00:30+01:00', 'auto')` returns `23:30:00`.
 
 ### Unix seconds
 

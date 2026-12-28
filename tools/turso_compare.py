@@ -354,6 +354,17 @@ def clock_reports(app, env, node, wheel, music, path):
     if check(app, env, node, wheel, "Billing days", music, billing_days) != 356:
         raise ValueError("changed billing day results")
 
+    auto_receipts = [
+        ("match", "SELECT InvoiceId,datetime(InvoiceDate,?) AS issued FROM Invoice "
+         "WHERE datetime(InvoiceDate,?)=datetime(?,?) ORDER BY InvoiceId",
+         ["auto", "auto", 1743379200, "auto"]),
+        ("month", "SELECT InvoiceId,datetime(InvoiceDate,?,?) AS prior FROM Invoice "
+         "WHERE strftime(?,InvoiceDate,?)=? ORDER BY InvoiceId", ["auto", "-1 second", "%Y-%m", "auto", "2025-03"]),
+        ("daily", "SELECT date(InvoiceDate,?) AS day,count(*) AS n FROM Invoice GROUP BY 1 ORDER BY 1", ["auto"]),
+    ]
+    if check(app, env, node, wheel, "Auto receipts", music, auto_receipts) != 363:
+        raise ValueError("changed automatic receipt dates")
+
     auto_invoices = [
         ("seconds", "SELECT InvoiceId,InvoiceDate FROM Invoice WHERE datetime(InvoiceDate)=datetime(?,?) "
          "ORDER BY InvoiceId", [1743379200, "auto"]),
@@ -483,6 +494,18 @@ def clock_reports(app, env, node, wheel, music, path):
         db.execute("CREATE TABLE historical(id INTEGER PRIMARY KEY,stamp TEXT)")
         db.execute("INSERT INTO historical VALUES(1,'-0001-06-15 12:30:45')")
         db.commit()
+    text_clocks = [
+        ("dates", "SELECT id,date(stamp,?) AS day,datetime(stamp,?,?) AS issued FROM events ORDER BY id",
+         ["auto", "auto", "subsec"]),
+        ("seconds", "SELECT id,julianday(stamp,?) AS jd,unixepoch(stamp,?,?) AS seconds FROM events ORDER BY id",
+         ["auto", "auto", "subsecond"]),
+        ("written", "SELECT id,datetime(stamp,?) AS original,datetime(stamp,?,?) AS shifted "
+         "FROM written ORDER BY id", ["auto", "auto", "+0 days"]),
+        ("cutoff", "SELECT id,strftime(?,stamp,?) AS day,time(stamp,?,?) AS prior FROM rollovers ORDER BY id",
+         ["%Y-%m-%d", "auto", "auto", "-1 hour"]),
+    ]
+    if check(app, env, node, wheel, "Auto text", path, text_clocks) != 31:
+        raise ValueError("changed automatic text timestamps")
     auto_clocks = [
         ("labels", "SELECT id,date(stamp,?) AS day,datetime(stamp,?) AS instant FROM mixed_units ORDER BY id",
          ["auto", "auto"]),

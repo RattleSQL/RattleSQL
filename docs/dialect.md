@@ -582,14 +582,31 @@ before applying an optional whole day, hour, minute or second shift.
 | 5373485 to 253402300799 | Unix seconds |
 | Outside these ranges | NULL |
 
-NULL stays NULL. RattleSQL rejects REAL, BLOB and text inputs, including
-numeric strings. A streaming query can return earlier rows before such
+NULL stays NULL. RattleSQL accepts [timestamp text](#automatic-text-timestamps)
+and rejects REALs, BLOBs and numeric strings. A streaming query can return earlier rows before such
 an error. Discard those rows if the query fails.
 
 Outside the fixed sample, `make turso-compare` checks three Chinook queries
 (11 rows) and three mixed-unit queries (34 rows) against SQLite through
 the CLI, Python, Node and pyturso 0.8.4. The [engine tests](../tests/test_functions.py)
 also cover both signed integer extremes and shifts across the supported range.
+
+### Automatic text timestamps
+
+With `'auto'`, a column can mix [integer timestamps](#automatic-integer-timestamps)
+with ISO dates, timestamps and bare clock readings. Malformed dates yield NULL.
+Implicit clock reads and precision finer than milliseconds remain unsupported.
+
+SQLite keeps the written date for `datetime('2023-12-31 24:00', 'auto')`.
+The result is `2023-12-31 24:00:00`, while the weekday follows January 1.
+Adding `'+0 days'` produces `2024-01-01 00:00:00`. A nonzero zone offset
+also forces conversion. Without a shift or offset, even `2024-02-30`
+retains its written day.
+
+Outside the fixed sample, `make turso-compare` checks three [Chinook
+reports](cli.md#match-text-and-integer-timestamps) (363 rows) and four
+clock queries (31 rows) against SQLite through the CLI, Python, Node and
+pyturso 0.8.4. These include leap day at hour 24 and a zero-day shift.
 
 ### Time of day
 

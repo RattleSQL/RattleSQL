@@ -390,6 +390,29 @@ class Functions(DatabaseCase):
             self.cli(f"SELECT strftime('%s',{arg})", error=True)
         self.cli("SELECT strftime('%s',s),count(*) FROM t GROUP BY strftime('%S',s)", error=True)
 
+    def test_auto_text(self):
+        # Pinned Turso time-with-auto, mixed with Unix seconds and Julian days.
+        stamps = ["2025-12-12 16:30:00", "2023-12-31 24:00", "2024-02-30", "2024-02-29 24:00Z",
+                  "2024-01-28 24:00", "2024-02-29 24:00+01:00", "24:00", "00:30+01:00",
+                  "1969-12-31T23:59:59.999Z", "2025-03-31", "9999-12-31 24:00", "12:00:00.1",
+                  1743379200, 2460766, "bad", "", None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(stamps)))
+        formats = ["%Y-%m-%d", "%H:%M:%f", "%Y-%m-%dT%H:%M:%fZ", "%Y-%j", "%W", "%w", "%s"]
+        if sqlite3.sqlite_version_info >= (3, 46):
+            formats.extend(["%G-W%V-%u", "%U"])
+        for fn in ["date(", "time(", "datetime(", "unixepoch(", "julianday("] + [
+                f"strftime('{fmt}'," for fmt in formats]:
+            self.compare(f"SELECT id,{fn}s,'AuTo'),{fn}s,'auto','+0 days'),"
+                         f"{fn}s,'auto','-1 hour') FROM t ORDER BY id")
+        self.compare("SELECT datetime(s,'auto','subsec'),unixepoch(s,'auto','subsecond') FROM t ORDER BY id",
+                     "SELECT date(s,'auto') AS day,count(*) FROM t GROUP BY 1 ORDER BY 1",
+                     "SELECT id FROM t WHERE datetime(s,'auto')=datetime(1743379200,'auto') ORDER BY id",
+                     "SELECT id,time(lag(s) OVER (ORDER BY id),'auto') FROM t ORDER BY id",
+                     "SELECT date('2024-02-30','auto'),time('2025-12-12 16:30:00','auto')")
+        self.cli("SELECT date(s,'auto'),count(*) FROM t GROUP BY date(s,'auto','+0 days')", error=True)
+        for stamp in (" 123 ", "2440587.5", "+1e3", "00:00:00.1234", "-0200-03-01 01:00+01:00"):
+            self.cli(f"SELECT datetime('{stamp}','auto')", error=True)
+
     def test_auto_integer(self):
         # Pinned Turso date-with-auto-julianday-top/bottom and the adjacent Unix seconds.
         values = [-(1 << 63), -210866760001, -210866760000, -1, 0, 1, 2440588, 2460766,
@@ -409,7 +432,7 @@ class Functions(DatabaseCase):
                      "SELECT id,datetime(lag(s) OVER (ORDER BY id),'auto') FROM t ORDER BY id",
                      "WITH q AS (SELECT id,s FROM t) SELECT id FROM q WHERE date(s,'auto') IS NULL ORDER BY id")
         self.cli("SELECT date(s,'auto'),count(*) FROM t GROUP BY date(s,'unixepoch')", error=True)
-        for arg in ("'now'", "'subsec'", "'1970-01-01'", "'1711065600'", "5373484.5", "0.0", "x'31'"):
+        for arg in ("'now'", "'subsec'", "'1711065600'", "5373484.5", "0.0", "x'31'"):
             self.cli(f"SELECT datetime({arg},'auto')", error=True)
 
     def test_julian_modifier(self):
@@ -804,8 +827,8 @@ class Functions(DatabaseCase):
         self.compare("WITH q AS (SELECT id,time AS stamp FROM t ORDER BY id LIMIT 8 OFFSET 1) "
                      "SELECT id FROM q WHERE time(stamp) IS NULL OR time(stamp)>='22:30:45' ORDER BY id",
                      "SELECT id FROM (SELECT id,time FROM t) q WHERE time IS NULL")
-        # The NULL row is valid. A later text row must fail before count(*) returns.
-        self.assertIn("auto requires an integer", self.cli(
+        # The NULL row is valid. A later REAL row must fail before count(*) returns.
+        self.assertIn("auto requires", self.cli(
             "SELECT count(*) FROM (SELECT id,time FROM t) q WHERE time(time,'auto') IS NULL", error=True))
         for arg in ("bad.time", "rowid", "time,'automatic'", "", "NULL", "1+time"):
             self.cli(f"SELECT id FROM (SELECT id,time FROM t) q WHERE time({arg}) IS NULL", error=True)
@@ -857,7 +880,8 @@ class Functions(DatabaseCase):
                      "SELECT id FROM t WHERE date(date,'-1 day')='2024-02-28' ORDER BY date(date,'+2 days'),id",
                      "SELECT date(lag(date) OVER (ORDER BY id),'+1 day') AS due FROM t ORDER BY id",
                      "SELECT date(max(date),'-1 day') FROM t")
-        for arg in ("date,'auto'", "date,'+1 month'", "date,1", "date,date", "date,'1 day','1 day'"):
+        self.compare("SELECT date(date,'auto') FROM t ORDER BY id")
+        for arg in ("date,'automatic'", "date,'+1 month'", "date,1", "date,date", "date,'1 day','1 day'"):
             self.cli(f"SELECT date({arg}) FROM t", error=True)
         for stamp in ("now", "2024-03-01T01:02:03.1234", b"2024-03-01", "subsec"):
             self.create("CREATE TABLE t(s)", rows=[(stamp,)])
