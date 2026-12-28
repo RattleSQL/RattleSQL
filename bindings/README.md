@@ -491,7 +491,7 @@ print(rattlesql.query(".local/corpus/Chinook_Sqlite.sqlite", sql, ["AC/DC"]))
 
 | Python | C tag | Where it works |
 | --- | --- | --- |
-| `int` | `RSQL_INTEGER` | Signed 64-bit integer comparisons and nonnegative LIMIT |
+| `int` | `RSQL_INTEGER` | Signed 64-bit integer comparisons, LIMIT and OFFSET |
 | `str` | `RSQL_TEXT` | UTF-8 text equality, inequality, IN lists, LIKE and GLOB |
 | `bytes` | `RSQL_BLOB` | BLOB equality, inequality and IN lists |
 | `None` | `RSQL_NULL` | `column = ?` matches no rows, including rows with NULL |
@@ -582,11 +582,21 @@ Supply a trusted, consistent snapshot in rollback journal mode. There is
 no path to check for a journal. [A file copied during a transfer](../docs/transactions.md)
 can pass integrity checks with 60 credits where there should be 100.
 
+## Offset-only reads
+
+On main, SQLAlchemy 2.0.41's SQLite dialect emits `LIMIT ? OFFSET ?` with
+`[-1, 2]` for `.offset(2)`. Pass those integers unchanged. Both SDKs run
+the [compiled notes query](fixture.py) on a closed file and its byte image.
+They compare labels, typed values and order with SQLite, including a page
+past the last note. See the [Chinook example](../docs/cli.md#offset-only-reads)
+for a second query. These tests replay the SQL directly. They do not install
+a SQLAlchemy driver or run schema discovery.
+
 ## Diagnostics
 
 Use `error.code` in Python or Node. The C function `rattlesql_select_v1`
 passes the corresponding constant to its optional error callback. For
-example, `LIMIT -1` and `LIMIT ?` bound to −1 have the same message. The
+example, `LIMIT NULL` and `LIMIT ?` bound to NULL both fail. The
 first is an SQL error and the second is a binding error.
 
 | Code | Where the query failed |
@@ -649,7 +659,7 @@ require a different link for this shared object. No verdict covers the
 library loaded by Python. Its callers must uphold the C contract.
 
 `make bindings-test` builds the shared library and C consumer and runs
-the Python tests. Python and Node share [1,978 parameter cases](fixture.py)
+the Python tests. Python and Node share [1,987 parameter cases](fixture.py)
 compared with SQLite 3.46 or later, 933 rejected queries and 129 data errors.
 For grouped scans, [Python](test_parameters.py) checks the value and type of
 each key on 2,376 pages. SQLite can group 1 and 1.0 together and return

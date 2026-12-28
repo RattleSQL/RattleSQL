@@ -15,7 +15,7 @@ use crate::token::Tokens;
 type Name = String;
 
 // Preserve the distinction between SQL and supplied values even when
-// the same restriction (e.g. a negative LIMIT) has identical wording.
+// the same restriction (e.g. an invalid LIMIT) has identical wording.
 pub enum PrepareError {
     Sql(&'static str),
     Bind(&'static str),
@@ -4480,23 +4480,22 @@ pub fn compound<'a>(query: &'a str, params: &[Cell<'_>]) -> Prepared<Option<Comp
 pub fn finish(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
           bounds: &mut Bounds, booleans: bool) -> Prepared<()> {
     if t.eat("limit") {
-        let before = *next;
         let first = page_number(t, params, next, booleans)?;
-        let after = *next;
         // LIMIT offset, count reverses the operands, not parameter order.
-        let (limit, offset, start, end) = if t.eat(",") {
-            let second = page_number(t, params, next, booleans)?;
-            (second, first, after, *next)
+        let (limit, offset) = if t.eat(",") {
+            (page_number(t, params, next, booleans)?, first)
         } else {
             let skip = if t.eat("offset") { page_number(t, params, next, booleans)? } else { 0 };
-            (first, skip, before, after)
+            (first, skip)
         };
-        if limit < 0 { return Err(operand_error(start, end, "expected a nonnegative limit")); }
         if bounds.count_only {
             // Aggregate pagination applies to the one output row, never its input.
             if limit == 0 || offset > 0 { bounds.limit = 0; }
         } else {
-            bounds.limit = limit as usize;
+            // SQLite treats every negative count as unlimited. Keep an explicit
+            // LIMIT distinct from an absent one (usize::MAX) for derived filters.
+            // Never negate i64::MIN or size an allocation from this count.
+            bounds.limit = if limit < 0 { i64::MAX as usize } else { limit as usize };
             if offset > 0 { bounds.offset = offset as usize; }
         }
     }

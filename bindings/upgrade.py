@@ -71,12 +71,13 @@ def check_probe(case, read, visit, source, engine, *, interrupt=True):
     names, answers = [], []
     statement = case["sql"]
     if case.get("sql_error") or (engine == "released" and not case["shared"]):
+        code = case.get("released_error", "RSQL_SQL") if engine == "released" else "RSQL_SQL"
         for run in (lambda: visit(source, statement, answers.append, params, on_columns=names.append),
                     lambda: read(source, statement, params)):
             try:
                 run()
             except rattlesql.OperationalError as exc:
-                assert exc.code == "RSQL_SQL" and not names and not answers, statement
+                assert exc.code == code and not names and not answers, (statement, exc.code)
             else:
                 raise AssertionError(f"expected {engine} to reject {statement}")
         return

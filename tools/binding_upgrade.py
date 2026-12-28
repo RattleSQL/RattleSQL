@@ -175,6 +175,12 @@ def preview_probes(app, db):
            "SELECT z FROM labeled", [1, 3, 10], [("v=10",), ("v=20",), ("v=30",)])
     db.executescript("""CREATE TABLE dates(id INTEGER PRIMARY KEY,stamp TEXT);
         INSERT INTO dates VALUES(1,'2024-03-01T00:30+01:00'),(2,'2024-03-01'),(3,NULL);""")
+    # The released engine rejects a negative bound count before either callback.
+    for skip, rows in ((2, [(3, None)]), (3, [])):
+        page = sqlite_case(db, "SELECT id,stamp FROM dates ORDER BY id LIMIT ? OFFSET ?", [-1, skip], rows)
+        page["released_error"] = "RSQL_BIND"
+        cases.append(page)
+    record("SELECT id,stamp FROM dates ORDER BY id LIMIT -1 OFFSET 2", [], [(3, None)])
     record("WITH q AS (SELECT id,stamp FROM dates ORDER BY id LIMIT ?) "
            "SELECT id,date(stamp) AS day FROM q WHERE date(stamp)=? ORDER BY id",
            [3, "2024-02-29"], [(1, "2024-02-29")])

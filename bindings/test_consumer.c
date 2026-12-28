@@ -64,16 +64,16 @@ static void failures(uint32_t kind, const uint8_t *input, size_t bytes) {
     assert(rattlesql_select_v1(kind, input, bytes, spill, sizeof spill - 1, NULL, 0, NULL, 0,
                                (uintptr_t)&watch, names, receive, diagnostic, 0, stop_after_two) == RSQL_ERROR);
     assert(watch.code == RSQL_ARGUMENT && watch.headers == 1 && watch.errors == 1);
-    const uint8_t literal[] = "SELECT * FROM t LIMIT -1";
+    const uint8_t literal[] = "SELECT * FROM t LIMIT NULL";
     const uint8_t bound[] = "SELECT * FROM t LIMIT ?";
-    const rsql_parameter negative = {RSQL_INTEGER, -1, 0, 0};
+    const rsql_parameter missing = {RSQL_NULL, 0, 0, 0};
     const rsql_parameter bad = {RSQL_TEXT, 0, 1, SIZE_MAX};
     struct state s = {0};
     uintptr_t user = (uintptr_t)&s;
     assert(rattlesql_select_v1(kind, input, bytes, literal, sizeof literal - 1, NULL, 0, NULL, 0,
                                user, names, receive, diagnostic, 0, NULL) == RSQL_ERROR);
     assert(s.code == RSQL_SQL && s.errors == 1);
-    assert(rattlesql_select_v1(kind, input, bytes, bound, sizeof bound - 1, &negative, 1, NULL, 0,
+    assert(rattlesql_select_v1(kind, input, bytes, bound, sizeof bound - 1, &missing, 1, NULL, 0,
                                user, names, receive, diagnostic, 0, NULL) == RSQL_ERROR);
     assert(s.code == RSQL_BIND && s.errors == 2);
     assert(rattlesql_select_v1(kind, input, bytes, bound, sizeof bound - 1, &bad, 1, NULL, 0,

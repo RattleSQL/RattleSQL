@@ -1364,6 +1364,17 @@ def run(app, env):
                   "ORDER BY AlbumId DESC", [10, 0, 1]) for hint in ("", "MATERIALIZED ", "NOT MATERIALIZED ")]
         if check(app, env, node, wheel, "Album pages", music, pages) != 6:
             raise ValueError("changed album pages")
+        # SQLAlchemy 2.0.41 SQLite dialect, Album ordered by artist and primary key, offset(2).
+        offset_sql = ('SELECT "Album"."AlbumId", "Album"."ArtistId", "Album"."Title" \nFROM "Album" \n'
+                      'WHERE "Album"."ArtistId" <= ? ORDER BY "Album"."ArtistId", "Album"."AlbumId"\n'
+                      ' LIMIT ? OFFSET ?')
+        offsets = [
+            ("albums", offset_sql, [4, -1, 2]),
+            ("past end", offset_sql, [4, -1, 50]),
+            ("comma", "SELECT AlbumId FROM Album WHERE ArtistId<=? ORDER BY AlbumId DESC LIMIT ?,?", [4, 2, -1]),
+        ]
+        if check(app, env, node, wheel, "Album offsets", music, offsets) != 8:
+            raise ValueError("changed offset-only album pages")
         clock_reports(app, env, node, wheel, music, folder / "clocks.db")
         recursive_series(app, env, node, wheel, music, folder / "graph.db")
         sample(wheel, folder / "sample.db")

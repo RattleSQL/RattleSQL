@@ -381,6 +381,13 @@ copies to the expected bytes. Both readers checked the ordered table and index.
 These are process kills on disposable images. A table named `items` without its
 rank CHECK still fails both existing-file and receipt validation.
 
+A second split grows the promoted note from one byte to 18,000 UTF-8 bytes
+in the same batch. Four overflow pages precede the index leaves. The file
+grows from five pages to eleven, then returns to five when a reverse batch
+shortens the note and removes the inserted row. The same check covers 63
+more stops, with 20 during growth and 11 during its recovery, then 15
+during shrinkage and 17 during its recovery.
+
 ### A job queue with a named index
 
 The [jobs example](../writer/README.md#create-a-unique-index) uses a unique priority.

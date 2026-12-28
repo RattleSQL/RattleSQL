@@ -227,7 +227,8 @@ class QueryTests(DatabaseCase):
             self.cli(f"WITH q AS ({body})" + tail, error=True)
             self.cli(f"WITH q AS ({body}) SELECT x FROM q WHERE x>0 AND x/2>0", error=True)
             self.compare(f"WITH q AS MATERIALIZED ({body})" + tail,
-                         f"WITH q AS ({body} LIMIT 2)" + tail)
+                         f"WITH q AS ({body} LIMIT 2)" + tail,
+                         f"WITH q AS ({body} LIMIT -1)" + tail)
 
     def test_derived_arithmetic(self):
         self.create("""CREATE TABLE numbers(id INTEGER PRIMARY KEY,n INTEGER,r REAL);
@@ -1287,7 +1288,7 @@ class QueryTests(DatabaseCase):
                     "SELECT 1; UNION ALL SELECT 2", "SELECT 1 UNION ALL SELECT 2; SELECT 3",
                     "SELECT 1 UNION ALL SELECT 2 LIMIT 1 UNION ALL SELECT 3", "SELECT 1 UNION ALL VALUES(2)",
                     "SELECT 1 UNION ALL DELETE FROM t", "SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT ?",
-                    "SELECT 1 UNION ALL SELECT 2 LIMIT -1", "SELECT 1 UNION ALL SELECT 2 LIMIT 1; LIMIT 2",
+                    "SELECT 1 UNION ALL SELECT 2 LIMIT NULL", "SELECT 1 UNION ALL SELECT 2 LIMIT 1; LIMIT 2",
                     " UNION ALL ".join(["SELECT 1"]*17)]:
             with self.subTest(sql=sql):
                 self.cli(sql, error=True)
@@ -1407,7 +1408,7 @@ class QueryTests(DatabaseCase):
         for sql in ("select 1 from", "delete from t", "select y from t", "select * from u",
                     "select * from t; drop table t", "select * from t order by x nulls wrong",
                     "select x from t where x = 7.5e", "select * from t where rowid=1.5.2",
-                    "select * from t where rowid=9223372036854775808", "select * from t limit -1"):
+                    "select * from t where rowid=9223372036854775808", "select * from t limit NULL"):
             with self.subTest(sql=sql):
                 self.cli(sql, error=True)
         self.assertEqual(original, self.file.read_bytes())
@@ -1494,9 +1495,25 @@ class QueryTests(DatabaseCase):
         self.assertEqual(self.cli("SELECT count(*) FROM t WHERE id=? LIMIT 1", str(2**63-1)), "[1]\n")
         self.assertEqual(self.cli("SELECT count(*) FROM t LIMIT ?", "0"), "")
         for args in [("SELECT * FROM t WHERE id=?",), ("SELECT * FROM t", "1"),
-                     ("SELECT * FROM t WHERE id=?", "0 OR 1=1"), ("SELECT * FROM t LIMIT ?", "-1"),
+                     ("SELECT * FROM t WHERE id=?", "0 OR 1=1"), ("SELECT * FROM t LIMIT ?", "null"),
                      ("SELECT * FROM t WHERE id=?", str(2**63)), ("SELECT * FROM t WHERE id=?1", "1")]:
             self.cli(*args, error=True)
+
+    def test_negative_limits(self):
+        # Turso limit-i64-min-no-panic and limit-negative-no-limit.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k); CREATE INDEX ix ON t(k);",
+                    rows=[(1, 7), (2, -7), (3, 7), (4, 7)])
+        self.compare("SELECT 1 LIMIT -9223372036854775808",
+                     "SELECT * FROM t ORDER BY k,id LIMIT -1 OFFSET 2",
+                     "SELECT id FROM t ORDER BY id DESC LIMIT 1,-2",
+                     "SELECT id FROM t ORDER BY id LIMIT -1 OFFSET 9223372036854775807",
+                     "SELECT count(*) FROM t LIMIT -1", "SELECT count(*) FROM t LIMIT -2 OFFSET 1",
+                     "SELECT k,count(*) FROM t GROUP BY k ORDER BY k LIMIT 0-2 OFFSET 1",
+                     "SELECT id FROM (SELECT id FROM t ORDER BY id DESC LIMIT -1 OFFSET 1) q ORDER BY id",
+                     "SELECT 1 UNION ALL SELECT 2 ORDER BY 1 LIMIT -1 OFFSET 1",
+                     "WITH RECURSIVE q(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM q WHERE x<4 LIMIT -1) "
+                     "SELECT x FROM q ORDER BY x")
+        self.assertEqual(self.cli("SELECT id FROM t ORDER BY k,id LIMIT ? OFFSET ?", "-1", "2"), "[3]\n[4]\n")
 
     def test_pagination(self):
         rows = [(i, i % 19, str(i)) for i in range(2800)]
@@ -1515,7 +1532,7 @@ class QueryTests(DatabaseCase):
         self.assertEqual(self.cli("SELECT id FROM t ORDER BY id LIMIT ?,?", "2", "1"), "[2]\n")
         self.assertEqual(self.cli("SELECT id FROM t ORDER BY id LIMIT ? OFFSET ?", "2", "1"), "[1]\n[2]\n")
         for sql in ("SELECT * FROM t LIMIT 1 OFFSET", "SELECT * FROM t OFFSET 1",
-                    "SELECT * FROM t LIMIT 1,2 OFFSET 3", "SELECT * FROM t LIMIT 1,-2",
+                    "SELECT * FROM t LIMIT 1,2 OFFSET 3", "SELECT * FROM t LIMIT 1,NULL",
                     "SELECT * FROM t LIMIT 2 OFFSET ?", "SELECT count(NULL) FROM t"):
             self.cli(sql, error=True)
 
@@ -1970,6 +1987,7 @@ class QueryTests(DatabaseCase):
                      "SELECT id FROM t ORDER BY k LIMIT 3",
                      "SELECT id FROM t ORDER BY k LIMIT 1 OFFSET 65535")
         for sql in ("SELECT id FROM t ORDER BY k", "SELECT id FROM t ORDER BY k LIMIT 1 OFFSET 65536",
+                    "SELECT id FROM t ORDER BY k LIMIT -1 OFFSET 2",
                     "SELECT DISTINCT id,k FROM t ORDER BY k LIMIT 1"):
             self.assertIn("sort row", self.cli(sql, error=True))
         # When replacing one row, the outgoing payload can be shorter.

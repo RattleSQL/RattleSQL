@@ -120,8 +120,9 @@ function checkProbes(read, stream, source, cases, interrupt = true) {
     const answers = [];
     const run = () => stream(source, sql, row => { answers.push(row); }, params, names => headers.push(names));
     if (test.sql_error || (probe === 'released' && !test.shared)) {
-      assert.throws(run, { code: 'RSQL_SQL' });
-      assert.throws(() => read(source, sql, params), { code: 'RSQL_SQL' });
+      const code = probe === 'released' && test.released_error ? test.released_error : 'RSQL_SQL';
+      assert.throws(run, { code });
+      assert.throws(() => read(source, sql, params), { code });
       assert.deepEqual(headers, []);
       assert.deepEqual(answers, []);
     } else {

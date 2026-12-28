@@ -95,7 +95,7 @@ parameters and supply each value as a separate argument in order. Use a signed
 integer for a numeric bound, LIMIT or OFFSET. Prefix text with `text:`, even
 when it looks like a number. An empty `text:` supplies an empty string. On main,
 `null` binds [SQL NULL](#binding-null) and `text:null` binds the four letters. Missing or extra parameters are errors.
-Negative LIMIT values are rejected. For example, on Chinook run
+On main, a negative LIMIT returns all remaining matches. For example, on Chinook run
 
 ```sh
 rattlesql snapshot.db 'SELECT Name FROM Track WHERE TrackId BETWEEN ? AND ? LIMIT ?' 1 20 5
@@ -114,7 +114,7 @@ SELECT [DISTINCT] ( * | column | function | aggregate ) [, ...] FROM table [AS a
   [WHERE predicate]
   [GROUP BY key [, key ...]] [HAVING group condition]
   [ORDER BY key [ASC | DESC] [, key [ASC | DESC] ...]]
-  [LIMIT nonnegative_integer [OFFSET integer]] [;]
+  [LIMIT integer [OFFSET integer]] [;]
 ```
 
 The release orders by `rowid`, `oid`, `_rowid_` or a column aliasing the rowid.
@@ -198,6 +198,26 @@ Computed columns and aggregates cannot supply a WHERE value. Use a
 offset skips nothing. Use an explicit ORDER BY to keep pages stable. Offset pagination
 still visits skipped matches. `count(1)` counts every matching row just like `count(*)`.
 A positive offset skips the single count result.
+
+### Offset-only reads
+
+To skip the first two albums and keep the rest, bind `4, -1, 2` in order.
+This is the SQL emitted by SQLAlchemy 2.0.41 for the SQLite dialect.
+
+```sql
+SELECT "Album"."AlbumId", "Album"."ArtistId", "Album"."Title"
+FROM "Album"
+WHERE "Album"."ArtistId" <= ? ORDER BY "Album"."ArtistId", "Album"."AlbumId"
+ LIMIT ? OFFSET ?
+```
+
+Chinook returns four albums starting with *Balls to the Wall*. An offset
+of 50 returns no rows. Any negative integer count has the same effect as
+−1. Zero returns no rows. Sorting and recursion budgets still apply.
+
+Outside the fixed sample, `make turso-compare` checks both pages and a
+descending query with comma syntax (eight rows total) against SQLite
+through the CLI, Python, Node and pyturso 0.8.4.
 
 ### Labeling results
 
@@ -864,7 +884,7 @@ when the database opens and visits no data tree. Without FROM, project up
 to 64 expressions, optionally with AS labels and a single constant WHERE test.
 Use decimal or hexadecimal numbers, TRUE, FALSE, NULL, text, BLOB literals
 and parameters. The same arithmetic works in LIMIT and OFFSET. Bind integers
-for pagination and keep the limit nonnegative.
+for pagination. Negative counts leave the result size unrestricted.
 
 The [evaluator](../src/scalar.rt) supports parentheses, arithmetic, shifts,
 bitwise operators and comparisons. Integer overflow promotes to REAL.
@@ -4020,7 +4040,7 @@ SELECT x FROM seq ORDER BY x DESC LIMIT 2;
 
 The inner query produces 6 through 10. The outer query returns **10, 9**.
 Skipped rows count toward the million-row cap. An inner LIMIT 0 generates
-nothing, even with a large offset. Negative limits are unsupported.
+nothing, even with a large offset. A negative LIMIT still requires a bounded series.
 
 The reader checks the entire range before the first callback, even with
 an outer LIMIT. It rejects nontermination, signed 64-bit overflow and

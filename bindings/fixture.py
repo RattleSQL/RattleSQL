@@ -297,6 +297,9 @@ def parameter_cases(path):
                 ('sibling',-9,-1),('cycle',5,6),('cycle',6,5);
             CREATE TABLE broken_edge(label TEXT, parent INTEGER, child INTEGER, payload REAL);
             INSERT INTO broken_edge(parent,child) VALUES (1,2),(2,3),(3,'bad');
+            CREATE TABLE notes(id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, body TEXT NOT NULL);
+            CREATE INDEX by_owner ON notes(owner_id);
+            INSERT INTO notes VALUES(1,7,'first'),(2,-7,'draft'),(3,7,'latest'),(4,7,'雪');
             CREATE TABLE names(id INTEGER PRIMARY KEY, label TEXT);
             CREATE VIEW named AS SELECT ID, LABEL FROM names WHERE id<9;
             CREATE VIEW visible(key,title) AS SELECT id,label FROM names WHERE id>=1;
@@ -359,9 +362,21 @@ def parameter_cases(path):
         db.executemany("INSERT INTO names VALUES(?,?)",
                        list(enumerate([None, "", "A", "a\0b", "a\0c", "É", "é", "雪🪐", "Snow", "Snowball"])))
         db.commit()
+        # SQLAlchemy 2.0.41 SQLite dialect, select(notes).order_by(owner_id, id).offset(2).
+        offset_only = ("SELECT notes.id, notes.owner_id, notes.body \n"
+                       "FROM notes ORDER BY notes.owner_id, notes.id\n LIMIT ? OFFSET ?")
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            (offset_only, [-1, 2]),
+            (offset_only, [-1, 4]),
+            (offset_only, [-2**63, 2**63-1]),
+            ("SELECT id FROM notes ORDER BY id DESC LIMIT ?, ?", [1, -1]),
+            ("SELECT id FROM notes ORDER BY id LIMIT ?, -1", [1]),
+            ("SELECT id FROM notes ORDER BY id LIMIT -1 OFFSET ?", [2]),
+            ("SELECT count(*) FROM notes LIMIT ? OFFSET ?", [-1, 1]),
+            ("SELECT id FROM notes ORDER BY id LIMIT ?", [-2]),
+            ("SELECT id FROM notes UNION ALL SELECT id FROM notes ORDER BY id LIMIT ?", [-1]),
             ("WITH RECURSIVE seq(x) AS (VALUES(?) UNION ALL SELECT x+1 FROM seq WHERE x<?), "
              "scaled(y) AS (SELECT x*? FROM seq), labeled(z) AS (SELECT printf('v=%d',y) FROM scaled) "
              "SELECT z FROM labeled", [1, 3, 10]),
@@ -4367,11 +4382,11 @@ FAILURES = [
     ("SELECT json_array(x'41')", [], "RSQL_SQL"),
     ("SELECT json_array(?)", [b"A"], "RSQL_BIND"),
     ("SELECT json_object(?,x'41')", ["v"], "RSQL_SQL"),
-    ("SELECT * FROM t LIMIT -1", [], "RSQL_SQL"),
-    ("SELECT * FROM t LIMIT ?", [-1], "RSQL_BIND"),
-    ("SELECT id FROM t LIMIT ?, -1", [1], "RSQL_SQL"),
-    ("SELECT id FROM t LIMIT 0, ?", [-1], "RSQL_BIND"),
-    ("SELECT id FROM t LIMIT -1 OFFSET ?", [0], "RSQL_SQL"),
+    ("SELECT * FROM t LIMIT NULL", [], "RSQL_SQL"),
+    ("SELECT * FROM t LIMIT ?", [None], "RSQL_BIND"),
+    ("SELECT id FROM t LIMIT ?, NULL", [1], "RSQL_SQL"),
+    ("SELECT id FROM t LIMIT 0, ?", [b"1"], "RSQL_BIND"),
+    ("SELECT id FROM t LIMIT NULL OFFSET ?", [0], "RSQL_SQL"),
     ("SELECT id FROM t LIMIT 1 OFFSET ?", ["a"], "RSQL_BIND"),
     ("SELECT id FROM t WHERE id = ?", ["42"], "RSQL_BIND"),
     ("SELECT id < ? FROM t WHERE id<0", ["42"], "RSQL_BIND"),

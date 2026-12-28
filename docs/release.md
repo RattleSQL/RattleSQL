@@ -215,7 +215,8 @@ run `make compatibility` from the corresponding v0.2.x tag.
 | Physical index inspection | Rejected | 128,542 entries match | No physical inspection API |
 | Integer parameter and forced covering index | Rejected | Match | Match |
 | Keyed self join and grouped counts | Rejected | Match | Match |
-| DELETE, ambiguous self join, unknown column, negative LIMIT | Rejected | Rejected | Rejected |
+| Negative LIMIT | Rejected | Match | Match |
+| DELETE, ambiguous self join, unknown column | Rejected | Rejected | Rejected |
 | WAL header, UTF-16 query, truncated file | Rejected | Rejected | Rejected |
 | Closed SQLite backups before and after a WAL commit | Match | Match | Match |
 | Visible WAL or rollback journal | Rejected | Rejected | Rejected on paths |

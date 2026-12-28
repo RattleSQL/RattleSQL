@@ -67,7 +67,7 @@ class BindingsTests(unittest.TestCase):
     def test_errors_are_not_an_empty_result(self):
         for sql, params in [("DELETE FROM t", ()), ("SELECT * FROM missing", ()),
                             ("SELECT * FROM t WHERE id=?", ()), ("SELECT * FROM t", (7,)),
-                            ("SELECT * FROM t LIMIT ?", (-2,)), ("SELECT * FROM t\0", ())]:
+                            ("SELECT * FROM t LIMIT ?", (None,)), ("SELECT * FROM t\0", ())]:
             with self.assertRaises(rattlesql.Error):
                 rattlesql.query(self.path, sql, params)
         with self.assertRaises(OverflowError):
@@ -91,6 +91,10 @@ class BindingsTests(unittest.TestCase):
 
         self.assertFalse(rattlesql.visit(self.path, "SELECT * FROM t ORDER BY rowid", stop))
         self.assertEqual(seen, self.rows[:1])
+        seen.clear()
+        page = "SELECT * FROM t ORDER BY rowid LIMIT ? OFFSET ?"
+        self.assertFalse(rattlesql.visit(self.path, page, stop, [-1, 1]))
+        self.assertEqual(seen, self.rows[1:2])
 
         def fail(row):
             raise LookupError("consumer error")

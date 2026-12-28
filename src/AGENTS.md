@@ -571,6 +571,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Use the rowid only for inputs in rowid order. For ranked index groups assign a fresh position after
   HAVING. Compare test_ordered_count_ties and test_ordered_count_payload in both directions.
   Charge retained payload on every replacement.
+  Keep negative LIMIT counts distinct from omitted LIMIT for derived filters. Use the largest
+  signed count without negating the input. Check test_negative_limits and test_recursive_page_limits.
   Check a growing and a shrinking heap entry, stable ties and offsets in test_sort_limits_and_projection
   and test_top_k_ties. Keep DISTINCT and windows out of the heap.
   For DISTINCT flags, retain the first occurrence and keep scanning for errors and cancellation.

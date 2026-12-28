@@ -1253,7 +1253,7 @@ class JoinTests(DatabaseCase):
                     "SELECT * FROM (SELECT title FROM a) q WHERE q.missing='b'",
                     "SELECT * FROM (SELECT title FROM a) q WHERE q.title=1",
                     "SELECT * FROM (SELECT title FROM a) q WHERE title='b' OR q.missing='max'",
-                    "SELECT * FROM (SELECT id FROM a) q LIMIT -1",
+                    "SELECT * FROM (SELECT id FROM a) q LIMIT NULL",
                     "SELECT * FROM (SELECT id FROM a) ORDER BY 0",
                     "SELECT * FROM (SELECT id FROM a) ORDER BY 2",
                     "SELECT id FROM (SELECT id,title FROM a) ORDER BY title,2",

@@ -321,15 +321,33 @@ class Batches(unittest.TestCase):
         move = f"UPDATE notes SET owner_id={1 << 62} WHERE id={low+92};"
         delete = f"DELETE FROM notes WHERE id={low+92};"
         cover = f"SELECT owner_id,id FROM notes INDEXED BY by_owner WHERE owner_id>={low} ORDER BY owner_id,id"
-        for initial, edits, resize in [(seed, insert, "grow"), (seed + insert, move, "same"),
-                                       (seed + insert + move, delete, "shrink")]:
-            self.named_replay(initial, edits, "SELECT * FROM notes ORDER BY id", resize, cover, resize)
-            folder = self.root / resize
+        # Grow the body of the promoted note in the same batch as the split.
+        # The index children now follow overflow pages. Reverse both changes too.
+        expand = f"UPDATE notes SET body='{'雪' * 6000}' WHERE id={low+92};"
+        contract = f"UPDATE notes SET body='x' WHERE id={low+92};"
+        remove = f"DELETE FROM notes WHERE id={low+185};"
+        for initial, edits, resize, label in [
+                (seed, insert, "grow", "grow"),
+                (seed + insert, move, "same", "same"),
+                (seed + insert + move, delete, "shrink", "shrink"),
+                (seed, insert + expand, "grow", "expand"),
+                (seed + insert + expand, contract + remove, "shrink", "contract")]:
+            self.named_replay(initial, edits, "SELECT * FROM notes ORDER BY id", label, cover, resize)
+            folder = self.root / label
             before = (folder / "abort" / "transfer.db").read_bytes()
             after = (folder / "transfer.db").read_bytes()
             self.assertEqual(before[8192], 10 if resize == "grow" else 2)
             self.assertEqual(after[8192], 10 if resize == "shrink" else 2)
             self.assertNotEqual(before[8192:12288], after[8192:12288])
+        expanded = (self.root / "expand" / "transfer.db").read_bytes()
+        compact = (self.root / "contract" / "transfer.db").read_bytes()
+        self.assertEqual((len(compact), len(expanded)), (5 * 4096, 11 * 4096))
+        self.assertEqual((expanded[-8192], expanded[-4096]), (10, 10))
+        # Same contents on the reverse path apart from the two change counters.
+        for label, expected in (("expand", compact), ("contract", expanded)):
+            original = (self.root / label / "abort" / "transfer.db").read_bytes()
+            self.assertEqual(original[:24] + original[28:92] + original[96:],
+                             expected[:24] + expected[28:92] + expected[96:])
 
     def test_named_index_resize(self):
         # Full-width integer pairs cross the root capacity at entry 186.

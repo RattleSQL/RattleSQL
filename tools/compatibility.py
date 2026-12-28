@@ -71,8 +71,7 @@ def refusals(app, driver, node):
     sql = "SELECT * FROM moons"
     moons = app / "moons.db"
     for statement, reason in (("DELETE FROM moons", "unsupported SQL"),
-                              ("SELECT missing FROM moons", "unknown column"),
-                              (sql + " LIMIT -1", "nonnegative limit")):
+                              ("SELECT missing FROM moons", "unknown column")):
         check(moons, statement, reason, "RSQL_SQL")
     check(moons, sql + " JOIN moons", "distinct table names", "RSQL_SQL",
           released_reason="unsupported trailing syntax")
@@ -145,7 +144,8 @@ def new_features(app, driver, node):
         release = app / "released"
         reject_cli(release, path, ["--index", "by_k"], "single SELECT")
         corpus.compare(path, ["--index", "by_k"], db.execute("SELECT k,id FROM t ORDER BY k,id"))
-        for sql, params, reason in (("SELECT k FROM t WHERE id = ?", [1], "single SELECT"),
+        for sql, params, reason in (("SELECT * FROM t ORDER BY id LIMIT -1", [], "nonnegative limit"),
+                                    ("SELECT k FROM t WHERE id = ?", [1], "single SELECT"),
                                     ("SELECT l.id, r.k FROM t l JOIN t r ON r.id=l.id ORDER BY l.id",
                                      [], "unsupported SQL or table definition"),
                                     ("SELECT k,count(*) AS n FROM t GROUP BY k ORDER BY k",
