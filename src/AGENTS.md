@@ -251,7 +251,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - [Time](time.rt) returns NULL for malformed timestamps. Reject unsupported precision, clock reads and
   modifiers explicitly. Compare test_time_matrix with old and new SQLite before widening the range.
   Parse strftime formats before column arguments and keep them in key identity. Check test_strftime across year zero.
-  At hour 24, %d, %m, %Y-%m and %Y-%m-%d follow date() for days 1 through 28 while %w and %u follow the instant.
+  At hour 24, %d, %e, %m, %Y-%m, %F and %Y-%m-%d retain days 1 through 28 while %w and %u follow the instant.
+  Share %F with %Y-%m-%d. Keep differently padded fields and %p versus %P distinct in grouping keys.
+  Check test_strftime_display_fields for noon and hour 24 before and after a zero shift.
   Keep February 28 in a non-leap year and bare 24:00 in test_strftime_calendar_inputs. The latter
   displays January 2 but uses January 1 at hour 24 as the ordinal anchor. Pin both Turso differences.
   Keep January 28 and 29 side by side in test_strftime_days. A nonzero offset forces UTC conversion.

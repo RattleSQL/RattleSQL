@@ -390,6 +390,28 @@ class Functions(DatabaseCase):
             self.cli(f"SELECT strftime('%s',{arg})", error=True)
         self.cli("SELECT strftime('%s',s),count(*) FROM t GROUP BY strftime('%S',s)", error=True)
 
+    def test_strftime_display_fields(self):
+        if sqlite3.sqlite_version_info < (3, 46):
+            self.skipTest("SQLite 3.46 strftime formats")
+        # Pinned Turso scalar-functions-datetime.sqltest plus UTC and hour-24 boundaries.
+        stamps = ["2025-01-23T13:10:30.567", "2025-01-02T02:10:30.567", "2023-02-28 24:00",
+                  "2024-01-01 24:00", "2024-01-29 24:00", "00:30+01:00", "23:30-01:00",
+                  "-0001-02-03", 0, 1721059, 2440587.5, "bad", None]
+        stamps.extend(f"{h:02}:59:59" for h in range(25))
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(stamps)))
+        for fmt in ("%F", "%e", "%I", "%k", "%l", "%p", "%P"):
+            self.compare(f"SELECT id,strftime('{fmt}',s),strftime('{fmt}',s,'0 days'),"
+                         f"strftime('{fmt}',s,'+1 second') FROM t ORDER BY id",
+                         f"SELECT strftime('{fmt}',s),count(*) FROM t GROUP BY 1 ORDER BY 1",
+                         f"SELECT strftime('{fmt}',-1,'unixepoch'),strftime('{fmt}',0,'unixepoch','+12 hours')")
+        self.compare("SELECT strftime('%F',s),count(*) FROM t GROUP BY strftime('%Y-%m-%d',s) ORDER BY 1",
+                     "SELECT id FROM t WHERE strftime('%e',s)=' 2' ORDER BY strftime('%k',s),id",
+                     "SELECT id,strftime('%p',lag(s) OVER (ORDER BY id)) FROM t ORDER BY id")
+        for left, right in (("%e", "%d"), ("%I", "%l"), ("%k", "%H"), ("%p", "%P")):
+            self.cli(f"SELECT strftime('{left}',s),count(*) FROM t GROUP BY strftime('{right}',s)", error=True)
+        for fmt in ("%E", "%i", "%K", "%L", "%I %p"):
+            self.cli(f"SELECT strftime('{fmt}',s) FROM t WHERE id<0", error=True)
+
     def test_strftime_calendar_inputs(self):
         stamps = [-1, 0, 0.5, 1721059, 1721060, 2440587, 2440587.5, "2440587.5", " 2460082 ",
                   "23:30-01:00", "00:30+01:00", "24:00", "24:59Z", "24:59-03:00",

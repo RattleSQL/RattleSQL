@@ -363,6 +363,20 @@ def clock_reports(app, env, node, wheel, music, path):
     if check(app, env, node, wheel, "Julian labels", music, labels) != 2 + 7 + 2 + 5 + 2:
         raise ValueError("changed invoice labels around Julian day 2460766")
 
+    notices = [
+        ("morning", "SELECT InvoiceId,strftime(?,InvoiceDate) AS issued,strftime(?,InvoiceDate,?) AS hour,"
+         "strftime(?,InvoiceDate,?) AS period FROM Invoice WHERE strftime(?,InvoiceDate)=? ORDER BY InvoiceId",
+         ["%F", "%I", "+9 hours", "%p", "+9 hours", "%F", "2025-03-31"]),
+        ("afternoon", "SELECT InvoiceId,strftime(?,InvoiceDate) AS day,strftime(?,InvoiceDate,?) AS hour,"
+         "strftime(?,InvoiceDate,?) AS period FROM Invoice WHERE strftime(?,InvoiceDate)=? ORDER BY InvoiceId",
+         ["%e", "%l", "+13 hours", "%P", "+13 hours", "%Y-%m", "2025-03"]),
+        ("evening", "SELECT InvoiceId,strftime(?,InvoiceDate,?) AS day,strftime(?,InvoiceDate,?) AS hour "
+         "FROM Invoice WHERE strftime(?,InvoiceDate,?)=? ORDER BY InvoiceId",
+         ["%F", "-4 hours", "%k", "-4 hours", "%F", "-4 hours", "2025-03-30"]),
+    ]
+    if check(app, env, node, wheel, "Invoice notices", music, notices) != 11:
+        raise ValueError("changed invoice notice labels")
+
     stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "23:30-01:00",
               "24:00", "24:59:59Z", "00:30:15", "2024-02-29", None, "bad"]
     with closing(sqlite3.connect(path)) as db:
@@ -388,6 +402,15 @@ def clock_reports(app, env, node, wheel, music, path):
         db.execute("CREATE TABLE historical(id INTEGER PRIMARY KEY,stamp TEXT)")
         db.execute("INSERT INTO historical VALUES(1,'-0001-06-15 12:30:45')")
         db.commit()
+    display = ("%F", "%e", "%I", "%k", "%l", "%p", "%P")
+    formats = [(fmt, "SELECT id,strftime(?,stamp) AS label,strftime(?,stamp,?) AS normalized "
+                "FROM events ORDER BY id", [fmt, fmt, "0 days"]) for fmt in display]
+    if check(app, env, node, wheel, "Display fields", path, formats) != 63:
+        raise ValueError("changed event display fields")
+    unix_formats = [(fmt, "SELECT id,strftime(?,stamp,?) AS label FROM epochs ORDER BY id",
+                     [fmt, "unixepoch"]) for fmt in display]
+    if check(app, env, node, wheel, "Unix display", path, unix_formats) != 77:
+        raise ValueError("changed Unix display fields")
     labels = [(fmt, "SELECT id,strftime(?,stamp) AS label FROM events ORDER BY id", [fmt])
               for fmt in ("%H", "%M", "%S", "%H:%M", "%H:%M:%S", "%R", "%T")]
     labels.extend([

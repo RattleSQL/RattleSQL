@@ -8,6 +8,7 @@ const END_MS: i64 = 464_269_060_800_000; // midnight after 9999-12-31
 
 #[derive(PartialEq, Clone, Copy)]
 pub enum Clock {
+    SpaceHour, Hour12, SpaceHour12, UpperPeriod, LowerPeriod,
     Hour, Minute, Second, EpochSeconds, Short, Full, DateMinute, DateSecond, IsoSecond,
     Date, IntegerEpoch, Time, DateTime,
 }
@@ -122,7 +123,8 @@ fn clock_reading(cell: &Cell<'_>, mode: Reading, shift: Option<i64>) -> Check<Op
                     // explicit date on days 1..28 retains the written day.
                     // Weekdays and week numbers follow the instant instead.
                     let keep_day = matches!(mode, Reading::Display(_) |
-                        Reading::Calendar(Calendar::Day | Calendar::Date | Calendar::Month | Calendar::YearMonth));
+                        Reading::Calendar(Calendar::Day | Calendar::SpaceDay | Calendar::Date |
+                            Calendar::Month | Calendar::YearMonth));
                     if keep_day && seconds >= DAY && input.early_day { jd -= 1; }
                     Some((jd, seconds))
                 })
@@ -165,6 +167,14 @@ fn render_clock(format: Clock, jd: i64, n: i64, room: &mut usize) -> Check<Value
         Clock::IntegerEpoch => return Ok(Value::Integer(epoch_seconds(jd, n))),
         Clock::EpochSeconds => epoch_seconds(jd, n).to_string(),
         Clock::Hour => format!("{:02}", hour),
+        Clock::SpaceHour => format!("{:2}", hour),
+        Clock::Hour12 | Clock::SpaceHour12 => {
+            let h = (hour + 11) % 12 + 1;
+            if format == Clock::Hour12 { format!("{:02}", h) } else { format!("{:2}", h) }
+        }
+        // SQLite keeps hour 24 as PM until an offset normalizes the clock.
+        Clock::UpperPeriod => (if hour >= 12 { "PM" } else { "AM" }).to_string(),
+        Clock::LowerPeriod => (if hour >= 12 { "pm" } else { "am" }).to_string(),
         Clock::Minute => format!("{:02}", minute),
         Clock::Second => format!("{:02}", second),
         Clock::Short => format!("{:02}:{:02}", hour, minute),
@@ -307,6 +317,7 @@ pub enum Calendar {
     MondayWeek,
     SundayWeek,
     Day,
+    SpaceDay,
     Date,
     Weekday,
     IsoWeekday,
@@ -594,6 +605,7 @@ fn render_calendar(field: Calendar, jd: i64, seconds: i64, room: &mut usize) -> 
         }
         Calendar::Weekday => ((jd + 1) % 7).to_string(),
         Calendar::IsoWeekday => (jd % 7 + 1).to_string(),
+        Calendar::SpaceDay => format!("{:2}", day),
         Calendar::Day => format!("{:02}", day),
         Calendar::Date => format!("{:04}-{:02}-{:02}", year, month, day),
         Calendar::Year => format!("{:04}", year),

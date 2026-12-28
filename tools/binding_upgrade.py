@@ -201,6 +201,8 @@ def preview_probes(app, db):
     record("SELECT id,strftime(?,stamp) AS ordinal FROM dates WHERE strftime(?,stamp)=? ORDER BY id",
            ["%Y-%j", "%j", "060"], [(1, "2024-060")])
     if sqlite3.sqlite_version_info >= (3, 46):
+        record("SELECT strftime(?,?) AS day,strftime(?,?) AS hour,strftime(?,?) AS period",
+               ["%F", 2460766, "%l", "13:00", "%p", "13:00"], [("2025-03-31", " 1", "PM")])
         record("SELECT id,strftime(?,stamp) AS issued FROM dates WHERE strftime(?,stamp)=? ORDER BY id",
                ["%G-W%V-%u", "%G-W%V", "2024-W09"], [(1, "2024-W09-4"), (2, "2024-W09-5")])
     db.executescript("""CREATE TABLE times(id INTEGER PRIMARY KEY,stamp TEXT);

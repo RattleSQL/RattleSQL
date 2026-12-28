@@ -1684,6 +1684,23 @@ Invoices 350 and 351 both return `2025-03-31T01:30:00`. The filter
 compares whole minutes while the result includes seconds. A shift
 applies after conversion to UTC, even when it crosses midnight.
 
+### Morning invoice notices
+
+Which notices go out at 9 am UTC for March 31? Chinook records invoices
+at midnight. Use `%F` for the issue date and add nine hours to get the notice time.
+
+```sql
+SELECT InvoiceId, strftime('%F', InvoiceDate) AS issued,
+       strftime('%I', InvoiceDate, '+9 hours') AS hour,
+       strftime('%p', InvoiceDate, '+9 hours') AS period
+FROM Invoice
+WHERE strftime('%F', InvoiceDate) = '2025-03-31'
+ORDER BY InvoiceId;
+```
+
+Invoices 350 and 351 both return `2025-03-31`, `09` and `AM`.
+For [space padding](dialect.md#time-of-day), replace `%I` with `%l` (lowercase L).
+
 ### Clock labels
 
 Which hour gets a payment made at 11:30 pm in a zone one hour behind UTC?

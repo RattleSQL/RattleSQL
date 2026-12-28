@@ -428,7 +428,9 @@ Only invoice 412 qualifies. Both sets run outside the fixed comparison.
 ### Invoice labels
 
 `strftime(format, stamp)` returns text. Choose `%Y`, `%m`, `%d`, `%Y-%m` or
-`%Y-%m-%d` for calendar labels. For weekdays, `%w` numbers Sunday through
+`%Y-%m-%d` for calendar labels. On main, `%F` is another spelling of
+`%Y-%m-%d`. For day 2, `%e` returns `' 2'` and `%d` returns `'02'`.
+For weekdays, `%w` numbers Sunday through
 Saturday from 0 to 6 and `%u` numbers Monday through Sunday from 1 to 7.
 Use `%j` for day of year (001–366) or `%Y-%j` to include the year.
 Week 01 starts on the first Monday for `%W` and the first Sunday for `%U`.
@@ -440,12 +442,12 @@ Use `%G-W%V` for a weekly label or `%G-W%V-%u` to include the weekday.
 These formats follow SQLite 3.46 and later.
 
 Use a literal or bind the format with `?`. NULL in either position gives NULL.
-[Clock labels](#time-of-day) and all 16 calendar formats accept ISO
+[Clock labels](#time-of-day) and all 18 calendar formats accept ISO
 timestamps, time-only inputs and Julian days. Malformed timestamps such
 as `bad` return NULL. Year width includes the sign. For Julian day 1721059,
 `strftime('%Y',1721059)` gives `-001` and `date(1721059)` gives `-0001-12-31`.
 For integer Unix seconds, add `'unixepoch'` as the third argument.
-All 16 calendar formats accept a [whole-unit shift](cli.md#settlement-month)
+All 18 calendar formats accept a [whole-unit shift](cli.md#settlement-month)
 in days, hours, minutes or seconds. The reader converts to UTC, applies the shift,
 then computes the calendar field. A zero shift still normalizes hour 24.
 Other formats and modifiers are unsupported. Unshifted calendar fields follow
@@ -506,9 +508,9 @@ after `'unixepoch'`. The reader shifts the instant before choosing the
 must fall in range or the result is NULL. Further shifts and `auto` remain unsupported.
 
 [`strftime(format, seconds, 'unixepoch')`](cli.md#match-an-event-by-minute)
-uses the same integer limits. It accepts the seven clock formats below
+uses the same integer limits. It accepts the twelve clock formats below
 and `%Y-%m-%d %H:%M`, `%Y-%m-%d %H:%M:%S` and `%Y-%m-%dT%H:%M:%S`.
-All 16 [calendar formats](#invoice-labels) also accept Unix seconds.
+All 18 [calendar formats](#invoice-labels) also accept Unix seconds.
 
 [`strftime('%s', stamp)`](cli.md#export-unix-seconds) returns Unix seconds
 as text. It accepts the same inputs as `time()`, including Julian days.
@@ -563,6 +565,18 @@ Use `%H:%M` or `%H:%M:%S` for a complete reading. SQLite 3.46+ also
 recognizes their short forms `%R` and `%T`. A nonzero offset converts the
 clock to UTC. With no time zone or a zero time zone, `24:00` keeps hour 24
 until a shift is applied.
+
+For a 12-hour clock, `%I` pads with zeros and `%l` (lowercase L) pads
+with spaces. Use `%k` for a space-padded 24-hour clock. At 13:00 the three
+fields give `'01'`, `' 1'` and `'13'`. The separate fields `%p` and `%P`
+return `PM` and `pm`. SQLite keeps `24:00` as `12` with `PM`, but adding
+`'0 days'` gives `12` with `AM`. Combined templates such as `%I %p` are unsupported.
+
+Outside the fixed comparison, `make turso-compare` checks these five fields
+plus `%F` and `%e` against SQLite through the CLI, Python, Node and pyturso 0.8.4.
+Three [invoice queries](cli.md#morning-invoice-notices) return 11 rows.
+Seven event queries compare 63 rows before and after a zero shift.
+Seven Unix timestamp queries compare another 77 rows.
 
 [Shifted clock labels](cli.md#reminder-times) accept one whole day, hour,
 minute or second adjustment on the same inputs as `time()`. This also
