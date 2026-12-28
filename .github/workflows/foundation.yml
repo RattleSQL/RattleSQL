@@ -1,0 +1,32 @@
+name: Rattle Foundation
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 6 * * 1'
+  pull_request:
+    paths:
+      - .github/workflows/foundation.yml
+      - tools/foundation
+      - tools/setup
+      - tools/build
+      - tools/bazel
+      - Makefile
+      - .bazelversion
+      - MODULE.bazel*
+      - '**/BUILD.bazel'
+
+permissions: {}
+
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out the exact public SHA-256 commit
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach "$GITHUB_SHA"
+      - name: Check the preview against SQLite
+        run: make foundation-check

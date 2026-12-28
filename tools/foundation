@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Check the committed tree without reusing or replacing the usual build products.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version=v0.1.0-preview.4
+archive_sha=28c8ecdd1abdf68c17d87b962b176458b3c00cf6e19b6eb7bab692b1baa77ef8
+# From BUILD-INFO.md in the release. Bazel needs the matching sources and rules.
+revision=9e57822798fe1ee3dd8db771fc9cd88ac631c053
+compiler_sha=92172bca5632c6940f13a93da7af946df35c637191c1d41e501b0d5a80ff3570
+repo=https://github.com/rattle-foundation/rattle
+
+mkdir -p .local
+work=$(mktemp -d "$PWD/.local/foundation.XXXXXXXX")
+cleanup() {
+    if [[ -x "$work/sql/.local/bazel" ]]; then
+        "$work/sql/.local/bazel" --output_user_root="$work/sql/.local/bazel-data" shutdown || true
+    fi
+    # Bazel leaves read-only output directories.
+    find "$work" -type d ! -writable -exec chmod u+w {} +
+    rm -rf "$work"
+}
+trap cleanup EXIT
+mkdir "$work/sql"
+sql=$(git rev-parse HEAD)
+git archive "$sql" | tar -xf - -C "$work/sql"
+echo "RattleSQL $sql with Rattle Foundation $version"
+cd "$work"
+curl --fail --location --retry 3 --proto '=https' \
+    "$repo/releases/download/$version/rattle-x86_64-linux.tar.xz" -o preview.tar.xz
+echo "$archive_sha  preview.tar.xz" | sha256sum -c -
+git init -q --object-format=sha1 kit
+git -C kit fetch --no-tags --depth=1 "$repo.git" "$revision"
+git -C kit checkout -q "$revision" -- rattle antt x86-model
+mkdir -p kit/rattle/build
+tar -xJf preview.tar.xz --strip-components=1 -C kit/rattle/build rattle-x86_64-linux/rattle
+echo "$compiler_sha  kit/rattle/build/rattle" | sha256sum -c -
+kit/rattle/build/rattle --version
+python3 -c 'import sqlite3; print("SQLite", sqlite3.sqlite_version)'
+
+unset RATTLESQL_BIN RATTLESQL_TX RATTLESQL_LIB RATTLESQL_WRITER
+make -C sql RATTLE_HOME="$work/kit" test verify counterexample
+make -C sql RATTLE_HOME="$work/kit" RATTLESQL_BIN=bazel-bin/rattlesql bindings-test writer-test crash-verify

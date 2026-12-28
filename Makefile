@@ -4,6 +4,10 @@
 setup:
 	@tools/setup
 
+.PHONY: foundation-check
+foundation-check:
+	@tools/foundation
+
 build: .local/rattlesql
 
 .local/rattlesql: $(wildcard src/*.rt wire/src/*.rt) tools/build tools/setup
