@@ -172,7 +172,8 @@ def wal(page, url):
 def moons(page, url):
     visit(page, url + "#demo", ".example.scan")
     release = "https://github.com/RattleSQL/RattleSQL/releases/"
-    version = "v0.2.0"
+    version = "v0.2.1"
+    assert "drop-in replacement for SQLite" in " ".join(page.inner_text("h1").split())
     assert page.locator(".hero .button").get_attribute("href") == release + "tag/" + version
     sdk = "rattlesql-sdk-preview-linux-x86_64"
     archive = f"{release}download/{version}/{sdk}.tar.gz"
@@ -192,6 +193,27 @@ def moons(page, url):
     assert page.locator("#demo label").evaluate_all("(labels) => new Set(labels.map(l => l.offsetTop)).size === 1")
     press(page, "#node", "ArrowRight")
     assert page.locator("#raw").is_checked()
+
+
+def release_replay(page, url):
+    visit(page, url + "#progress", "#query-choice:enabled")
+    report = json.loads((SITE / "versions.json").read_text())
+    queries = report["queries"]
+    assert len(queries) == 24
+    assert page.locator("#progress .scores span").all_text_contents() == report["releases"]
+    assert page.locator("#query-choice option").all_text_contents() == [q["name"] for q in queries]
+    assert page.inner_text("#example-rows") == '["2024-02-29"]'
+    for version, strip in enumerate(page.locator("#progress .cells").all()):
+        expected = [q["matches"][version] for q in queries]
+        assert strip.locator("i").evaluate_all("(cells) => cells.map(c => c.classList.contains('hit'))") == expected
+        assert page.locator("#progress .scores strong").nth(version).inner_text() == f"{sum(expected)} / 24"
+    for i, query in enumerate(queries):
+        press(page, "#query-choice", "Home" if i == 0 else "ArrowDown")
+        assert page.locator("#example-sql").text_content() == query["sql"]
+        assert [json.loads(row) for row in page.inner_text("#example-rows").splitlines()] == query["rows"]
+        assert page.locator("#outcomes strong").all_text_contents() == [
+            "Match" if match else "Refused" for match in query["matches"]]
+        assert page.locator(f".cells i.selected:nth-child({i + 1})").count() == 3
 
 
 def check_resume(page, url):
@@ -1247,12 +1269,18 @@ def previous_demos(page, url):
     press(page, '.hero a[href="#proof"]')
     assert page.url == url + "#proof"
     assert page.locator("#proof").evaluate("(panel) => panel.getBoundingClientRect().top < innerHeight")
-    for name, result in (("bit", '[-129, "Titan"]'), ("cursor", "[128, 0]")):
+    press(page, ".bits summary")
+    assert page.locator("#digits").is_visible()
+    for name, result, good, broken in (("bit", '[-129, "Titan"]', "−1", "−129"), ("cursor", "[128, 0]", "42", "0")):
         press(page, f"[data-case={name}]")
+        assert page.inner_text("#stored") == page.inner_text("#decoded") == good
         press(page, "#fault")
         assert page.inner_text("#result") == result
+        assert page.inner_text("#stored") == good and page.inner_text("#decoded") == broken
+        assert page.inner_text("#status") == "Rejected change"
         press(page, "#fault")
         assert page.inner_text("#status") == "Checked reader"
+        assert page.inner_text("#decoded") == good
     for field, count in (("all", "4,206,692"), ("title", "8,292"), ("tail", "16,484")):
         press(page, f"[data-field={field}]")
         assert page.inner_text("#readbytes") == count
@@ -1274,13 +1302,14 @@ def main():
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             moons(page, url)
+            release_replay(page, url)
             transfer(page, url)
             flight(page, url)
             wal(page, url)
             previous_demos(page, url)
             coverage(page, url)
             assert not errors, errors
-            print(f"{width}px · moons, transfer, rollback, flight log, WAL, decoder, page reads and coverage passed", flush=True)
+            print(f"{width}px · moons, releases, transfer, rollback, flight log, WAL, decoder, page reads and coverage passed", flush=True)
             page.close()
         browser.close()
 

@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>RattleSQL — Rebuilding SQLite in Rattle</title>
-  <meta name="description" content="Query SQLite snapshots with RattleSQL v0.2.0. Download the read-only Linux CLI or try the experimental C, Python and Node.js drivers.">
+  <title>RattleSQL · Building a drop-in replacement for SQLite</title>
+  <meta name="description" content="Our long-term goal is a drop-in replacement for SQLite. Try RattleSQL v0.2.1 on a closed SQLite snapshot and see how a proof catches a one-bit error.">
   <meta name="theme-color" content="#000621">
   <link rel="canonical" href="https://rattlesql.dev/">
   <meta property="og:url" content="https://rattlesql.dev/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="RattleSQL">
-  <meta property="og:description" content="Query SQLite files without calling SQLite. See how one lost bit can return the wrong row and how Rattle catches the bug before the query runs.">
+  <meta property="og:description" content="Our goal is a drop-in replacement for SQLite. Query a snapshot today, compare 24 reads and flip a bit to see a proof catch a bug.">
   <meta property="og:image" content="https://rattlesql.dev/social.jpg">
   <meta property="og:image:alt" content="RattleSQL. A stack of database disks with Saturn’s rings and a small orange moon.">
   <meta name="twitter:card" content="summary_large_image">
@@ -23,7 +23,7 @@
   <header class="wrap">
     <a class="brand" href="./"><img src="icon.png" width="44" height="44" alt="">RattleSQL</a>
     <nav aria-label="Main">
-      <a href="#demo">Demo</a>
+      <a href="#demo">Try it</a>
       <a href="#crash">Crash test</a>
       <a href="https://github.com/RattleSQL/RattleSQL">GitHub <span aria-hidden="true">↗</span></a>
     </nav>
@@ -31,16 +31,92 @@
   <main>
     <section class="hero wrap">
       <div>
-        <h1>Rebuilding SQLite<br>in Rattle<span>.</span></h1>
-        <p>RattleSQL runs <code>SELECT</code> queries on SQLite snapshots without calling SQLite. Today it’s read-only. Our goal is an embedded database with proofs for reads, writes and crash recovery.</p>
-        <p>One lost bit turns row ID −1 into −129. <a href="https://github.com/anthropics/rattle">Rattle</a>, a programming language from Anthropic, catches this bug at build time.</p>
+        <p class="kicker"><a href="#progress"><span></span> v0.2.1 &nbsp; / &nbsp; Read-only preview ↓</a></p>
+        <h1>Building a drop-in<br>replacement for<br><span>SQLite.</span></h1>
+        <p>Our goal is to let you switch drivers and keep your SQL and files. Today RattleSQL can query a closed snapshot of your database without calling SQLite.</p>
         <div class="actions">
-          <a class="button" href="https://github.com/RattleSQL/RattleSQL/releases/tag/v0.2.0">Linux v0.2.0 <span aria-hidden="true">↗</span></a>
-          <a href="#proof">See the bug →</a>
+          <a class="button" href="https://github.com/RattleSQL/RattleSQL/releases/tag/v0.2.1">Linux v0.2.1 <span aria-hidden="true">↗</span></a>
+          <a href="#proof">Flip one bit <span aria-hidden="true">↓</span></a>
         </div>
       </div>
       <img class="planet" src="saturn.webp" width="1080" height="1080" fetchpriority="high" alt="A stack of database disks forms Saturn, with Titan in orbit.">
     </section>
+
+    <section class="paper" id="progress" aria-labelledby="progress-title">
+      <div class="wrap spread">
+        <div>
+          <p class="label">What’s new · v0.2.1</p>
+          <h2 id="progress-title">Nine more queries match SQLite.</h2>
+          <p>We ran the same 24 queries on one sample database. A filled square means the values, types and row order matched SQLite. An empty square means the reader refused that query.</p>
+          <div class="scores" aria-label="Matches out of 24 reads">
+            <div><span>v0.1.0</span><div class="cells" aria-hidden="true"></div><strong>1 / 24</strong></div>
+            <div><span>v0.2.0</span><div class="cells" aria-hidden="true"></div><strong>15 / 24</strong></div>
+            <div><span>v0.2.1</span><div class="cells" aria-hidden="true"></div><strong>24 / 24</strong></div>
+          </div>
+          <p><a href="coverage.html#engines">Explore 450 application queries&nbsp;→</a></p>
+        </div>
+        <div class="replay">
+          <div class="pick">
+            <label for="query-choice">Pick a query</label>
+            <select id="query-choice" disabled><option>Date arithmetic</option></select>
+          </div>
+          <pre id="example-sql">SELECT date('2024-02-28','+1 day')</pre>
+          <div id="comparison" aria-live="polite" aria-atomic="true">
+            <small>SQLite result</small>
+            <samp id="example-rows">["2024-02-29"]</samp>
+            <div id="outcomes">
+              <span>v0.1.0<strong>Refused</strong></span>
+              <span>v0.2.0<strong>Refused</strong></span>
+              <span>v0.2.1<strong class="pass">Match</strong></span>
+            </div>
+          </div>
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/features.md#reproduce-in-sqlite">Reproduce the 24 reads ↗</a>
+        </div>
+      </div>
+    </section>
+    <script src="versions.js" defer></script>
+    <section id="proof" class="wrap lab" aria-labelledby="lab-title">
+      <p class="label">Formal verification · Row IDs</p>
+      <h2 id="lab-title">Can one bit invent a row<span>?</span></h2>
+      <p class="lead">A test checks one example. Our proof covers every way SQLite can store a row ID. The <a href="https://github.com/anthropics/rattle">Rattle</a> compiler checks that the reader gets the number right and stops at the right byte. Try a change that breaks this rule.</p>
+      <div class="lab-modes" aria-label="Choose a counterexample" role="group">
+        <button type="button" data-case="bit" aria-pressed="true">Drop a bit</button>
+        <button type="button" data-case="cursor" aria-pressed="false">Misplace the cursor</button>
+      </div>
+      <div class="bench">
+        <div class="story">
+          <h3 id="case-title">A false match</h3>
+          <p id="explain">This file contains one row. Titan’s ID is −1, so a query for −129 should return nothing.</p>
+          <pre id="workload">SELECT id, name FROM moons
+WHERE id = -129</pre>
+          <button type="button" id="fault">Drop one bit <span aria-hidden="true">→</span></button>
+          <noscript>The replay needs JavaScript. The linked walkthrough includes both results.</noscript>
+        </div>
+        <div class="instrument">
+          <div class="lab-top"><span id="byte-label">Row ID</span><span id="status">Checked reader</span></div>
+          <div class="read-pair">
+            <div><span>In the file</span><strong id="stored">−1</strong></div>
+            <span aria-hidden="true">→</span>
+            <div><span>Reader sees</span><strong id="decoded">−1</strong></div>
+          </div>
+          <details class="bits">
+            <summary>See the bytes</summary>
+            <div class="digits" aria-label="Input bytes" id="digits"></div>
+            <div class="detail" id="detail"></div>
+          </details>
+          <div class="answer" aria-live="polite" aria-atomic="true">
+            <div class="lab-top"><span id="result-label">Query result</span><span id="key"></span></div>
+            <output id="result">No rows</output>
+            <p id="reason">The ninth byte contributes all eight bits. The key stays −1.</p>
+          </div>
+        </div>
+      </div>
+      <div class="lab-bottom">
+        <p>This replay shows what happens when we run the faulty code with checking disabled. Reproduce both failures with <code>make counterexample</code>.</p>
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/varint.md">How the proof works <span aria-hidden="true">↗</span></a>
+      </div>
+    </section>
+    <script src="lab.js" defer></script>
 
     <section class="paper" id="demo">
       <div class="wrap spread">
@@ -86,12 +162,12 @@
           </div>
         </fieldset>
         <div id="run">
-          <h3>Try the SDK preview</h3>
-          <p>Download the <a href="https://github.com/RattleSQL/RattleSQL/releases/download/v0.2.0/rattlesql-sdk-preview-linux-x86_64.tar.gz">archive</a> and its <a href="https://github.com/RattleSQL/RattleSQL/releases/download/v0.2.0/rattlesql-sdk-preview-linux-x86_64.tar.gz.sha256">checksum</a> to try this database with the CLI or the experimental C, Python and Node.js drivers.</p>
-          <p>Linux x86-64 with AVX2. Drivers require glibc 2.34+. Use trusted, closed <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.2.0/docs/cli.md#make-a-snapshot">snapshots</a> in rollback mode.</p>
-          <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.2.0/examples/preview.md">Examples ↗</a>
-          · <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.2.0/docs/cli.md">SQL ↗</a>
-          · <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.2.0/docs/release.md">Checks ↗</a>
+          <h3>Try v0.2.1 on your machine</h3>
+          <p>Download the <a href="https://github.com/RattleSQL/RattleSQL/releases/download/v0.2.1/rattlesql-sdk-preview-linux-x86_64.tar.gz">archive</a> and its <a href="https://github.com/RattleSQL/RattleSQL/releases/download/v0.2.1/rattlesql-sdk-preview-linux-x86_64.tar.gz.sha256">checksum</a> to try this database with the CLI or the experimental C, Python and Node.js drivers.</p>
+          <p>Linux x86-64 with AVX2. Drivers require glibc 2.34+. Use trusted, closed <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.2.1/docs/cli.md#make-a-snapshot">snapshots</a> in rollback mode.</p>
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.2.1/examples/preview.md">Examples ↗</a>
+          · <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.2.1/docs/cli.md">SQL ↗</a>
+          · <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/release.md#checks-for-v021">Checks ↗</a>
         </div>
         <pre class="install"><code>sdk=rattlesql-sdk-preview-linux-x86_64
 sha256sum -c "$sdk.tar.gz.sha256"
@@ -211,44 +287,11 @@ cd "$sdk"
       </div>
     </section>
     <script src="reads.js" defer></script>
-    <section id="proof" class="wrap lab" aria-labelledby="lab-title">
-      <p class="label">Inside a SQLite file · Row IDs</p>
-      <h2 id="lab-title">Can one bit invent a row<span>?</span></h2>
-      <p class="lead">SQLite packs a row ID into one to nine bytes. Rattle checks a proof that our decoder reads the right number and stops at the right byte for every encoding. Try two changes that failed this check.</p>
-      <div class="lab-modes" aria-label="Choose a counterexample" role="group">
-        <button type="button" data-case="bit" aria-pressed="true">Drop a bit</button>
-        <button type="button" data-case="cursor" aria-pressed="false">Misplace the cursor</button>
-      </div>
-      <div class="bench">
-        <div class="story">
-          <h3 id="case-title">A false match</h3>
-          <p id="explain">This file contains one row. Titan’s ID is −1, so a query for −129 should return nothing.</p>
-          <pre id="workload">SELECT id, name FROM moons
-WHERE id = -129</pre>
-          <button type="button" id="fault">Drop one bit <span aria-hidden="true">→</span></button>
-          <noscript>The replay needs JavaScript. The linked walkthrough includes both results.</noscript>
-        </div>
-        <div class="instrument">
-          <div class="lab-top"><span id="byte-label">Signed rowid</span><span id="status">Checked reader</span></div>
-          <div class="digits" aria-label="Input bytes" id="digits"></div>
-          <div class="detail" id="detail"></div>
-          <div class="answer" aria-live="polite" aria-atomic="true">
-            <div class="lab-top"><span id="result-label">Query result</span><span id="key"></span></div>
-            <output id="result">No rows</output>
-            <p id="reason">The ninth byte contributes all eight bits. The key stays −1.</p>
-          </div>
-        </div>
-      </div>
-      <div class="lab-bottom">
-        <p>This is a browser replay. Run <code>make counterexample</code> to check the proof and try both faulty builds.</p>
-        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/varint.md">Proof <span aria-hidden="true">↗</span></a>
-      </div>
-    </section>
-    <script src="lab.js" defer></script>
   </main>
   <footer class="wrap">
     <span>RattleSQL is an independent project.</span>
     <a href="coverage.html">SQL coverage</a>
+    <a href="https://github.com/RattleSQL/RattleSQL/blob/main/PLAN.md#sqlite-replacement-gates">Roadmap</a>
     <a href="https://github.com/RattleSQL/RattleSQL/blob/main/LICENSE">MIT license</a>
     <a href="https://github.com/RattleSQL/RattleSQL/blob/main/CONTRIBUTING.md">Contribute</a>
   </footer>

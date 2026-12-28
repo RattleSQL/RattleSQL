@@ -11,7 +11,7 @@ the results, then repeat with a crash at every persistence boundary. Prove the i
 Spend roughly 60% on storage and transactions, 25% on application compatibility and 15% on proofs,
 performance and partner tests. Choose SQL work from a failing application query or a wrong answer.
 After each compatibility fix, return to the next storage boundary. Defer more date syntax and GLOB seeks.
-[v0.2.0](docs/release.md) stays read-only. Keep the [writer](writer/README.md) and [crash tests](docs/transactions.md)
+[v0.2.1](docs/release.md) stays read-only. Keep the [writer](writer/README.md) and [crash tests](docs/transactions.md)
 on disposable files. Existing-file and receipt modes remain restricted to the canonical items fixture.
 
 **Next action.** Reproduce SQLAlchemy's offset-only read in bindings/fixture.py with LIMIT ? OFFSET ?
@@ -445,14 +445,14 @@ Manual runs also install the verified v0.2.0 SDK and check both library versions
     Keep the first 52 queries and 269 rows. [Range counts](https://rattlesql.dev/coverage.html#title-range) use 2 pages.
     Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
     On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.
-  - [x] [Release comparison](docs/release.md#comparing-releases) runs both CLIs on three applications.
-    v0.1.0 matches 4/36. v0.2.0 matches 36/36. Run `make release-compare` for SDK installation, typed
-    queries, page visits and peak RSS on the catalogue and one million events.
-    Measure the published SDK against [release counters](tools/v0.2.0-work.json). Main can change page visits
-    and decoded counts independently. The unassigned issue query now decodes 133 records, down from 134.
+  - [x] [Release comparison](docs/release.md#comparing-releases) runs three CLIs on three applications.
+    v0.1.0 matches 4/36. Both v0.2.x releases match 36/36. Run `make release-compare` for SDK installation,
+    typed queries, page visits and peak RSS on the catalogue and one million events. Keep release counters
+    separate for [v0.2.0](tools/v0.2.0-work.json) and [v0.2.1](tools/v0.2.1-work.json). The unassigned issue
+    query decodes 133 records in v0.2.1, down from 134.
   - [x] [SDK upgrades](bindings/README.md#upgrading-the-preview) test the public dev1 and local dev2 drivers
     on 16 Chinook reads across [71 snapshots](bindings/README.md#two-readers-one-commit). Run make preview-upgrade.
-  - v0.2.0 includes the SDK as a separate preview. No registry releases. Track API and ABI changes explicitly.
+  - Both v0.2.x releases include a separate SDK preview. No registry releases. Track API and ABI changes explicitly.
 
 ## How to iterate
 

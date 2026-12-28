@@ -1,4 +1,4 @@
-"""Replay the same 36 application requests on the two published Linux releases."""
+"""Replay the same 36 application requests on the published Linux releases."""
 from contextlib import closing
 import json
 import os
@@ -19,6 +19,9 @@ from node_corpus import consumer
 TAG = "v0.2.0"
 CLI = "958533ab59876d5a3066755a1a108235066316bad11cd521007eaf91d51443db"
 SDK = "b0a7acd2571e6bccf668418bdbec35afd50cb782665ee3905b4c04e1d5426d63"
+PATCH_TAG = "v0.2.1"
+PATCH_CLI = "8585a7464dd8e004bb010212125ad89c4a1362183b53bd845f545d88270a11c6"
+PATCH_SDK = "488ae75c6151ba9c1e19137fab669877b7360969129eadcfc214f19ce6da4293"
 OLD_MATCHES = {
     "Chinook": {"artist", "track", "missing track"},
     "issues": {"issue detail"},
@@ -40,7 +43,7 @@ def requests(suite):
 
 def literal(db, sql, params):
     # v0.1.0 predates binding. Only expand the fixed fixture's anonymous
-    # placeholders. Compare both CLIs to the original bound SQLite cursor.
+    # placeholders. Compare all CLIs to the original bound SQLite cursor.
     parts = sql.split("?")
     if len(parts) != len(params) + 1:
         raise ValueError("expected simple anonymous parameters")
@@ -72,7 +75,7 @@ def compare_literals(suite, path, binaries):
                   f"{len(cases)-len(matched)} refusals", flush=True)
 
 
-def installed(path):
+def installed(path, tag):
     # Run in the freshly installed preview, without the checkout's Python driver.
     import catalogue
     import workloads
@@ -82,14 +85,14 @@ def installed(path):
     node = consumer(app, os.environ)
     # Page visits and decodes can improve on main independently of a
     # published binary. Freeze the tag's counters for all 36 requests.
-    recorded = json.loads((ROOT / "tools" / f"{TAG}-work.json").read_text())
+    recorded = json.loads((ROOT / "tools" / f"{tag}-work.json").read_text())
     for suite, source in (("Chinook", path), ("issues", workloads.tracker(app.parent)),
                           ("airports", corpus.airports(app.parent))):
         before = corpus.fingerprint(source)
         image = source.read_bytes()
         cases = requests(suite)
         if set(recorded[suite]) != {case["name"] for case in cases}:
-            raise ValueError(f"{TAG} request names changed for {suite}")
+            raise ValueError(f"{tag} request names changed for {suite}")
         with closing(sqlite3.connect(source.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
             for case in cases:
                 answer, cost = catalogue.measure(app, os.environ, node, db, source, image, case["sql"], case["params"])
@@ -97,7 +100,7 @@ def installed(path):
                     raise ValueError(f"SDK mismatch for {case['name']}: {cost}")
         if before != corpus.fingerprint(source):
             raise ValueError(f"{suite} snapshot changed")
-        print(f"{TAG} · {suite} · {len(cases)} bound requests matched · release counters verified", flush=True)
+        print(f"{tag} · {suite} · {len(cases)} bound requests matched · release counters verified", flush=True)
 
 
 def memory(tmp, path, binaries):
@@ -120,30 +123,39 @@ def memory(tmp, path, binaries):
         raise ValueError("event snapshot changed")
 
 
-def sdk_archive():
+def sdk_archive(tag=TAG, digest=SDK):
+    # The upgrade suite deliberately starts with the first published SDK.
     from driver_preview import STEM
-    return corpus.source(f"RattleSQL/RattleSQL/releases/download/{TAG}/{STEM}.tar.gz",
-                         SDK, cache_name=f"{TAG}-{STEM}.tar.gz", origin="https://github.com/")
+    return corpus.source(f"RattleSQL/RattleSQL/releases/download/{tag}/{STEM}.tar.gz",
+                         digest, cache_name=f"{tag}-{STEM}.tar.gz", origin="https://github.com/")
 
 
-def main(tmp):
+def check_sdk(tmp, path, tag, cli_digest, sdk_digest):
     from driver_preview import verify
-    print(f"SQLite {sqlite3.sqlite_version}", flush=True)
     app = tmp / "preview"
     app.mkdir()
-    path = tmp / "music.db"
-    shutil.copyfile(corpus.chinook(), path)
-    music_before = corpus.fingerprint(path)
-    binary = compatibility.download(app, TAG, CLI)
-    binaries = [(compatibility.TAG, compatibility.download(tmp)), (TAG, binary)]
-    archive = sdk_archive()
+    binary = compatibility.download(app, tag, cli_digest)
+    archive = sdk_archive(tag, sdk_digest)
     verify(archive, app, reference=binary)
     env = dict(os.environ, RATTLESQL_BIN=str(app / "rattlesql"))
     for key in ("RATTLESQL_LIB", "PYTHONPATH", "LD_LIBRARY_PATH", "NODE_PATH", "NODE_OPTIONS"):
         env.pop(key, None)
-    subprocess.run([app / ".venv/bin/python", "-E", "-s", Path(__file__).resolve(), "--installed", path],
+    subprocess.run([app / ".venv/bin/python", "-E", "-s", Path(__file__).resolve(), "--installed", path, tag],
                    cwd=app, env=env, check=True, timeout=180)
     subprocess.run(["sha256sum", "--quiet", "-c", "SHA256SUMS"], cwd=app, check=True)
+    return binary
+
+
+def main(tmp):
+    print(f"SQLite {sqlite3.sqlite_version}", flush=True)
+    path = tmp / "music.db"
+    shutil.copyfile(corpus.chinook(), path)
+    music_before = corpus.fingerprint(path)
+    binaries = [(compatibility.TAG, compatibility.download(tmp))]
+    patch = tmp / PATCH_TAG
+    patch.mkdir()
+    binaries.append((TAG, check_sdk(tmp, path, TAG, CLI, SDK)))
+    binaries.append((PATCH_TAG, check_sdk(patch, path, PATCH_TAG, PATCH_CLI, PATCH_SDK)))
     for suite, source in (("Chinook", path), ("issues", tmp / "issues.db"), ("airports", tmp / "airports.db")):
         before = corpus.fingerprint(source)
         compare_literals(suite, source, binaries)
@@ -155,8 +167,8 @@ def main(tmp):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "--installed":
-        installed(Path(sys.argv[2]))
+    if len(sys.argv) == 4 and sys.argv[1] == "--installed" and sys.argv[3] in (TAG, PATCH_TAG):
+        installed(Path(sys.argv[2]), sys.argv[3])
     elif len(sys.argv) == 1:
         with TemporaryDirectory() as directory:
             main(Path(directory))

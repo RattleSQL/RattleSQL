@@ -237,9 +237,13 @@
 - `make release-compare` runs archived builds without compiling main. Pin each download by digest
   and verify the SDK's CLI against its standalone release. Expand only the fixed application inputs
   for v0.1.0. Compare with the bound SQLite query and check the published SDK with real parameters.
-  Keep [v0.2.0 counters](v0.2.0-work.json) fixed to the tag's site/catalogue.json and site/workloads.json.
+  Keep [v0.2.0](v0.2.0-work.json) and [v0.2.1](v0.2.1-work.json) counters fixed to each tag's
+  site/catalogue.json and site/workloads.json. Install each SDK separately and check the snapshots stay unchanged.
   When main changes a plan, verify both `make workloads` and `make release-compare` independently.
   Keep per-process peak RSS separate from logical page visits. Recheck [the table](../docs/release.md#comparing-releases).
+- Generate [the release replay](../site/versions.json) from the 24 fixed cases in features.py. Use the
+  downloaded CLIs to check matches and refusals per query. Keep main separate from the published versions.
+  Check all selections, row order and highlighted squares with `python3 tools/webcheck.py`.
 - `make compatibility` runs both CLIs and the installed drivers against the same files.
   Verify the released archive against the [pinned digest](../docs/release.md) before extracting
   the executable. Test the preview from its extracted directory. Check refusals

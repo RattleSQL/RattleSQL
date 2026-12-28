@@ -3,7 +3,7 @@
 The [Rattle library](../src/lib.rt) exposes typed rows. These experimental
 C, Python and [Node.js](node/README.md) adapters use it in process.
 The engine has no SQLite dependency.
-[Download](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.2.0) the SDK preview
+[Download](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.2.1) the SDK preview
 for Linux x86-64 with AVX2 and glibc 2.34+, or build it from source.
 
 ```sh
@@ -28,12 +28,12 @@ by default. Set `RATTLESQL_LIB` to an absolute path to use a different build.
 
 ## Offline preview
 
-The v0.2.0 preview includes the checked CLI, a SQLite backup helper, a
+The v0.2.1 preview includes the checked CLI, a SQLite backup helper, a
 sample database and all three drivers. The APIs and ABI may change.
 Packages keep their own development versions. No registry is required.
 
 ```sh
-url=https://github.com/RattleSQL/RattleSQL/releases/download/v0.2.0
+url=https://github.com/RattleSQL/RattleSQL/releases/download/v0.2.1
 name=rattlesql-sdk-preview-linux-x86_64
 curl -fLO "$url/$name.tar.gz"
 curl -fLO "$url/$name.tar.gz.sha256"

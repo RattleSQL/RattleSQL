@@ -1,6 +1,7 @@
 """Replay the README's fixed read examples against SQLite and pinned Linux binaries."""
 import argparse
 from contextlib import closing
+import json
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -64,11 +65,14 @@ CASES = [case for group in GROUPS.values() for case in group]
 # make features replays the archived CLIs and wheel to verify these by name.
 FIRST = compatibility.TAG
 PREVIEW = release_compare.TAG
+PATCH = release_compare.PATCH_TAG
+RELEASES = (FIRST, PREVIEW, PATCH)
 TURSO = f"Turso {turso.VERSION}"
 BASELINES = {
     FIRST: {name for name, _ in CASES if name != "Rowid"},
     PREVIEW: {"Descending index", "View", "Union", "Recursive CTE", "Filtered sum",
               "Text", "JSON rows", "Date arithmetic", "Formatting"},
+    PATCH: set(),
     TURSO: set(),
 }
 
@@ -128,7 +132,8 @@ def measure(folder, binary, full=False):
         return refused
 
     if full:
-        for tag, digest in [(FIRST, compatibility.SHA256), (PREVIEW, release_compare.CLI)]:
+        for tag, digest in [(FIRST, compatibility.SHA256), (PREVIEW, release_compare.CLI),
+                            (PATCH, release_compare.PATCH_CLI)]:
             app = folder / tag
             app.mkdir()
             refused = run(compatibility.download(app, tag, digest))
@@ -145,30 +150,40 @@ def measure(folder, binary, full=False):
             if (len(answer) != 3 or answer[0] != name
                     or [list(map(dialect.field, row)) for row in answer[2]] != wanted):
                 raise ValueError(f"{TURSO} changed: {name}: {answer}")
-    return {FIRST: BASELINES[FIRST], PREVIEW: BASELINES[PREVIEW], "main": run(binary),
+    return {**{tag: BASELINES[tag] for tag in RELEASES}, "main": run(binary),
             TURSO: BASELINES[TURSO], "SQLite": set()}
 
 
+def replay(results):
+    """Keep the public replay on the frozen queries, independent of future changes to main."""
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.executescript(SCHEMA)
+        queries = [dict(name=name, sql=sql, rows=db.execute(sql).fetchall(),
+                        matches=[name not in results[tag] for tag in RELEASES])
+                   for name, sql in CASES]
+    return json.dumps(dict(releases=RELEASES, queries=queries), indent=2, ensure_ascii=False) + "\n"
+
+
 def chart(results):
-    svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="760" height="300" viewBox="0 0 760 300" role="img" aria-labelledby="title desc">',
+    svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="760" height="340" viewBox="0 0 760 340" role="img" aria-labelledby="title desc">',
            '<title id="title">24 SQLite reads across releases</title>',
            '<desc id="desc">' + '. '.join(f'{tag} matched {24-len(gaps)}' for tag, gaps in results.items()) + '.</desc>',
-           '<rect width="760" height="300" rx="14" fill="#000621"/>',
+           '<rect width="760" height="340" rx="14" fill="#000621"/>',
            '<g font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#ffecbc">',
-           '<path d="M24 179H736" stroke="#364468"/>',
+           '<path d="M24 220H736" stroke="#364468"/>',
            '<text x="24" y="36" font-weight="bold">RattleSQL</text>',
            '<text x="734" y="36" text-anchor="end">Matched</text>']
     for i, group in enumerate(GROUPS):
         svg.append(f'<text x="{209+i*125}" y="36" text-anchor="middle">{group}</text>')
-    for (tag, gaps), y in zip(results.items(), (70, 111, 152, 207, 248), strict=True):
-        color = "#ff823d" if tag == "main" else "#ffecbc"
+    for (tag, gaps), y in zip(results.items(), (70, 111, 152, 193, 248, 289), strict=True):
+        color = "#ff823d" if tag == PATCH else "#ffecbc"
         svg.append(f'<g transform="translate(0 {y})" fill="{color}"><text x="24" y="7">{tag}</text>')
         for i, (name, _) in enumerate(CASES):
             x = 155 + (i // 6) * 125 + (i % 6) * 19
             style = ' fill="none" stroke="#8591ae" stroke-width="1.5"' if name in gaps else ''
             svg.append(f'<rect x="{x}" y="-7" width="14" height="14" rx="3"{style}/>')
         svg.append(f'<text x="734" y="7" text-anchor="end" font-weight="bold">{24-len(gaps)} / 24</text></g>')
-    svg.append('<text x="24" y="283" font-size="19" fill="#bec9e2">Each square is one query. Empty squares are refusals.</text></g></svg>')
+    svg.append('<text x="24" y="324" font-size="19" fill="#bec9e2">Each square is one query. Empty squares are refusals.</text></g></svg>')
     return "\n".join(svg) + "\n"
 
 
@@ -181,7 +196,7 @@ def report(results):
              "feature, performance, writes, locking or recovery. See the [replacement goals](../PLAN.md#sqlite-replacement-gates)",
              "and the separate [application comparison](dialect.md#three-engines).", "",
              "Run `make features` on Linux x86-64. The [runner](../tools/features.py) creates a disposable",
-             "snapshot and verifies the two release archives and the pyturso wheel by SHA-256. It compares",
+             "snapshot and verifies the three release archives and the pyturso wheel by SHA-256. It compares",
              "their results and the checked CLI with local SQLite. The original reference was SQLite 3.53.1.",
              "The SQLite build needs JSON support. Column labels are outside this check.", "",
              "## Can an application write?", "",
@@ -194,10 +209,10 @@ def report(results):
              "RattleSQL tests its [experimental writer](transactions.md) separately on disposable files.",
              "The read counts below exclude these operations.", "",
              "## Unmatched reads", "",
-             " → ".join(f"**{tag}** {len(results[tag])}" for tag in (FIRST, PREVIEW, "main")), ""]
+             " → ".join(f"**{tag}** {len(results[tag])}" for tag in (*RELEASES, "main")), ""]
     for group, cases in GROUPS.items():
-        lines.extend([f"## {group}", "", f"| Example | {FIRST} | {PREVIEW} | main | {TURSO} |",
-                      "| --- | --- | --- | --- | --- |"])
+        lines.extend([f"## {group}", "", f"| Example | {FIRST} | {PREVIEW} | {PATCH} | main | {TURSO} |",
+                      "| --- | --- | --- | --- | --- | --- |"])
         for name, _ in cases:
             marks = ["Refused" if name in gaps else "Match" for tag, gaps in results.items() if tag != "SQLite"]
             lines.append(f"| {name} | " + " | ".join(marks) + " |")
@@ -212,18 +227,20 @@ def readme(original, results):
     start, end = "<!-- reads -->", "<!-- /reads -->"
     if original.count(start) != 1 or original.count(end) != 1 or original.index(start) >= original.index(end):
         raise ValueError("missing or ambiguous README chart markers")
-    gaps = " → ".join(str(len(results[tag])) for tag in (FIRST, PREVIEW, "main"))
+    counts = " → ".join(str(len(CASES) - len(results[tag])) for tag in RELEASES)
     alt = ", ".join(f"{tag} {24-len(refused)}/24" for tag, refused in results.items())
     missing = [name for name, _ in CASES if name in results["main"]]
-    detail = "Open on main · " + ", ".join(missing) if missing else "All examples match on main."
+    detail = "Open on main · " + ", ".join(missing) if missing else "One sample database. Reads only."
     return (original.split(start)[0] + start + "\n"
-            f"Unmatched queries on [24 fixed reads](docs/features.md) · **{gaps}**\n\n"
+            f"Matches on [24 fixed reads](docs/features.md) · **{counts}** through {PATCH}. "
+            "[Explore the queries](https://rattlesql.dev/#progress)\n\n"
             f"![{alt}](.github/reads.svg)\n\n{detail}\n" + end + original.split(end)[1])
 
 
 def check(results, record=False):
     intro = ROOT / "README.md"
     for path, content in [(ROOT / ".github/reads.svg", chart(results)), (ROOT / "docs/features.md", report(results)),
+                          (ROOT / "site/versions.json", replay(results)),
                           (intro, readme(intro.read_text(encoding="utf-8"), results))]:
         if record:
             path.write_text(content, encoding="utf-8")

@@ -18,7 +18,7 @@ with patch.object(sys, "path", [str(ROOT / "tools"), *sys.path]):
 
 class Dialect(unittest.TestCase):
     def test_readme_examples(self):
-        # The regular suite must work offline. make features also checks both releases and Turso.
+        # The regular suite must work offline. make features also checks published releases and Turso.
         with TemporaryDirectory() as folder:
             results = features.measure(Path(folder), BINARY)
         features.check(results)

@@ -1,0 +1,466 @@
+{
+  "releases": [
+    "v0.1.0",
+    "v0.2.0",
+    "v0.2.1"
+  ],
+  "queries": [
+    {
+      "name": "Rowid",
+      "sql": "SELECT name FROM moons WHERE id=7",
+      "rows": [
+        [
+          "Titan"
+        ]
+      ],
+      "matches": [
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "Range",
+      "sql": "SELECT id FROM moons WHERE radius BETWEEN 1500 AND 1900 ORDER BY id",
+      "rows": [
+        [
+          -1
+        ],
+        [
+          2
+        ]
+      ],
+      "matches": [
+        false,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "Pagination",
+      "sql": "SELECT name FROM moons ORDER BY radius DESC LIMIT 2 OFFSET 1",
+      "rows": [
+        [
+          "Io"
+        ],
+        [
+          "Europa"
+        ]
+      ],
+      "matches": [
+        false,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "Pattern",
+      "sql": "SELECT name FROM moons WHERE name LIKE 'e%' ORDER BY id",
+      "rows": [
+        [
+          "Europa"
+        ]
+      ],
+      "matches": [
+        false,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "Descending index",
+      "sql": "SELECT id FROM moons INDEXED BY by_planet WHERE planet=1 ORDER BY id",
+      "rows": [
+        [
+          -1
+        ],
+        [
+          2
+        ]
+      ],
+      "matches": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "name": "View",
+      "sql": "SELECT name FROM large_moons ORDER BY name",
+      "rows": [
+        [
+          "Io"
+        ],
+        [
+          "Titan"
+        ]
+      ],
+      "matches": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "name": "Left join",
+      "sql": "SELECT p.name,m.name FROM planets p LEFT JOIN moons m ON p.id=m.planet ORDER BY p.id,m.id",
+      "rows": [
+        [
+          "Jupiter",
+          "Io"
+        ],
+        [
+          "Jupiter",
+          "Europa"
+        ],
+        [
+          "Saturn",
+          "Titan"
+        ],
+        [
+          "Mars",
+          null
+        ]
+      ],
+      "matches": [
+        false,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "Anti-join",
+      "sql": "SELECT id FROM planets p WHERE NOT EXISTS (SELECT 1 FROM moons m WHERE m.planet=p.id) ORDER BY id",
+      "rows": [
+        [
+          3
+        ]
+      ],
+      "matches": [
+        false,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "Membership",
+      "sql": "SELECT id FROM planets WHERE id NOT IN (SELECT planet FROM moons WHERE planet IS NOT NULL) ORDER BY id",
+      "rows": [
+        [
+          3
+        ]
+      ],
+      "matches": [
+        false,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "Union",
+      "sql": "SELECT name FROM moons UNION ALL SELECT name FROM planets ORDER BY name",
+      "rows": [
+        [
+          "Europa"
+        ],
+        [
+          "Io"
+        ],
+        [
+          "Jupiter"
+        ],
+        [
+          "Mars"
+        ],
+        [
+          "Saturn"
+        ],
+        [
+          "Titan"
+        ],
+        [
+          "Unknown"
+        ]
+      ],
+      "matches": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "name": "CTE",
+      "sql": "WITH q AS (SELECT name FROM moons WHERE planet=1) SELECT name FROM q ORDER BY name",
+      "rows": [
+        [
+          "Europa"
+        ],
+        [
+          "Io"
+        ]
+      ],
+      "matches": [
+        false,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "Recursive CTE",
+      "sql": "WITH RECURSIVE q(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM q WHERE n<3) SELECT n FROM q ORDER BY n",
+      "rows": [
+        [
+          1
+        ],
+        [
+          2
+        ],
+        [
+          3
+        ]
+      ],
+      "matches": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "name": "Grouping",
+      "sql": "SELECT planet,count(*) FROM moons GROUP BY planet ORDER BY planet",
+      "rows": [
+        [
+          null,
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          1
+        ]
+      ],
+      "matches": [
+        false,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "Having",
+      "sql": "SELECT planet,count(*) FROM moons GROUP BY planet HAVING count(*)>1 ORDER BY planet",
+      "rows": [
+        [
+          1,
+          2
+        ]
+      ],
+      "matches": [
+        false,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "Distinct count",
+      "sql": "SELECT count(DISTINCT planet) FROM moons",
+      "rows": [
+        [
+          2
+        ]
+      ],
+      "matches": [
+        false,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "Filtered sum",
+      "sql": "SELECT sum(radius) FILTER (WHERE planet=1) FROM moons",
+      "rows": [
+        [
+          3383
+        ]
+      ],
+      "matches": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "name": "Ranking",
+      "sql": "SELECT name,row_number() OVER (ORDER BY radius DESC) FROM moons ORDER BY id",
+      "rows": [
+        [
+          "Io",
+          2
+        ],
+        [
+          "Europa",
+          3
+        ],
+        [
+          "Titan",
+          1
+        ],
+        [
+          "Unknown",
+          4
+        ]
+      ],
+      "matches": [
+        false,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "Running total",
+      "sql": "SELECT id,sum(radius) OVER (ORDER BY id ROWS UNBOUNDED PRECEDING) FROM moons ORDER BY id",
+      "rows": [
+        [
+          -1,
+          1822
+        ],
+        [
+          2,
+          3383
+        ],
+        [
+          7,
+          5958
+        ],
+        [
+          8,
+          5958
+        ]
+      ],
+      "matches": [
+        false,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "NULL fallback",
+      "sql": "SELECT coalesce(radius,0) FROM moons ORDER BY id",
+      "rows": [
+        [
+          1822
+        ],
+        [
+          1561
+        ],
+        [
+          2575
+        ],
+        [
+          0
+        ]
+      ],
+      "matches": [
+        false,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "Text",
+      "sql": "SELECT upper(substr(name,1,2)) FROM moons ORDER BY id",
+      "rows": [
+        [
+          "IO"
+        ],
+        [
+          "EU"
+        ],
+        [
+          "TI"
+        ],
+        [
+          "UN"
+        ]
+      ],
+      "matches": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "name": "JSON value",
+      "sql": "SELECT json_extract('{\"moon\":\"Io\"}','$.moon')",
+      "rows": [
+        [
+          "Io"
+        ]
+      ],
+      "matches": [
+        false,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "JSON rows",
+      "sql": "SELECT value FROM json_each('[1,2,3]') ORDER BY key",
+      "rows": [
+        [
+          1
+        ],
+        [
+          2
+        ],
+        [
+          3
+        ]
+      ],
+      "matches": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "name": "Date arithmetic",
+      "sql": "SELECT date('2024-02-28','+1 day')",
+      "rows": [
+        [
+          "2024-02-29"
+        ]
+      ],
+      "matches": [
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "name": "Formatting",
+      "sql": "SELECT printf('%04d',id) FROM moons ORDER BY id",
+      "rows": [
+        [
+          "-001"
+        ],
+        [
+          "0002"
+        ],
+        [
+          "0007"
+        ],
+        [
+          "0008"
+        ]
+      ],
+      "matches": [
+        false,
+        false,
+        true
+      ]
+    }
+  ]
+}

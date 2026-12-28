@@ -164,7 +164,7 @@ For a final check, extract the version being staged into a new temporary
 directory and exercise the actual binary. Substitute the intended version.
 
 ```sh
-name=rattlesql-v0.2.0-linux-x86_64
+name=rattlesql-v0.2.1-linux-x86_64
 stage=$(mktemp -d)
 (cd .local/dist && sha256sum -c "$name.tar.gz.sha256")
 tar -xzf ".local/dist/$name.tar.gz" -C "$stage"
