@@ -35,7 +35,7 @@
       "name": "Survive a crash",
       "detail": "All of a change is saved, or none of it",
       "works": [1, "Prototype"],
-      "tested": [1, "Killed at every step"],
+      "tested": [1, "Process stops and torn bytes"],
       "proved": [1, "What to back up"]
     },
     {

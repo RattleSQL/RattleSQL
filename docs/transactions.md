@@ -277,6 +277,46 @@ database allowed only the debit to reach storage. SQLite opened that image
 with 60 credits and a passing integrity check. The model exercises ordering
 assumptions. No physical power failure was induced.
 
+### Torn bytes
+
+Skip the database sync before unlink and just **one byte** can lose 40 credits.
+On a disposable copy of the original transfer, persist the debit at offset 10,187
+and the journal deletion. Leave both header counters and the credit untouched.
+The checked reader and SQLite 3.53.1 both read 30 and 30. SQLite reports
+`integrity_check` as `ok`. The writer still performs every sync. Only the
+[test transcript](../transactions/test_transfer_bytes.py) skips calls.
+
+Run `make crash-verify` for the checked binaries. This experiment adds no cases
+to the 898 sector outcomes above. It uses the successful calls in
+[issue 4](https://github.com/RattleSQL/RattleSQL/issues/4) and rules A1–A7 of
+[the Linux model](https://github.com/rattle-foundation/rattle/blob/9e57822798fe1ee3dd8db771fc9cd88ac631c053/docs/CRASH.md).
+Start with a synced directory and database, one writer and no journal.
+The four changing bytes at offsets 27, 95, 10,187 and 14,283 can persist
+independently. With a complete journal, SQLite and Rattle each restored all
+16 mixtures to the original 16,384 bytes on separate copies.
+
+The test groups journal outcomes by what the ordering claim needs.
+Before the records sync, any length from zero through 16,408 and holes in
+the draft leave the first byte absent or zero. After that sync only byte
+zero can change. Once the marker and directory syncs finish, every torn
+database has the complete journal under its original name. Between unlink
+and the final directory sync, the name can return beside the new database.
+After that sync only the new database remains.
+
+| Omitted sync | Possible failure |
+| --- | --- |
+| Journal records | A one-byte journal starts with the active marker |
+| Journal marker | A torn database has an inactive journal |
+| Journal directory entry | A torn database has no journal name |
+| Database | Deletion survives with only the debit |
+| Final directory | An acknowledged transfer can still roll back |
+
+These checks exercise the ordering premise of `crash_byte`. They assume
+honest syncs and no damage to neighboring bytes. They leave the trace proof,
+its correspondence to the executable and general recovery open. For example,
+Rattle refuses an inactive draft missing byte 1 inside an otherwise complete
+first sector. The test checks that both files remain unchanged.
+
 ### What the checker establishes
 
 [crash_byte](../wire/src/lib.rt) answers two questions about any positive

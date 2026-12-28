@@ -14,10 +14,9 @@ After each compatibility fix, return to the next storage boundary. Defer more da
 [v0.2.1](docs/release.md) stays read-only. Keep the [writer](writer/README.md) and [crash tests](docs/transactions.md)
 on disposable files. Existing-file and receipt modes remain restricted to the canonical items fixture.
 
-**Next action.** Compare the transfer in transactions/src/main.rt with the issue #4 trace. Check the
-sync boundaries in transactions/power.py and the premise of crash_byte in wire/src/lib.rt. Record a
-missing-database-sync counterexample separately from the 4 KiB sector model. Run make power-test
-crash-verify. Keep existing-file writes limited to canonical items.
+**Next action.** Isolate the varint decoder in wire/src/lib.rt and both tools/mutation.py decoder failures
+for Rattle #794. Check the standalone case offline with Preview 4 and compare with make counterexample.
+Keep licensing and submission separate. Keep existing-file writes limited to canonical items.
 
 ## SQLite replacement gates
 
@@ -161,7 +160,8 @@ Manual runs also install the verified v0.2.0 SDK and check both library versions
   - [SQLAlchemy offsets](bindings/README.md#offset-only-reads) and [numbered slots](docs/cli.md#numbered-parameters)
     match SQLite on the tested reads. [Schema discovery](docs/cli.md#inspect-table-columns) matches on 24 queries.
     Test Cascabel with a read-only backend once Rattle's ORM lands. Generated data reads remain unsupported.
-  - Check the [crash trace](https://github.com/RattleSQL/RattleSQL/issues/4) against the proposed disk model.
+  - [Transfer](docs/transactions.md#torn-bytes) covers 16 byte mixtures and five omitted syncs.
+    The [trace proof](https://github.com/RattleSQL/RattleSQL/issues/4) remains open.
     Isolate both [varint failures](docs/varint.md) for [#794](https://github.com/rattle-foundation/rattle/issues/794).
   - [Installed drivers](bindings/README.md#stop-and-retry-a-query) survive SQLite recovery, a blocked commit,
     retry, rollback and [WAL mode changes](bindings/README.md#when-is-it-safe-to-retry). ABI policy remains open.
