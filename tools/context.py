@@ -8,6 +8,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 PLAN = Path("PLAN.md")
 GUIDE = "AGENTS.md"
+LIMIT = 240
+HEAVY = 16000
 LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 DONE = re.compile(r"^- \[x\] M\d+\. ")
 
@@ -27,8 +29,8 @@ def guide_chain(path):
 
 def limits(text):
     lines = text.splitlines()
-    if len(lines) > 600:
-        yield f"PLAN.md has {len(lines)} lines, maximum 600. Run make compact or consolidate."
+    if len(lines) > LIMIT:
+        yield f"PLAN.md has {len(lines)} lines, maximum {LIMIT}. Move finished work to docs/checks.md."
     for i, line in enumerate(lines, 1):
         if len(line) > 120:
             yield f"PLAN.md:{i} has {len(line)} characters, maximum 120."
@@ -91,11 +93,11 @@ def main():
         (ROOT / PLAN).write_text(text, encoding="utf-8")
         print("Compacted PLAN.md. Review git diff -- PLAN.md.")
     lines = text.splitlines()
-    print(f"PLAN.md · {len(lines)}/600 lines · longest {max(map(len, lines))}/120 characters")
+    print(f"PLAN.md · {len(lines)}/{LIMIT} lines · longest {max(map(len, lines))}/120 characters")
     words = len((ROOT / "README.md").read_text(encoding="utf-8").split())
     if words > 250:
         print(f"README.md · {words} words. Aim for 250. Move details into docs and keep the strongest example.")
-    if len(lines) >= 480:
+    if len(lines) >= 200:
         print("Approaching the plan budget. Compact completed work and link longer explanations.")
     paths = args.paths or sorted(untracked | git_paths("diff", "--name-only", "HEAD"))
     guides = {Path(GUIDE)}
@@ -104,6 +106,10 @@ def main():
             parser.error("use repo-relative paths")
         guides.update(guide_chain(path / GUIDE if (ROOT / path).is_dir() else path))
     print("Read", ", ".join(map(str, sorted(guides, key=lambda g: (len(g.parts), g)))))
+    for guide in sorted(p for p in files if p.name == GUIDE):
+        size = (ROOT / guide).stat().st_size
+        if size > HEAVY:
+            print(f"{guide} · {size // 1000} KB. Every run there reads all of it. Shorten it.")
     if any(p.suffix == ".antt" or (p.parts[:1] == ("wire",) and p.suffix != ".md") for p in paths):
         print("Review affected callers, clause names in tools/mutation.py and proof claims. Run make verify mutation.")
     print(text.split("## Now\n", 1)[1].split("\n## ", 1)[0].strip())

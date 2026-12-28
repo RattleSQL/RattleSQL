@@ -9,9 +9,9 @@ from tools import context
 
 class ContextTests(unittest.TestCase):
     def test_budget_in_unicode_characters(self):
-        full = ("雪" * 120 + "\n") * 600
+        full = ("雪" * 120 + "\n") * context.LIMIT
         self.assertEqual(list(context.limits(full)), [])
-        self.assertIn("601 lines", next(context.limits(full + "x")))
+        self.assertIn(f"{context.LIMIT + 1} lines", next(context.limits(full + "x")))
         self.assertIn("121 characters", next(context.limits("a" * 121)))
 
     def test_scope_and_inheritance(self):

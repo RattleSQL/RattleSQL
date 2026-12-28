@@ -23,13 +23,17 @@ Apply this review on every change without waiting for someone to request documen
   proof statements and public claims together where affected. Search the old symbol or rule across tracked files.
 - When a decision changes how the next contributor should work, replace the stale rule in the narrowest guide.
   Write the condition, action, reason and a check or example. Move shared rules up one level instead of copying.
+- Every run reads the guides on its path, so each line costs every later run. Before adding one, look for one to
+  remove. `make context` names guides over 16 KB. Leave out what a named test already enforces.
 - When a failure exposed a blind spot, preserve the smallest regression. Add guidance only if a future agent
   could still repeat the mistake despite the test. Promote mechanical rules to a check when practical.
 - Add a short guide when creating a source directory. On moves, move responsibility and repair links.
   Retire obsolete advice. Keep session logs, speculative preferences, transient errors and secrets out of guides.
 - Update [PLAN.md](PLAN.md) when scope, dependencies, the next step, a blocker or acceptance evidence changes.
   Leave one concrete next action, its files and a way to check it. Record unresolved questions as such.
-  Keep the plan within 600 lines and 120 characters per line. At 480 lines or milestone close, move lasting context
+  Below it keep an ordered queue. Take the top item next and keep the order unless one is blocked.
+  Put finished work in [checks](docs/checks.md) beside the test that protects it, never in the plan.
+  Keep the plan within 240 lines and 120 characters per line. At 200 lines or milestone close, move lasting context
   to its owner, keep linked outcomes, run `make compact`, and review the diff. Never infer user approval
   from a milestone or passing test.
 - Before handing off, review the diff against the guides, run `make context`, and report what passed and
@@ -59,6 +63,8 @@ Before adding anything, decide what it replaces. A new milestone alone is no rea
 - [Engine](src/AGENTS.md) owns the CLI, file reader and SQL. [Wire](wire/AGENTS.md) owns pure contracts.
 - [Writer](writer/AGENTS.md) owns fresh images only. Keep its tests and binary separate from the CLI.
 - [Transactions](transactions/AGENTS.md) owns disposable crash experiments and SQLite recovery checks.
+  [Disk](transactions/disk/AGENTS.md) owns the proof of the commit order. Run `make disk-proof`.
+- [The Foundation page](docs/foundation.md) records what we and the compiler's maintainers offered each other.
 - [Bindings](bindings/AGENTS.md) owns the unproved C entry points, public header and Python consumer.
   Keep their proof status separate from the native engine and test both paths after interface changes.
 - [Tests](tests/AGENTS.md), [examples](examples/AGENTS.md) and [tools](tools/AGENTS.md) own reproducibility.

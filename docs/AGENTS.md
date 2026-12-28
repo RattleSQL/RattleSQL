@@ -1,6 +1,7 @@
 # Evidence and explanations
 
 Keep long-lived explanations here. [PLAN.md](../PLAN.md) owns priorities and immediate next work.
+[Checks](checks.md) lists what must keep working. [The Foundation page](foundation.md) tracks joint work.
 The [README](../README.md) should present a small reproducible example and link to deeper evidence.
 
 - Tie every measurement to the command, binary, fixture, SQLite version, units and exclusions.
