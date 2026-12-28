@@ -201,6 +201,20 @@ class Update(unittest.TestCase):
                             crash.kill(process)
                             break
                         crash.resume(process)
+                # Capture the pair before SQLite opens it and removes the journal.
+                # The pipe gets neither the UPDATE nor the original database.
+                if cut in steps[2:-2]:
+                    image = (folder / "transfer.db").read_bytes()
+                    log = (folder / "transfer.db-journal").read_bytes()
+                    replay = crash.replay(crash.journal_frame(image, log))
+                    if cut in ("draft", "records"):
+                        self.assertEqual(image, old)
+                        self.assertEqual(replay.returncode, 1)
+                        self.assertIn(b"magic", replay.stderr)
+                        self.assertEqual(replay.stdout, b"")
+                    else:
+                        self.assertEqual(replay.returncode, 0, replay.stderr)
+                        self.assertTrue(replay.stdout == old, cut)
                 found = rows(folder / "transfer.db")
                 data = (folder / "transfer.db").read_bytes()
                 wanted = new if cut in ("commit", "durable") else old

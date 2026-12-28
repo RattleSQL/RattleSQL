@@ -1,22 +1,22 @@
-// Accept SQLite's multi-segment DELETE journals for the two-account experiment.
+// Accept SQLite's multi-segment DELETE journals on isolated fixtures.
 // Each cache flush may finish a segment, align to a sector and start another.
 use images::{Check, PAGE};
 use crate::changes::Changes;
 use crate::journal::{MAGIC, checksum, word};
 
 // Next header starts at the next sector boundary, including the current
-// position if already aligned. The input file is capped at 64 KiB.
+// position if already aligned. The input file is capped at 64 MiB.
 #[total]
 fn aligned(pos: usize, sector: usize) -> usize
     ensures limited {
-        pos ≤ 65536 → 512 ≤ sector → sector ≤ 4096 →
+        pos ≤ 67108864 → 512 ≤ sector → sector ≤ 65536 →
         (pos ≤ result) × (result < pos + sector) × (result % sector ≡ 0)
     }
-    ensures excessive { 65536 < pos → result ≡ 0 }
+    ensures excessive { 67108864 < pos → result ≡ 0 }
     ensures small { sector < 512 → result ≡ 0 }
-    ensures large { 4096 < sector → result ≡ 0 }
+    ensures large { 65536 < sector → result ≡ 0 }
 {
-    if pos > 65536 || sector < 512 || sector > 4096 { return 0; }
+    if pos > 67108864 || sector < 512 || sector > 65536 { return 0; }
     let rem = pos % sector;
     if rem == 0 { pos } else { pos + sector - rem }
 }
@@ -28,55 +28,132 @@ pub fn committed(bytes: &[u8], target: &[u8]) -> bool {
     version >= 3000000 && version < 4000000 && bytes[..96] == target[..96] && bytes[100..] == target[100..]
 }
 
-pub fn records(bytes: &[u8], current: &[u8], plan: &Changes) -> Check<Vec<(usize, usize)>> {
-    if !plan.demo || current.len() != 4 * PAGE || bytes.len() < 512 || bytes.len() > 65536 {
-        return Err("unsupported SQLite recovery image");
-    }
+const LIMIT: usize = 64 * 1024 * 1024;
+
+struct Journal {
+    size: usize,
+    offsets: Vec<usize>,
+    records: Vec<(usize, usize)>,
+}
+
+// Validate the entire log, including an optional unpublished final segment.
+// Only the fixed fixture has an independent copy of every original page.
+fn parse(bytes: &[u8], original: Option<&[u8]>) -> Check<Journal> {
+    if bytes.len() < 512 || bytes.len() > LIMIT { return Err("unsupported SQLite journal length"); }
+    let pages = word(bytes, 16) as usize;
     let sector = word(bytes, 20) as usize;
-    if ![512usize, 1024, 2048, 4096].contains(&sector) { return Err("unexpected sector size"); }
-    let mut saved = Vec::new();
-    let mut seen = [false; 4];
+    let size = word(bytes, 24) as usize;
+    if sector < 512 || sector > 65536 || sector & (sector - 1) != 0 {
+        return Err("unexpected sector size");
+    }
+    if size < 512 || size > 65536 || size & (size - 1) != 0 || pages == 0 || pages > LIMIT / size {
+        return Err("unsupported SQLite journal dimensions");
+    }
+    if let Some(old) = original {
+        if size != PAGE || pages * size != old.len() || sector > 4096 {
+            return Err("unexpected SQLite fixture dimensions");
+        }
+    }
+    let mut records = Vec::new();
+    let mut offsets = vec![0usize; pages];
     let mut pos = 0;
     while pos < bytes.len() {
-        if bytes.len() - pos < sector || word(bytes, pos + 16) != 4
-            || word(bytes, pos + 20) as usize != sector || word(bytes, pos + 24) as usize != PAGE {
+        if bytes.len() - pos < sector || word(bytes, pos + 16) as usize != pages
+            || word(bytes, pos + 20) as usize != sector || word(bytes, pos + 24) as usize != size {
             return Err("invalid SQLite journal header");
         }
         let count = word(bytes, pos + 8) as usize;
         let seed = word(bytes, pos + 12);
         let inactive = bytes[pos..pos + 12] == [0u8; 12][..];
-        if !inactive && (bytes[pos..pos + 8] != MAGIC[..] || count == 0 || count > 4) {
+        if !inactive && (bytes[pos..pos + 8] != MAGIC[..] || count == 0 || count > pages) {
             return Err("unexpected SQLite record count or magic");
         }
         pos += sector;
-        // After the last published segment there can be a disabled draft
-        // containing complete records. Validate them but never replay them.
-        let entries = if inactive { (bytes.len() - pos) / (PAGE + 8) } else { count };
+        let entries = if inactive { (bytes.len() - pos) / (size + 8) } else { count };
         for _ in 0..entries {
-            if bytes.len() - pos < PAGE + 8 { return Err("short SQLite journal record"); }
+            if bytes.len() - pos < size + 8 { return Err("short SQLite journal record"); }
             let n = word(bytes, pos) as usize;
-            if n == 0 || n > 4 || seen[n - 1] { return Err("invalid SQLite journal page"); }
+            if n == 0 || n > pages || offsets[n - 1] != 0 { return Err("invalid SQLite journal page"); }
             let start = pos + 4;
-            let page = &bytes[start..start + PAGE];
-            if checksum(page, seed) != word(bytes, start + PAGE) { return Err("bad SQLite record checksum"); }
-            if page != &plan.before[(n - 1) * PAGE..n * PAGE] { return Err("foreign SQLite journal page"); }
-            if !inactive {
-                saved.push((n, start));
-                seen[n - 1] = true;
+            let page = &bytes[start..start + size];
+            if checksum(page, seed) != word(bytes, start + size) { return Err("bad SQLite record checksum"); }
+            if let Some(old) = original {
+                if page != &old[(n - 1) * size..n * size] { return Err("foreign SQLite journal page"); }
             }
-            pos = start + PAGE + 4;
+            if inactive {
+                offsets[n - 1] = usize::MAX;
+            } else {
+                records.push((n, start));
+                offsets[n - 1] = start;
+            }
+            pos = start + size + 4;
         }
-        if inactive {
+        if inactive || pos == bytes.len() {
             if pos != bytes.len() { return Err("partial final SQLite segment"); }
             break;
         }
-        pos = aligned(pos, sector);
+        let next = aligned(pos, sector);
+        if next > bytes.len() || bytes[pos..next].iter().any(|&b| b != 0) {
+            return Err("invalid SQLite segment padding");
+        }
+        pos = next;
     }
+    Ok(Journal { size, offsets, records })
+}
+
+pub fn records(bytes: &[u8], current: &[u8], plan: &Changes) -> Check<Vec<(usize, usize)>> {
+    if !plan.demo || current.len() != 4 * PAGE || bytes.len() > 65536 {
+        return Err("unsupported SQLite recovery image");
+    }
+    let log = parse(bytes, Some(&plan.before))?;
     for i in 0..4 {
         let range = i * PAGE..(i + 1) * PAGE;
-        if !seen[i] && current[range.clone()] != plan.before[range] {
+        if (log.offsets[i] == 0 || log.offsets[i] == usize::MAX) && current[range.clone()] != plan.before[range] {
             return Err("changed page without a published record");
         }
     }
-    Ok(saved)
+    Ok(log.records)
+}
+
+// A trusted, matched DELETE pair only. No receipt, schema knowledge or path access.
+fn restore(mut db: Vec<u8>, bytes: &[u8]) -> Check<Vec<u8>> {
+    let log = parse(bytes, None)?;
+    let size = log.size;
+    let pages = log.offsets.len();
+    if log.records.is_empty() { return Err("expected a published SQLite journal"); }
+    if db.len() % size != 0 { return Err("partial SQLite database page"); }
+    if db.len() >= 100 && (db[18] == 2 || db[19] == 2) { return Err("WAL database"); }
+    for i in db.len() / size..pages {
+        if log.offsets[i] == 0 || log.offsets[i] == usize::MAX { return Err("missing original page"); }
+    }
+    db.resize(pages * size, 0);
+    for (n, at) in log.records {
+        db[(n - 1) * size..n * size].copy_from_slice(&bytes[at..at + size]);
+    }
+    if &db[..16] != b"SQLite format 3\0" || db[18] != 1 || db[19] != 1
+        || wire::page_size(u16::from_be_bytes([db[16], db[17]])) as usize != size
+        || (word(&db, 24) == word(&db, 92) && word(&db, 28) as usize != pages) {
+        return Err("unexpected restored database header");
+    }
+    Ok(db)
+}
+
+pub fn replay() -> Check<()> {
+    use std::io::{Read, Write};
+    let mut input = std::io::stdin();
+    let mut lengths = [0u8; 8];
+    input.read_exact(&mut lengths).map_err(|_| "missing journal input sizes")?;
+    let n = word(&lengths, 0) as usize;
+    let m = word(&lengths, 4) as usize;
+    if n > LIMIT || m > LIMIT { return Err("journal input limit exceeded"); }
+    let mut db = vec![0u8; n];
+    let mut log = vec![0u8; m];
+    input.read_exact(&mut db).map_err(|_| "short database input")?;
+    input.read_exact(&mut log).map_err(|_| "short journal input")?;
+    let mut extra = [0u8; 1];
+    if input.read(&mut extra).map_err(|_| "cannot finish journal input")? != 0 {
+        return Err("trailing journal input");
+    }
+    let image = restore(db, &log)?;
+    std::io::stdout().write_all(&image).map_err(|_| "cannot send restored image")
 }

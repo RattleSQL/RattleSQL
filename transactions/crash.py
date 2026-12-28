@@ -9,6 +9,7 @@ import select
 import shutil
 import signal
 import sqlite3
+import struct
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -48,6 +49,18 @@ def pause(event):
 def require(ok, detail):
     if not ok:
         raise AssertionError(detail)
+
+
+def journal_frame(image, log):
+    return struct.pack(">II", len(image), len(log)) + image + log
+
+
+def replay(data):
+    with TemporaryDirectory() as tmp:
+        result = subprocess.run([WRITER, "journal-image"], cwd=tmp, input=data,
+                                capture_output=True, timeout=10)
+        require(not list(Path(tmp).iterdir()), "journal-image created files")
+        return result
 
 
 @contextmanager

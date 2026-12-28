@@ -73,6 +73,7 @@ fn run() -> Check<()> {
     let mode = args[1].as_str();
     let native = mode == "recover-sqlite";
     if args.len() == 2 && mode == "shared" { return shared::read(); }
+    if args.len() == 2 && mode == "journal-image" { return native::replay(); }
     if args.len() == 2 && mode == "wal" { return wal::replay(); }
     if args.len() == 2 && mode == "model" { return model::predict(); }
     if args.len() == 2 && mode == "seed" {

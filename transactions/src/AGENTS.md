@@ -41,6 +41,8 @@ database path. Keep it out of the CLI and bindings. It runs in a private tempora
   A matching committed image still needs a directory sync before a retry can report success.
 - SQLite can start a new journal segment after each cache flush. Honor the on-disk sector size and
   per-segment seed. Reject any changed page not covered by a published segment. Exercise the reverse demo.
+  Keep plan-free `journal-image` on trusted paired bytes over stdin. It cannot detect every missing
+  record. Never use it to authorize an in-place repair. Run test_journal_image with both builds.
 - [WAL replay](wal.rt) takes framed bytes on stdin. Keep it separate from live database opens.
   Stop at the first invalid frame and never publish pending offsets without a commit. Validate both
   checksum byte orders. Only tolerate a mismatched base length with an exact page 1 and size
