@@ -24,6 +24,10 @@ receipt today. Take the page size, page count and records from the journal itsel
 first. Compare bytes with SQLite on journals that SQLite wrote, with one segment and several, on private
 copies of ordinary schemas. Run make crash-test crash-verify. Keep the calls and their order as they are.
 
+**Release candidate.** v0.2.1 can't open tables with `BOOL` columns, `DEFAULT 0` outside INTEGER or
+`CURRENT_TIMESTAMP`. It opens 15 of [31 ordinary tables](tests/test_app_schemas.py) and main opens all of them.
+Prepare a read-only v0.2.2 from main with the release checks and ask the owner before publishing it.
+
 **Queue.** When the next action is done, move the top item up and make it concrete. Split anything too big for
 one run. Add a discovery where it belongs in the order. Skip an item only if it is blocked, and say by what.
 

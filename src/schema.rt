@@ -90,8 +90,9 @@ fn name_list(t: &mut Tokens<'_>) -> Check<()> {
 fn references(t: &mut Tokens<'_>) -> Check<()> {
     t.name()?;
     if t.rest.trim_start_matches(|c: char| c.is_ascii_whitespace()).starts_with('(') { name_list(t)?; }
-    while t.eat("on") {
-        if !t.eat("delete") { t.expect("update")?; }
+    while t.eat("on") || t.eat("match") {
+        // MATCH takes a name and has no effect in SQLite.
+        if t.eat("delete") || t.eat("update") {} else { t.name()?; continue; }
         if t.eat("no") {
             t.expect("action")?;
         } else if t.eat("set") {
@@ -99,6 +100,14 @@ fn references(t: &mut Tokens<'_>) -> Check<()> {
         } else if !t.eat("cascade") {
             t.expect("restrict")?;
         }
+    }
+    // Deferral only changes when a writer checks the key.
+    let saved = t.rest;
+    t.eat("not");
+    if t.eat("deferrable") {
+        if t.eat("initially") && !t.eat("deferred") { t.expect("immediate")?; }
+    } else {
+        t.rest = saved;
     }
     Ok(())
 }

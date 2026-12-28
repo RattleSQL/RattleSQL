@@ -13,3 +13,5 @@ Use `BINARY` so the same tests exercise both the fast and checked builds. No net
   Run `make test` across modules. A broader query change also merits `make matrix`.
 
 If a new fixture catches a repeatable class of mistakes, make it easy to reuse in support.py or the matrix.
+- A table that won't open matters more than a missing function. When an application's schema fails, add it to
+  [test_app_schemas.py](test_app_schemas.py) first. Write the declaration yourself and keep only what matters.
