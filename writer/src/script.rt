@@ -79,7 +79,7 @@ impl Ranked {
     }
 
     fn insert(&mut self, row: Item) -> Check<()> {
-        if row.rank < 0 { return Err("CHECK failed: indexed column must be nonnegative"); }
+        if self.schema.nonnegative && row.rank < 0 { return Err("CHECK failed: indexed column must be nonnegative"); }
         if self.rows.contains_key(&row.id) {
             if self.schema.table == "items" && self.schema.key == "id" { return Err("UNIQUE failed: items.id"); }
             return Err("UNIQUE failed: primary key");
@@ -162,12 +162,14 @@ fn column(t: &mut Tokens<'_>, expected: &str) -> Check<()> {
 fn ranked(t: &mut Tokens<'_>, table: String, key: String, rank: String) -> Check<State> {
     t.expect("not")?;
     t.expect("null")?;
-    t.expect("check")?;
-    t.expect("(")?;
-    column(t, &rank)?;
-    t.expect(">=")?;
-    t.expect("0")?;
-    t.expect(")")?;
+    let nonnegative = t.eat("check");
+    if nonnegative {
+        t.expect("(")?;
+        column(t, &rank)?;
+        t.expect(">=")?;
+        t.expect("0")?;
+        t.expect(")")?;
+    }
     t.expect(",")?;
     let value = identifier(t)?;
     t.expect("text")?;
@@ -175,7 +177,8 @@ fn ranked(t: &mut Tokens<'_>, table: String, key: String, rank: String) -> Check
     t.expect("null")?;
     t.expect(")")?;
 
-    let schema = RankedSchema { table, key, rank, value, index: String::new(), unique: false, order: IndexOrder::Implicit };
+    let schema = RankedSchema { table, key, rank, value, nonnegative, index: String::new(),
+                                unique: false, order: IndexOrder::Implicit };
     let mut items = Ranked { schema, rows: BTreeMap::new(), ranks: None };
     while t.eat(";") && !t.rest.trim().is_empty() {
         if t.eat("create") {

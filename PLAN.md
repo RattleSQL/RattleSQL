@@ -14,12 +14,10 @@ After each compatibility fix, return to the next storage boundary. Defer more da
 [v0.2.0](docs/release.md) stays read-only. Keep the [writer](writer/README.md) and [crash tests](docs/transactions.md)
 on disposable files. Existing-file and receipt modes remain restricted to the canonical items fixture.
 
-**Next action.** Use the [Rattle ORM example](https://github.com/rattle-foundation/rattle/issues/845) to extend
-the fresh writer. Start in `writer/test_script.py` with a nonunique index on `owner_id` in
-`notes(id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, body TEXT NOT NULL)`. Test repeated and negative owners.
-Make the nonnegative check optional in `writer/src/script.rt` and `indexed.rt`. Keep `items` bytes and checks intact.
-Compare ordered scans and index reads before and after a SQLite edit. Run `make writer-fast-test`,
-then `make writer-test crash-verify` for the shared parser and encoder.
+**Next action.** Reproduce SQLAlchemy's offset-only read in bindings/fixture.py with LIMIT ? OFFSET ?
+bound to -1 and 2. Compare with SQLite on a closed snapshot, including empty pages and ordered ties.
+Trace the negative limit in src/sql.rt and audit resource bounds before changing the rejection.
+Check literal and bound forms with make verify bindings-test preview-upgrade.
 
 ## SQLite replacement gates
 
@@ -157,7 +155,7 @@ Manual runs also install the verified v0.2.0 SDK and check both library versions
 - [x] M13. [Offline WAL checkpoints](docs/wal.md) and [mixed readers](docs/transactions.md#holding-a-read-lock).
 
 - [ ] M14. Application transactions and driver stability.
-  - Grow the notes index across a page boundary, then shrink it. Compare edits in both engines on disposable copies.
+  - [Indexed notes](docs/transactions.md#indexed-notes) survive a split, owner change and collapse across 73 stops.
     Require recovery, locking (`make cursor-demo`), durability and mixed-engine evidence before application writes.
   - Prioritize SQLAlchemy offset-only reads (`LIMIT ? OFFSET ?` bound to -1 and 2) and Cascabel's numbered
     parameters (`?1`, `?2`). Test reused slots and resource limits. Track schema discovery separately.

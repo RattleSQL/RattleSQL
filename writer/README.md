@@ -49,6 +49,28 @@ with a 9,500-byte value and 50 generated scripts of 100 operations each.
 SQLite checks integrity and inserts an extra row. Both readers then read
 the edited file.
 
+## Find notes by owner
+
+The [Rattle ORM proposal](https://github.com/rattle-foundation/rattle/issues/845)
+asks for the latest 20 notes belonging to one owner. This example uses the
+same columns and ordering. Supply the first three statements to `--sql`,
+then run the SELECT on the fresh image with the reader.
+
+```sql
+CREATE TABLE notes(id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, body TEXT NOT NULL);
+CREATE INDEX by_owner ON notes(owner_id);
+INSERT INTO notes VALUES (1,7,'first'), (2,-7,'draft'), (3,7,'latest');
+
+SELECT id,owner_id,body FROM notes WHERE owner_id=7 ORDER BY id DESC LIMIT 20;
+```
+
+Owner 7 gets notes 3 and 1 in that order. The index allows repeated owners.
+Without a CHECK, the owner can be any signed 64-bit integer. The
+[round trip](test_script.py) compares both readers before and after SQLite
+changes an owner, deletes a note and inserts two more. The
+[recovery test](../docs/transactions.md#indexed-notes) uses disposable
+files only. Existing-file and receipt edits still require canonical `items`.
+
 ## Create a unique index
 
 Use `--sql` to give each job a unique place in a queue. Run this script
@@ -79,7 +101,7 @@ checks that order when the index splits. On main, read a page with
 [Reversing both terms](../docs/indexes.md#paging-a-descending-index) walks the same index backwards.
 
 Choose your own table, column and index names within the same 128-byte limit.
-Keep the types, constraints and column order shown here. INSERT takes all
+Keep the types, NOT NULL constraints and column order. The CHECK is optional. INSERT takes all
 three fields. UPDATE can change the priority, the title or both. UPDATE and DELETE select
 one primary key. The index is required. Fresh files can span multiple index pages.
 The [SQL crash test](../docs/transactions.md#one-query-two-answers) covers splitting

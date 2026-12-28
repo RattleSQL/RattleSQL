@@ -11,7 +11,9 @@
   Check test_index_direction, test_shared_rank, test_descending_split and test_shared_priority_recovery.
   Check all surviving ranks at CREATE UNIQUE INDEX and each new rank
   thereafter. Bind CHECK, index targets and edits to the declared columns. Rebuild quoted DDL in indexed.rt.
-  Keep the original unquoted DDL only for the exact items fixture. Test named recovery in test_batch.py.
+  Preserve the presence of CHECK independently of uniqueness. Enforce it on edits and encoding only
+  when declared. Only the exact items fixture with its CHECK gets the original unquoted DDL.
+  Check test_notes and test_missing_check_cannot_be_reused_as_canonical in the two suites.
   Distinguish an absent key from a key storing NULL. Keep sorted encoding separate from these checks.
 - Capture both scripts in the transaction plan. Build the before-image before running any edits.
   The second script accepts DML only. Check both copies of the change counter in test_batch.py.

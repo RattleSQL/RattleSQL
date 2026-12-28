@@ -268,6 +268,45 @@ class RankedScripts(unittest.TestCase):
                     raw = subprocess.check_output([READER, path, *cmd], timeout=10)
                     self.assertEqual([tuple(json.loads(line)) for line in raw.splitlines()], expected)
 
+    def test_notes(self):
+        # rattle-foundation/rattle#845. Include enough ties for a second page of results.
+        schema = """CREATE TABLE notes(id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, body TEXT NOT NULL);
+            CREATE INDEX by_owner ON notes(owner_id);"""
+        rows = ",".join(f"({i},7,'雪')" for i in range(24))
+        script = schema + f"""
+            INSERT INTO notes VALUES {rows},(-1,-9223372036854775808,'first'),(-2,-7,'draft');
+            UPDATE notes SET owner_id=-7,body='revised' WHERE id=0;
+            DELETE FROM notes WHERE id=1;"""
+        edits = """UPDATE notes SET owner_id=-7 WHERE id=23;
+            DELETE FROM notes WHERE id=-2;
+            INSERT INTO notes VALUES(24,7,'new'),(25,-1,'draft');"""
+        physical = "SELECT owner_id,id FROM notes ORDER BY owner_id,id"
+        queries = ["SELECT * FROM notes ORDER BY id",
+                   "SELECT owner_id,id FROM notes INDEXED BY by_owner WHERE owner_id>=-9223372036854775808 "
+                   "ORDER BY owner_id,id",
+                   "SELECT id,owner_id,body FROM notes WHERE owner_id=7 ORDER BY id DESC LIMIT 20",
+                   "SELECT id,owner_id,body FROM notes WHERE owner_id=-7 ORDER BY id DESC LIMIT 20"]
+        with TemporaryDirectory() as temp, closing(sqlite3.connect(":memory:")) as oracle:
+            path = Path(temp) / "notes.db"
+            oracle.executescript(script)
+            path.write_bytes(subprocess.check_output([WRITER, "--sql", script], timeout=10))
+            for edited in (False, True):
+                with closing(sqlite3.connect(path)) as db:
+                    if edited:
+                        for conn in (db, oracle):
+                            conn.executescript(edits)
+                    self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+                    for sql in ["PRAGMA table_info(notes)", "PRAGMA index_list(notes)",
+                                "PRAGMA index_xinfo(by_owner)", *queries]:
+                        self.assertEqual(db.execute(sql).fetchall(), oracle.execute(sql).fetchall())
+                for cmd, sql in [(["--index", "by_owner"], physical)] + [([q], q) for q in queries]:
+                    raw = subprocess.check_output([READER, path, *cmd], timeout=10)
+                    self.assertEqual([tuple(json.loads(line)) for line in raw.splitlines()], oracle.execute(sql).fetchall())
+        for bad in ("INSERT INTO notes VALUES(0,-1,'again')", "INSERT INTO notes VALUES(28,NULL,'bad')",
+                    "UPDATE notes SET body=NULL WHERE id=0"):
+            self.reject(script + bad)
+        self.reject(script.replace("CREATE INDEX", "CREATE UNIQUE INDEX"), b"UNIQUE failed")
+
     def test_named_index(self):
         rows = ",".join(f"({i},{700-i},'雪')" for i in range(700))
         script = f"""

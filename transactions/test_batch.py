@@ -301,6 +301,36 @@ class Batches(unittest.TestCase):
         old, _ = sql_crash.reference(initial, sql_crash.EDITS)
         self.reject_canonical(self.root, old)
 
+    def test_missing_check_cannot_be_reused_as_canonical(self):
+        # Positive ranks and identical names do not imply the canonical CHECK.
+        initial = sql_crash.INITIAL.replace(" CHECK(rank >= 0)", "")
+        self.assertNotEqual(initial, sql_crash.INITIAL)
+        complete(self.root, "rollback", ["sql", initial, sql_crash.EDITS])
+        old, _ = sql_crash.reference(initial, sql_crash.EDITS)
+        self.reject_canonical(self.root, old)
+
+    def test_notes_resize(self):
+        # The promoted pair belongs to a negative owner. Move it across zero
+        # without changing the entry width, then collapse the root by deleting it.
+        low = -(1 << 63)
+        schema = """CREATE TABLE notes(id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, body TEXT NOT NULL);
+            CREATE INDEX by_owner ON notes(owner_id);"""
+        seed = schema + "INSERT INTO notes VALUES " + ",".join(
+            f"({low+i},{low},'x')" for i in reversed(range(185))) + ";"
+        insert = f"INSERT INTO notes VALUES({low+185},{low},'x');"
+        move = f"UPDATE notes SET owner_id={1 << 62} WHERE id={low+92};"
+        delete = f"DELETE FROM notes WHERE id={low+92};"
+        cover = f"SELECT owner_id,id FROM notes INDEXED BY by_owner WHERE owner_id>={low} ORDER BY owner_id,id"
+        for initial, edits, resize in [(seed, insert, "grow"), (seed + insert, move, "same"),
+                                       (seed + insert + move, delete, "shrink")]:
+            self.named_replay(initial, edits, "SELECT * FROM notes ORDER BY id", resize, cover, resize)
+            folder = self.root / resize
+            before = (folder / "abort" / "transfer.db").read_bytes()
+            after = (folder / "transfer.db").read_bytes()
+            self.assertEqual(before[8192], 10 if resize == "grow" else 2)
+            self.assertEqual(after[8192], 10 if resize == "shrink" else 2)
+            self.assertNotEqual(before[8192:12288], after[8192:12288])
+
     def test_named_index_resize(self):
         # Full-width integer pairs cross the root capacity at entry 186.
         def row(i):

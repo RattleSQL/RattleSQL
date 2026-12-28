@@ -362,6 +362,25 @@ expected bytes. The [test](../transactions/test_batch.py) checks integrity,
 every table row and every rank. This tests process death on new fixtures
 rebuilt from scripts. The [power-loss model](#power-loss-model) tests partial persistence separately.
 
+### Indexed notes
+
+The [notes script](../writer/README.md#find-notes-by-owner) allows several notes
+per owner. In `make crash-verify`, [test_notes_resize](../transactions/test_batch.py)
+starts with 185 full-width keys for owner −9223372036854775808. Note 186 splits
+the index. The next batch moves the note promoted into the root to a positive
+owner. Deleting that note brings the index back to a single leaf.
+
+| Change | Commit stops | Recovery stops |
+| --- | ---: | ---: |
+| Insert | 14 | 9 |
+| Change owner | 13 | 9 |
+| Delete | 15 | 13 |
+
+At all 73 stops, SQLite 3.53.1 and the Rattle recovery harness restored separate
+copies to the expected bytes. Both readers checked the ordered table and index.
+These are process kills on disposable images. A table named `items` without its
+rank CHECK still fails both existing-file and receipt validation.
+
 ### A job queue with a named index
 
 The [jobs example](../writer/README.md#create-a-unique-index) uses a unique priority.
