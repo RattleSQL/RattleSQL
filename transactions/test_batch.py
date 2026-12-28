@@ -349,6 +349,61 @@ class Batches(unittest.TestCase):
             self.assertEqual(original[:24] + original[28:92] + original[96:],
                              expected[:24] + expected[28:92] + expected[96:])
 
+        # Let SQLite edit a fresh copy after commit, rollback and a second
+        # crash during rollback. Keep the byte controls above untouched.
+        for label in ("expand", "contract"):
+            for stop in ("commit", "synced", "source/undo-size"):
+                for engine in (".", "rattle"):
+                    with self.subTest(batch=label, stop=stop, recovered_by=engine):
+                        source = self.root / label / stop / engine
+                        wide = (label == "expand") == (stop == "commit")
+                        self.edit_recovered_notes(crash.fork(source, "sqlite-edit"), low, wide, cover)
+
+    def edit_recovered_notes(self, folder, low, wide, cover):
+        path = folder / "transfer.db"
+        key = low + 92
+        owner = 1 << 62
+        body = "short" if wide else "雪" * 6000
+        rows = [(low+i, low, "x") for i in range(186 if wide else 185)]
+        rows[92] = (key, owner, body)
+        with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db:
+            with db:
+                change = db.execute("UPDATE notes SET owner_id=?,body=? WHERE id=?", (owner, body, key))
+                self.assertEqual(change.rowcount, 1)
+            self.assertEqual(db.execute("PRAGMA freelist_count").fetchone()[0] >= 4, wide)
+
+        self.check_edited_notes(folder, rows, low, owner, cover)
+        if wide:
+            # A different note can use the released pages without extending the file.
+            size = path.stat().st_size
+            replacement = "界" * 6000
+            rows[91] = (key - 1, low, replacement)
+            with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db:
+                free = db.execute("PRAGMA freelist_count").fetchone()[0]
+                with db:
+                    db.execute("UPDATE notes SET body=? WHERE id=?", (replacement, key - 1))
+                self.assertEqual(db.execute("PRAGMA freelist_count").fetchone()[0], free - 4)
+            self.assertEqual(path.stat().st_size, size)
+            self.check_edited_notes(folder, rows, low, owner, cover)
+
+    def check_edited_notes(self, folder, rows, low, owner, cover):
+        path = folder / "transfer.db"
+        page = "SELECT id,body FROM notes WHERE owner_id=?1 ORDER BY id DESC LIMIT ?2"
+        cases = [("SELECT * FROM notes ORDER BY id", (), rows),
+                 (cover, (), sorted((o, i) for i, o, _ in rows)),
+                 (page, (owner, 2), [(i, text) for i, o, text in rows if o == owner]),
+                 (page, (low, 2), [(i, text) for i, o, text in reversed(rows) if o == low][:2])]
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+            for sql, args, expected in cases:
+                self.assertEqual(db.execute(sql, args).fetchall(), expected)
+        saved = path.read_bytes()
+        for sql, args, expected in cases:
+            raw = subprocess.check_output([crash.READER, path, sql, *map(str, args)], timeout=10)
+            self.assertEqual([tuple(json.loads(line)) for line in raw.splitlines()], expected)
+        self.assertEqual(path.read_bytes(), saved)
+        self.assertEqual(list(folder.iterdir()), [path])
+
     def test_named_index_resize(self):
         # Full-width integer pairs cross the root capacity at entry 186.
         def row(i):

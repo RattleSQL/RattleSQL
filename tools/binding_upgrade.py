@@ -82,6 +82,8 @@ def preview_probes(app, db):
     def record(sql, params, expected, *, shared=False):
         cases.append(sqlite_case(db, sql, params, expected, shared=shared))
 
+    record("SELECT ?2,?1,?2,?", [b"\0", "雪", None], [("雪", b"\0", "雪", None)])
+
     # Cross the old buffer limit. One bucket is NULL and one has no
     # qualifying rows for its filtered count.
     db.executescript("""CREATE TABLE events(n INTEGER,bucket INTEGER,channel INTEGER);

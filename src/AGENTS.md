@@ -104,6 +104,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - A literal with FROM never expands like a star. Borrow from the statement for plain projections,
   including subqueries. For ORDER BY aliases, ordinals and DISTINCT keep the calculated value, never
   its placeholder slot. Include the type in key identity. Check test_projection_literals and test_union_pages.
+- Resolve numbered slots once in Database.prepare_detailed. Count occurrences in local slices,
+  including repeated slots, and preserve raw tokens for column names. Never size an array from
+  the digits after a question mark. Check test_numbered_parameters and test_numbered_limits.
 - Split compound queries only on top-level set operators. Bind each SELECT with its own parameter slice, even
   after the shared LIMIT is exhausted. Pagination counts emitted rows, never Stats.matched from
   a COUNT scan. Carry visits into joins and membership. Preserve repeated roots and callback errors.

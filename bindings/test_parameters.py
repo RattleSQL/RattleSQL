@@ -1862,6 +1862,45 @@ class TypedParameters(unittest.TestCase):
                     with self.assertRaisesRegex(rattlesql.OperationalError, "group payload limit"):
                         visit(source, sql, self.fail, [payload] * n)
 
+    def test_numbered_union(self):
+        # Each arm takes a local slice. Check slot identity and labels even
+        # when the first arm leaves a gap that the second one fills.
+        values = [None, "雪", b"\0", 2**63-1, "", -2**63]
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db:
+            for markers in product(("?", "?1", "?2", "?03"), repeat=4):
+                sql = "SELECT %s,%s UNION ALL SELECT %s,%s" % markers
+                high = 0
+                for marker in markers:
+                    high = high + 1 if marker == "?" else max(high, int(marker[1:]))
+                args = values[:high]
+                oracle = db.execute(sql, args)
+                names = [d[0] for d in oracle.description]
+                rows = typed(oracle.fetchall())
+                for connect, source in ((rattlesql.connect, self.path), (rattlesql.connect_image, self.image)):
+                    with self.subTest(sql=sql, api=connect.__name__), closing(connect(source)) as reader:
+                        cursor = reader.cursor()
+                        cursor.execute(sql, args)
+                        self.assertEqual([d[0] for d in cursor.description], names)
+                        self.assertEqual(typed(cursor.fetchall()), rows)
+
+    def test_numbered_limits(self):
+        payload = bytes(1 << 20)
+        args = [None] * 32765 + [42]
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
+            rows = []
+            self.assertTrue(visit(source, "SELECT ?32766", rows.append, args))
+            self.assertEqual(rows, [(42,)])
+            for sql in ("SELECT ?32766,?", "SELECT " + ",".join(["?1"] * 32767)):
+                with self.assertRaisesRegex(rattlesql.OperationalError, "parameter limit"):
+                    visit(source, sql, self.fail, args)
+            for n in (16, 17):
+                sql = "SELECT " + ",".join(["?1"] * n) + " WHERE 0"
+                if n == 16:
+                    self.assertTrue(visit(source, sql, self.fail, [payload]))
+                else:
+                    with self.assertRaisesRegex(rattlesql.OperationalError, "numbered parameter byte limit"):
+                        visit(source, sql, self.fail, [payload])
+
     def test_frame_parameter_budget(self):
         # A constant BLOB is a bound operand. Each returned copy still
         # consumes the same space as a value read from a selected row.

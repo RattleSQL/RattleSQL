@@ -27,6 +27,52 @@ pub use token::Tokens;
 
 pub type Check<T> = Result<T, &'static str>;
 
+// Anonymous statements already arrive in occurrence order. A quoted '?1'
+// must not subject them to the numbered statement limits.
+fn numbered(query: &str) -> Check<bool> {
+    if !query.as_bytes().windows(2).any(|w| w[0] == b'?' && w[1].is_ascii_digit()) {
+        return Ok(false);
+    }
+    let mut t = Tokens { rest: query };
+    while !t.rest.trim_start_matches(|c: char| c.is_ascii_whitespace()).is_empty() {
+        let word = t.next()?;
+        if word.starts_with('?') && word.len() > 1 { return Ok(true); }
+    }
+    Ok(false)
+}
+
+// Resolve slots before compound arms and derived sources take local slices.
+// Borrow each payload, but budget every use since operand() can copy it.
+fn occurrences<'a>(query: &str, params: &[Cell<'a>]) -> Result<Vec<Cell<'a>>, PrepareError> {
+    let mut t = Tokens { rest: query };
+    let mut high = 0;
+    let mut remaining = 16 * 1024 * 1024;
+    let mut ordered = Vec::new();
+    while !t.rest.trim_start_matches(|c: char| c.is_ascii_whitespace()).is_empty() {
+        let word = t.next()?;
+        if !word.starts_with('?') { continue; }
+        let slot = if word.len() == 1 { high + 1 }
+            else { word[1..].parse::<usize>().map_err(|_| PrepareError::Sql("invalid parameter number"))? };
+        if slot == 0 || slot > 32766 || ordered.len() >= 32766 {
+            return Err(PrepareError::Sql("parameter limit exceeded"));
+        }
+        high = high.max(slot);
+        let value = params.get(slot - 1).ok_or(PrepareError::Bind("missing parameter"))?;
+        let (cell, size) = match value {
+            Cell::Null => (Cell::Null, 0),
+            Cell::Integer(n) => (Cell::Integer(*n), 0),
+            Cell::Real(n) => (Cell::Real(*n), 0),
+            Cell::Text(s) => (Cell::Text(s), s.len()),
+            Cell::Blob(b) => (Cell::Blob(b), b.len()),
+        };
+        if size > remaining { return Err(PrepareError::Bind("numbered parameter byte limit exceeded")); }
+        remaining -= size;
+        ordered.push(cell);
+    }
+    if high < params.len() { return Err(PrepareError::Bind("unused parameter")); }
+    Ok(ordered)
+}
+
 fn find_table<'a>(schema: &'a [Row], name: &str) -> Check<(u32, &'a str)> {
     if name.eq_ignore_ascii_case("sqlite_schema") || name.eq_ignore_ascii_case("sqlite_master") {
         return Ok((1, "CREATE TABLE sqlite_schema(type text, name text, tbl_name text, rootpage int, sql text)"));
@@ -143,6 +189,11 @@ impl Database {
     }
 
     pub fn prepare_detailed(&self, query: &str, params: &[Cell<'_>]) -> Result<Statement<'_>, PrepareError> {
+        let ordered;
+        let params = if numbered(query)? {
+            ordered = occurrences(query, params)?;
+            &ordered[..]
+        } else { params };
         let candidate = if !sql::may_compound(query) { None }
             else if let Some(top) = sql::compound(query, params)? { Some((top, None)) }
             else { derived::compound_source(query, params)?.map(|(inner, source)| (inner, Some(source))) };

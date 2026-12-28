@@ -194,10 +194,27 @@ Computed columns and aggregates cannot supply a WHERE value. Use a
 [derived table](#reading-a-query-result) to filter a calculated result.
 
 `LIMIT 10 OFFSET 20` returns up to ten rows after the first twenty matches.
-`LIMIT 20, 10` means the same thing. Supply parameters in the order written. A negative
+`LIMIT 20, 10` means the same thing. Supply plain `?` values in the order written. A negative
 offset skips nothing. Use an explicit ORDER BY to keep pages stable. Offset pagination
 still visits skipped matches. `count(1)` counts every matching row just like `count(*)`.
 A positive offset skips the single count result.
+
+### Numbered parameters
+
+On main, `?1` reads the first argument each time it appears. A plain `?` gets
+the next slot above the highest number used so far, even across subqueries
+and UNION arms. This Chinook query binds artist 2 first in the SQL, artist 1
+second and the page size last.
+
+```sh
+rattlesql snapshot.db 'SELECT AlbumId,Title FROM Album WHERE ArtistId=?2 OR ArtistId=?1 ORDER BY AlbumId LIMIT ?' 1 2 3
+```
+
+Supply every slot through the highest number, including gaps. Statements with
+numbered parameters allow slots 1 through 32,766 and at most 32,766 uses.
+Each use of text or a BLOB counts toward a shared 16 MiB limit.
+`make turso-compare` checks three examples (six rows) against SQLite and
+pyturso 0.8.4 through the CLI, Python and Node.
 
 ### Offset-only reads
 

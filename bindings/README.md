@@ -481,7 +481,10 @@ The same [parameter rules](#parameters) apply to cursors and direct queries.
 
 ## Parameters
 
-Bind one value per `?` in SQL order. The engine keeps values separate from SQL.
+Bind plain `?` parameters in SQL order. On main you can reuse a value by
+[numbering its slot](../docs/cli.md#numbered-parameters). For example,
+`SELECT ?2,?1,?2` with `[3, "hello"]` returns `[("hello", 3, "hello")]`.
+The engine keeps values separate from SQL.
 
 ```python
 sql = "SELECT ArtistId FROM Artist WHERE Name = ?"
@@ -659,7 +662,7 @@ require a different link for this shared object. No verdict covers the
 library loaded by Python. Its callers must uphold the C contract.
 
 `make bindings-test` builds the shared library and C consumer and runs
-the Python tests. Python and Node share [1,987 parameter cases](fixture.py)
+the Python tests. Python and Node share [1,997 parameter cases](fixture.py)
 compared with SQLite 3.46 or later, 933 rejected queries and 129 data errors.
 For grouped scans, [Python](test_parameters.py) checks the value and type of
 each key on 2,376 pages. SQLite can group 1 and 1.0 together and return

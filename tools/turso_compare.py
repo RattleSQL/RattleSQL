@@ -1375,6 +1375,15 @@ def run(app, env):
         ]
         if check(app, env, node, wheel, "Album offsets", music, offsets) != 8:
             raise ValueError("changed offset-only album pages")
+        slots = [
+            ("mixed", "SELECT AlbumId,Title FROM Album WHERE ArtistId=?2 OR ArtistId=?1 "
+                      "ORDER BY AlbumId LIMIT ?", [1, 2, 3]),
+            ("reuse", "SELECT AlbumId,Title FROM Album WHERE ArtistId=?1 AND AlbumId>=?1 "
+                      "ORDER BY AlbumId LIMIT ?2", [1, 2]),
+            ("labels", "SELECT ?2,?1,?2 FROM Album WHERE AlbumId=?1", [3, "hello"]),
+        ]
+        if check(app, env, node, wheel, "Numbered slots", music, slots) != 6:
+            raise ValueError("changed numbered album queries")
         clock_reports(app, env, node, wheel, music, folder / "clocks.db")
         recursive_series(app, env, node, wheel, music, folder / "graph.db")
         sample(wheel, folder / "sample.db")

@@ -45,7 +45,7 @@ impl<'a> Tokens<'a> {
             let end = start.len() - self.rest.len();
             match self.next()? {
                 ";" => return Err("unexpected semicolon inside parentheses"),
-                "?" => count += 1,
+                word if word.starts_with('?') => count += 1,
                 "(" => depth += 1,
                 ")" => {
                     if depth == 0 { return Ok((&start[..end], count)); }
@@ -71,7 +71,11 @@ impl<'a> Tokens<'a> {
                 || first == b'<' && bytes[1] == b'>'
                 || matches!(first, b'<' | b'>') && bytes[1] == first) {
             i = 2;
-        } else if b"(),.*;=+-?<>/%~|&".contains(&first) {
+        } else if first == b'?' {
+            // Keep the spelling for result names. Like Turso eat_var, take adjacent ASCII digits only.
+            i = 1;
+            while i < bytes.len() && bytes[i].is_ascii_digit() { i += 1; }
+        } else if b"(),.*;=+-<>/%~|&".contains(&first) {
             i = 1;
         } else if first == b'"' || first == b'\'' || first == b'`' || first == b'[' {
             let end = if first == b'[' { b']' } else { first };
@@ -96,7 +100,7 @@ impl<'a> Tokens<'a> {
     pub fn eat(&mut self, word: &str) -> bool {
         let saved = self.rest;
         if let Ok(token) = self.next() {
-            if token.eq_ignore_ascii_case(word) { return true; }
+            if word == "?" && token.starts_with('?') || token.eq_ignore_ascii_case(word) { return true; }
         }
         self.rest = saved;
         false

@@ -368,6 +368,16 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("SELECT ?1,id FROM sample ORDER BY id LIMIT 2", ["x"]),
+            ("SELECT ?2,?1,?2,?,?001", [b"\0x", "雪", None]),
+            ("SELECT ?3,?1,?", [2**63-1, None, -2**63, b""]),
+            ("SELECT ?,?1,?2,?", [1, 2, 3]),
+            ("SELECT '?999''?0' AS [??1],?01 AS [?2]", ["ok"]),
+            ("SELECT id,body FROM notes WHERE owner_id=?1 OR id=?1 ORDER BY id LIMIT ?2", [7, 2]),
+            ("SELECT id FROM notes WHERE owner_id=?2 AND id>?1 ORDER BY id LIMIT ?", [1, 7, 2]),
+            ("SELECT id FROM notes WHERE owner_id=?2 AND id>?1 ORDER BY id LIMIT ?", [4, 7, 2]),
+            ("SELECT id FROM (SELECT id FROM notes WHERE owner_id=?2) AS n WHERE id>?1 ORDER BY id", [1, 7]),
+            ("SELECT id FROM notes WHERE id=?2 UNION ALL SELECT id FROM notes WHERE id=?1 LIMIT ?2", [1, 2]),
             (offset_only, [-1, 2]),
             (offset_only, [-1, 4]),
             (offset_only, [-2**63, 2**63-1]),
@@ -3555,7 +3565,7 @@ REJECTED = [
     ("SELECT ? AS tag,id FROM sample LIMIT 0", []),
     ("SELECT ?,id FROM sample", [1, 2]),
     ("SELECT ? AS tag,id FROM sample WHERE tag=?", ["x", "x"]),
-    ("SELECT ?1,id FROM sample", ["x"]),
+    ("SELECT ?0,id FROM sample", ["x"]),
     ("SELECT s FROM sample UNION SELECT ? UNION SELECT insensitive FROM sample UNION SELECT ? LIMIT 0", [1, 2]),
     ("SELECT ? UNION SELECT s AS k FROM sample p ORDER BY p.k LIMIT 0", [1]),
     ("SELECT ? UNION SELECT upper(s) AS k FROM sample p ORDER BY lower(p.s) LIMIT 0", ["x"]),
@@ -4351,6 +4361,12 @@ REJECTED = [
 
 # A literal restriction and a bound-value restriction may have identical messages.
 FAILURES = [
+    ("SELECT ?0", [1], "RSQL_SQL"),
+    ("SELECT ?32767", [], "RSQL_SQL"),
+    ("SELECT ?" + "9"*100, [], "RSQL_SQL"),
+    ("SELECT ?2", [1], "RSQL_BIND"),
+    ("SELECT ?1,?1", [1, 2], "RSQL_BIND"),
+    ("SELECT ?2,?1,?", [1, 2], "RSQL_BIND"),
     ("SELECT s BETWEEN ? AND 2 FROM t LIMIT 0", ["A"], "RSQL_SQL"),
     ("SELECT s BETWEEN ? AND ? FROM t LIMIT 0", ["A", 2], "RSQL_BIND"),
     ("SELECT s NOT BETWEEN x'41' AND ? FROM t LIMIT 0", ["B"], "RSQL_SQL"),

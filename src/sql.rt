@@ -1970,7 +1970,7 @@ fn window_value(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
         if token.eq_ignore_ascii_case("then") {
             break FilterSource::reserve(&start[..end], count, params, next)?;
         }
-        if token == "?" { count += 1; }
+        if token.starts_with('?') { count += 1; }
         if token == ";" || token.eq_ignore_ascii_case("case") {
             return Err(PrepareError::Sql("expected a single WHEN condition"));
         }
@@ -3154,7 +3154,7 @@ fn calculated_order(t: &mut Tokens<'_>, table: &Table, visible: &Scope, slots: &
         if unary.is_some() { return Err(PrepareError::Sql("unexpected sign on JSON sort key")); }
         probe.rest = outer.rest;
         None
-    } else if (token == "?" || token.as_bytes()[0].is_ascii_digit()) && probe.eat("*") {
+    } else if (token.starts_with('?') || token.as_bytes()[0].is_ascii_digit()) && probe.eat("*") {
         let mut number = Tokens { rest: t.rest };
         number.eat("+");
         let n = integer(&mut number, params, next)?;
@@ -4409,7 +4409,7 @@ pub fn compound<'a>(query: &'a str, params: &[Cell<'_>]) -> Prepared<Option<Comp
     while !t.rest.trim_start().is_empty() {
         let at = query.len() - t.rest.len();
         let Ok(word) = t.next() else { break; }; // the arm validates trailing comments
-        if word == "?" { count += 1; }
+        if word.starts_with('?') { count += 1; }
         if word == "(" { depth += 1; }
         else if word == ")" { depth = depth.saturating_sub(1); }
         else if depth == 0 {

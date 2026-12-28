@@ -841,7 +841,7 @@ class QueryTests(DatabaseCase):
     def test_view_boundaries(self):
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, n INTEGER);
             INSERT INTO t VALUES(1,2);
-            CREATE VIEW v AS SELECT n FROM t WHERE id=1;
+            CREATE VIEW v AS SELECT n FROM t WHERE id=01;
             CREATE VIEW nested AS SELECT * FROM v;
             CREATE VIEW cycle AS SELECT * FROM cycle;
             CREATE VIEW a AS SELECT * FROM b;
@@ -855,9 +855,11 @@ class QueryTests(DatabaseCase):
         self.cli("--scan", "v", error=True)
         # SQLite disallows placeholders in a view. Change only the disposable schema text.
         data = self.file.read_bytes()
-        self.assertEqual(data.count(b"WHERE id=1"), 1)
-        self.file.write_bytes(data.replace(b"WHERE id=1", b"WHERE id=?"))
-        self.cli("SELECT * FROM v", error=True)
+        self.assertEqual(data.count(b"WHERE id=01"), 1)
+        for marker in (b"? ", b"?1"):
+            self.file.write_bytes(data.replace(b"WHERE id=01", b"WHERE id=" + marker))
+            self.cli("SELECT * FROM v", error=True)
+            self.cli("SELECT * FROM v WHERE n=?1", "2", error=True)
 
     def test_projection_literals(self):
         self.create("""CREATE TABLE t1 (id TEXT PRIMARY KEY, val TEXT);
@@ -1496,8 +1498,25 @@ class QueryTests(DatabaseCase):
         self.assertEqual(self.cli("SELECT count(*) FROM t LIMIT ?", "0"), "")
         for args in [("SELECT * FROM t WHERE id=?",), ("SELECT * FROM t", "1"),
                      ("SELECT * FROM t WHERE id=?", "0 OR 1=1"), ("SELECT * FROM t LIMIT ?", "null"),
-                     ("SELECT * FROM t WHERE id=?", str(2**63)), ("SELECT * FROM t WHERE id=?1", "1")]:
+                     ("SELECT * FROM t WHERE id=?", str(2**63)), ("SELECT * FROM t WHERE id=?0", "1")]:
             self.cli(*args, error=True)
+
+    def test_numbered_parameters(self):
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY); INSERT INTO t VALUES(1),(2),(3);")
+        queries = [
+            ("SELECT ?2,?1,?2,?,?001", [9, 2, 6]),
+            ("SELECT id FROM (SELECT id FROM t WHERE id>=?2) AS q WHERE id<=?1 ORDER BY id LIMIT ?", [3, 2, 1]),
+            ("SELECT id FROM t WHERE id=?2 UNION ALL SELECT id FROM t WHERE id=?1 LIMIT ?2", [1, 2]),
+            ("SELECT count(*) FILTER (WHERE id=?2) FROM t WHERE id>?1", [0, 3]),
+            ("SELECT id,lag(CASE WHEN id=?2 THEN ?1 ELSE id END,?) "
+             "OVER (ORDER BY id) FROM t ORDER BY id", [7, 2, 1]),
+        ]
+        with closing(sqlite3.connect(self.file)) as db:
+            for sql, args in queries:
+                expected = [list(row) for row in db.execute(sql, args)]
+                self.assertEqual(list(map(json.loads, self.cli(sql, *map(str, args)).splitlines())), expected)
+        for marker in ("?0", "?32767", "?" + "9"*100, "?2", "? 1", ":name"):
+            self.cli("SELECT " + marker, "1", error=True)
 
     def test_negative_limits(self):
         # Turso limit-i64-min-no-panic and limit-negative-no-limit.

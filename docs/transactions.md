@@ -388,6 +388,15 @@ shortens the note and removes the inserted row. The same check covers 63
 more stops, with 20 during growth and 11 during its recovery, then 15
 during shrinkage and 17 during its recovery.
 
+Can SQLite keep editing these files? After each resize, the test takes
+private copies from both recovery paths at commit, after database sync
+and after a second crash at `undo-size`. SQLite moves a note to a different
+owner and changes its body on all 12 copies. In the six copies with a long
+body, shortening it frees four overflow pages. SQLite reuses all four for
+a neighboring note without extending the file. After each commit, SQLite
+checks integrity and both readers check every row, the covering index and
+two owner pages using numbered parameters. RattleSQL only reads these edits.
+
 ### A job queue with a named index
 
 The [jobs example](../writer/README.md#create-a-unique-index) uses a unique priority.

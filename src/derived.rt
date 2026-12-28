@@ -1088,7 +1088,7 @@ fn view(schema: &[Row], views: &[usize], source: &str) -> Prepared<Option<(Strin
         let mut has_source = false;
         while !t.rest.trim().is_empty() {
             let word = t.next()?;
-            if word == "?" || word == ";" || word.eq_ignore_ascii_case("select") {
+            if word.starts_with('?') || word == ";" || word.eq_ignore_ascii_case("select") {
                 return Err(PrepareError::Sql("expected a parameter-free single-table view"));
             }
             if word.eq_ignore_ascii_case("from") { has_source = true; }
