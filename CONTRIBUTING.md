@@ -218,6 +218,10 @@ checkout to check staging, then pass the download directory as its argument
 to compare all four files and retest the extracted clients. Keep the package
 versions independent of the CLI tag.
 
+The [PyPI workflow](.github/workflows/pypi.yml) takes the Python wheel from a published release, gives it the
+release's version and tests it. The library stays the same byte for byte. With `publish=true` it then
+waits for the owner's approval and uploads through PyPI's trusted publishing, so there is no token to keep.
+
 After publication, pin the published digests in [the release comparison](tools/release_compare.py).
 Run `make release-compare` against the public archives before updating [the measurements](docs/release.md#comparing-releases).
 Native drivers, package metadata and the SQLite version in the sample file can vary by build host.

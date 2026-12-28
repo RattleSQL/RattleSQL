@@ -1,0 +1,29 @@
+# RattleSQL
+
+RattleSQL reads SQLite database files without using SQLite. The engine is written in Rattle, a language
+that can check proofs about the code. This package is an early, read-only preview.
+
+```python
+import sqlite3
+import rattlesql
+
+db = sqlite3.connect("moons.db")
+db.executescript("CREATE TABLE moons(id INTEGER PRIMARY KEY, name TEXT);"
+                 "INSERT INTO moons VALUES (128, 'Titan');")
+db.close()
+
+print(rattlesql.query("moons.db", "SELECT name FROM moons WHERE id = ?", [128]))
+```
+
+It prints `[('Titan',)]`.
+
+- It needs Linux on x86-64 with AVX2, glibc 2.34 or newer and Python 3.10 or newer.
+- Give it a closed copy of a database you trust. It can't lock a file that an application is using, read a
+  WAL or save changes. Python's `sqlite3.Connection.backup` makes a safe copy of a live database.
+- It refuses SQL that it doesn't support. The [guide](https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md)
+  lists what works.
+- The proofs cover parts of the engine. They don't cover this Python adapter or all of SQL.
+- The Python API may change.
+
+See [rattlesql.dev](https://rattlesql.dev) for progress and
+[GitHub](https://github.com/RattleSQL/RattleSQL) for the source and issues.

@@ -29,6 +29,8 @@
 - `c_kit.py` uses the same deterministic archive writer as the CLI. Check the relocated example
   with `make bindings-kit`. Use `inspect_library` on both native libraries. Keep dependency names,
   loader paths and the maximum required glibc symbol version aligned with the supported Linux builds.
+- `pypi_wheel.py` changes only the name, tag and metadata of a released wheel. Keep the library and module
+  identical to the release. [bindings/pypi.md](../bindings/pypi.md) is the PyPI page, and its example runs in CI.
 - `python_wheel.py` shares the pinned notice inventory. Keep wheels under .local/wheels/ and
   stage only after installation and removal in an isolated venv. Check `make bindings-wheel`.
   Preserve the platform tag and document CPU and glibc restrictions the tag cannot express.

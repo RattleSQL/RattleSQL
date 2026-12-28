@@ -35,22 +35,22 @@ def entries():
         yield f"{DIST}/licenses/{name}", data
 
 
-def build(path):
+def pack(path, files, dist):
     # PEP 427. The native library is already linked by Bazel. No extension
     # build or Python ABI dependency. Fix timestamps and order for repeatability.
     record = StringIO()
     rows = csv.writer(record, lineterminator="\n")
     with ZipFile(path, "w") as archive:
-        for name, data in entries():
+        for name, data in files:
             archive.writestr(ZipInfo(name), data, compress_type=ZIP_DEFLATED)
             digest = base64.urlsafe_b64encode(sha256(data).digest()).rstrip(b"=").decode()
             rows.writerow([name, "sha256=" + digest, len(data)])
-        name = f"{DIST}/RECORD"
+        name = f"{dist}/RECORD"
         rows.writerow([name, "", ""])
         archive.writestr(ZipInfo(name), record.getvalue(), compress_type=ZIP_DEFLATED)
 
 
-def verify(folder, wheel):
+def verify(folder, wheel, version=VERSION):
     env = os.environ.copy()
     for key in ("PYTHONPATH", "RATTLESQL_LIB", "LD_LIBRARY_PATH"):
         env.pop(key, None)
@@ -72,7 +72,7 @@ def verify(folder, wheel):
     finally:
         db.close()
     shutil.copyfile(ROOT / "bindings/installed.py", folder / "installed.py")
-    run(python, "-I", "installed.py", VERSION)
+    run(python, "-I", "installed.py", version)
     run(*pip, "uninstall", "-y", "rattlesql")
     run(python, "-I", "-c", "import importlib.util; assert importlib.util.find_spec('rattlesql') is None")
 
@@ -82,7 +82,7 @@ def main():
     dest.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=dest) as tmp:
         path = Path(tmp) / f"{STEM}-{TAG}.whl"
-        build(path)
+        pack(path, entries(), DIST)
         with TemporaryDirectory(prefix="rattlesql-install-") as clean:
             verify(Path(clean), path)
         path.replace(dest / path.name)
