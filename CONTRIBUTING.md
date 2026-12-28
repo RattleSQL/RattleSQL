@@ -86,6 +86,7 @@ The CLI has no Python or SQLite runtime dependency.
 | `make proof-wire` | Check just the storage library and its dependencies |
 | `make proof` | Produce the checked executable at `bazel-bin/rattlesql` |
 | `make verify` | Run tests and the matrix on the checked executable |
+| `make foundation-check` | Test committed HEAD with the [Rattle Foundation preview](#rattle-foundation-preview) |
 | `make mutation` | Require rejection of ten broken storage and parameter rules |
 | `make counterexample` | Replay [two rejected decoders](docs/varint.md) on actual inputs |
 
@@ -103,6 +104,21 @@ and substantial memory for the first standard library check. The compiler,
 Bazel state and downloaded modules stay under `.local/`. Keep this directory
 between runs. Set `JOBS=2` to limit concurrent Bazel actions. The upstream
 language guide is available locally at `.local/toolchain/rattle/docs/GUIDE.md`.
+
+## Rattle Foundation preview
+
+Run `make foundation-check` to try [Preview 4](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.4)
+on Linux with Git, xz and a C compiler. The ISO week comparisons need Python linked
+to SQLite 3.46 or newer. Check with `python3 -c 'import sqlite3; print(sqlite3.sqlite_version)'`.
+The command builds a temporary copy of the committed tree under `.local/`.
+Local edits, the default compiler and release packages stay separate.
+The [workflow](.github/workflows/foundation.yml) runs weekly, on demand and on pull requests
+that change the toolchain or build files.
+
+The check runs the SQLite tests with both the fast and checked CLI, replays the
+[two decoder faults](docs/varint.md) and tests the bindings, writer and crash recovery.
+The C adapter remains unproved. For a new preview, update the [release pin](tools/foundation)
+and archive digest together with the source commit and compiler digest from `BUILD-INFO.md`.
 
 ## Website
 

@@ -3,6 +3,8 @@
 [Reader](reader.yml) owns engine checks. [Pages](pages.yml) publishes site/ to rattlesql.dev.
 Keep the workflows independent. Never grant deployment permissions to reader code.
 
+- [Rattle Foundation](foundation.yml) checks a pinned preview with `make foundation-check`.
+  Keep it unprivileged and separate from the default compiler and release staging.
 - Match the Pages artifact name to the run attempt in both upload and deploy. Wait for the uploaded ID
   under that name before deployment. A fresh listing can show only earlier attempts for the same run.
   Check the deployed bytes with `python3 tools/webcheck.py --live`.
