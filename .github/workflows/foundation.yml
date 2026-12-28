@@ -19,7 +19,8 @@ permissions: {}
 
 jobs:
   preview:
-    runs-on: ubuntu-24.04
+    # The bindings compare ISO week formats with SQLite 3.46 or newer.
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - name: Check out the exact public SHA-256 commit

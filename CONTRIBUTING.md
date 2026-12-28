@@ -107,8 +107,10 @@ language guide is available locally at `.local/toolchain/rattle/docs/GUIDE.md`.
 ## Rattle Foundation preview
 
 Run `make foundation-check` to try [Preview 4](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.4)
-on Linux with Git, xz and a C compiler. It builds a temporary copy of the committed tree
-under `.local/`. Local edits, the default compiler and release packages stay separate.
+on Linux with Git, xz and a C compiler. The ISO week comparisons need Python linked
+to SQLite 3.46 or newer. Check with `python3 -c 'import sqlite3; print(sqlite3.sqlite_version)'`.
+The command builds a temporary copy of the committed tree under `.local/`.
+Local edits, the default compiler and release packages stay separate.
 The [workflow](.github/workflows/foundation.yml) runs weekly, on demand and on pull requests
 that change the toolchain or build files.
 

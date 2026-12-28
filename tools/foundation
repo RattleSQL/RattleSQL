@@ -9,6 +9,14 @@ revision=9e57822798fe1ee3dd8db771fc9cd88ac631c053
 compiler_sha=92172bca5632c6940f13a93da7af946df35c637191c1d41e501b0d5a80ff3570
 repo=https://github.com/rattle-foundation/rattle
 
+python3 - <<'PY'
+import sqlite3
+
+print("SQLite", sqlite3.sqlite_version)
+if sqlite3.sqlite_version_info < (3, 46):
+    raise SystemExit("The ISO week comparisons need Python linked to SQLite 3.46 or newer.")
+PY
+
 mkdir -p .local
 work=$(mktemp -d "$PWD/.local/foundation.XXXXXXXX")
 cleanup() {
@@ -35,7 +43,6 @@ mkdir -p kit/rattle/build
 tar -xJf preview.tar.xz --strip-components=1 -C kit/rattle/build rattle-x86_64-linux/rattle
 echo "$compiler_sha  kit/rattle/build/rattle" | sha256sum -c -
 kit/rattle/build/rattle --version
-python3 -c 'import sqlite3; print("SQLite", sqlite3.sqlite_version)'
 
 unset RATTLESQL_BIN RATTLESQL_TX RATTLESQL_LIB RATTLESQL_WRITER
 make -C sql RATTLE_HOME="$work/kit" test verify counterexample
