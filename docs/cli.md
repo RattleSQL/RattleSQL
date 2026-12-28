@@ -1208,6 +1208,21 @@ ORDER BY InvoiceId;
 Chinook returns invoices 350 and 351. On this Sunday, `'+1 day'`
 gives the same result. On a Monday, `'weekday 1'` keeps the original date.
 
+### Invoices in the same period
+
+Julian day 2460766 falls on March 31, 2025. To find the invoices for
+that month, compare the first day of the month on both sides.
+
+```sql
+SELECT InvoiceId, InvoiceDate FROM Invoice
+WHERE date(InvoiceDate, 'start of month') = date(2460766, 'start of month')
+ORDER BY InvoiceId;
+```
+
+Chinook returns seven invoices. Change both modifiers to `start of day`
+for invoices 350 and 351, or to `start of year` for all 80 invoices in 2025.
+The [comparison](dialect.md#calendar-dates) checks every row in all three results.
+
 ### Invoice dates in UTC
 
 On main, `date(column)` accepts text beginning with YYYY-MM-DD. Add a

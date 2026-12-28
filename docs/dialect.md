@@ -334,9 +334,21 @@ An explicit `0 days` normalizes both to the following day.
 
 With `start of day`, `start of month` or `start of year`, SQLite resets the
 clock before normalizing hour 24. For example, `2024-01-31 24:00` belongs
-to January. A nonzero zone converts the timestamp to UTC first, so
+to January. A nonzero zone converts a dated timestamp to UTC first, so
 `2024-01-31 24:00-00:01` belongs to February. Even `2024-02-31` keeps its
 written day with `start of day`. Use these modifiers for grouping, not validation.
+
+On a bare clock, these modifiers clear the time and zone together.
+`date('00:30+01:00','start of day')` gives `2000-01-01`. For a Julian day,
+the reader checks the resulting midnight. Julian zero begins at noon,
+so `date(0,'start of day')` gives NULL. A later day shift can bring the
+result into range. Signed ISO years remain unsupported for period starts.
+The reader also rejects day shifts from disputed negative century month
+starts, including `date(4797,'start of month','1 day')`.
+
+Outside the fixed workload, `make turso-compare` checks 36 mixed input rows
+and [89 Chinook invoice rows](cli.md#invoices-in-the-same-period) through
+the CLI, Python, Node and pyturso 0.8.4 against SQLite.
 
 `weekday N` selects the first matching UTC date on or after the input.
 RattleSQL accepts integers from 0 (Sunday) through 6 (Saturday). It rejects

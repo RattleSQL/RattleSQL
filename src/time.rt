@@ -453,12 +453,26 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
         if day * DAY + clock - DAY / 2 >= END_MS / 1000 { return Ok(Value::Null); }
         return render_clock(Clock::Date, day, clock, room);
     }
-    let Cell::Text(text) = value else { return Err("date needs YYYY-MM-DD text"); };
-    let s = text.split('\0').next().unwrap_or("");
+    let s = match value {
+        Cell::Text(text) => text.split('\0').next().unwrap_or(""),
+        _ => "",
+    };
     let bytes = s.as_bytes();
     if bytes.len() < 10 || !bytes[..10].iter().enumerate().all(|(i, b)| {
         if i == 4 || i == 7 { *b == b'-' } else { b.is_ascii_digit() }
-    }) { return Err("date needs YYYY-MM-DD text"); }
+    }) {
+        if matches!(modifier, Shift::Calendar(_)) { return Err("date needs YYYY-MM-DD text"); }
+        if s.starts_with('-') && bytes.get(5) == Some(&b'-') {
+            return Err("period starts require an unsigned ISO year");
+        }
+        let Some((jd, _)) = clock_reading(value, Clock::Date, Some(0), false)? else {
+            return Ok(Value::Null);
+        };
+        // SQLite validates a bare clock and then clears both time and zone
+        // before using the default calendar date, even at hour 24.
+        let day = if bytes.get(2) == Some(&b':') { 2451545 } else { jd };
+        return period_date(day, modifier, room);
+    }
     let mut input = Input::new(bytes);
     let result = input.clock(false);
     if input.fine { return Err("date supports up to millisecond precision"); }
@@ -473,38 +487,13 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
             _ => s[..10].to_string(),
         }));
     }
-    let mut shifted = instant;
-    if matches!(modifier, Shift::MonthThenDays(_) | Shift::MonthOffset(_, _) | Shift::YearOffset(_, _)) {
-        // Without zone conversion, SQLite keeps the written day even
-        // for hour 24 and excess days in February. Reset to midnight
-        // before backing up to the first and applying the offset.
-        let day = if written {
-            i64::from(bytes[8] - b'0') * 10 + i64::from(bytes[9] - b'0')
-        } else {
-            if !(0..END_MS / 1000).contains(&instant) { return Ok(Value::Null); }
-            civil_date((instant + DAY / 2) / DAY).2
-        };
-        let first = instant - seconds + (1 - day) * DAY;
-        if let Shift::MonthOffset(n, end) | Shift::YearOffset(n, end) = modifier {
-            let (year, month, _) = civil_date((first + DAY / 2) / DAY);
-            // Count from January -4713 so division stays nonnegative.
-            let january = (year + 4713) * 12;
-            let index = match modifier {
-                Shift::YearOffset(_, _) => january + 12 * n,
-                _ => january + month - 1 + n,
-            };
-            if !(0..14713 * 12).contains(&index) { return Ok(Value::Null); }
-            let jd = julian_day(index / 12 - 4713, index % 12 + 1, 1);
-            shifted = jd * DAY - DAY / 2;
-            if shifted < 0 { return Ok(Value::Null); }
-            // SQLite 3.46 and 3.53 disagree on negative century years.
-            if index < 4713 * 12 { return Err("calendar offset requires year 0000 or later"); }
-            if end { shifted -= DAY; }
-        } else if let Shift::MonthThenDays(days) = modifier {
-            shifted = first + days * DAY;
-        }
+    if written && !matches!(modifier, Shift::Calendar(_)) {
+        // Keep the written month for chained offsets on February 31 and hour 24.
+        let day = i64::from(bytes[8] - b'0') * 10 + i64::from(bytes[9] - b'0');
+        let first = (instant - seconds + DAY / 2) / DAY + 1 - day;
+        return period_date(first, modifier, room);
     }
-    if !(0..END_MS / 1000).contains(&shifted) { return Ok(Value::Null); }
+    if !(0..END_MS / 1000).contains(&instant) { return Ok(Value::Null); }
     // SQLite keeps the written YMD for unmodified days 1..28 unless
     // a nonzero zone forced conversion. Only hour 24 can change that date.
     // Later days and explicit modifiers (even zero days) normalize it.
@@ -514,15 +503,43 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
         crate::function::charge(room, text.len())?;
         return Ok(Value::Text(text.to_string()));
     }
-    let jd = (shifted + DAY / 2) / DAY;
-
+    let jd = (instant + DAY / 2) / DAY;
     if let Shift::Calendar(field) = modifier { return render_calendar(field, jd, seconds, room); }
+    period_date(jd, modifier, room)
+}
+
+// Use civil days throughout. Julian day zero starts at noon, so its
+// midnight is out of range. A later shift can bring it back into range.
+fn period_date(jd: i64, modifier: Shift, room: &mut usize) -> Check<Value> {
     let (year, month, day) = civil_date(jd);
-    let month = if modifier == Shift::StartYear { 1 } else { month };
-    let day = if matches!(modifier, Shift::StartMonth | Shift::StartYear) { 1 } else { day };
-    let sign = if year < 0 { "-" } else { "" };
-    crate::function::charge(room, 10 + sign.len())?;
-    Ok(Value::Text(format!("{}{:04}-{:02}-{:02}", sign, year.abs(), month, day)))
+    let first = jd + 1 - day;
+    let result = match modifier {
+        Shift::StartDay => jd,
+        Shift::StartMonth => first,
+        Shift::StartYear => julian_day(year, 1, 1),
+        Shift::MonthThenDays(days) => {
+            if disputed_century(if month <= 2 { year - 1 } else { year }) {
+                return Err("SQLite versions disagree on this month start");
+            }
+            first + days
+        }
+        Shift::MonthOffset(n, end) | Shift::YearOffset(n, end) => {
+            // Count from January -4713 so division stays nonnegative.
+            let january = (year + 4713) * 12;
+            let index = match modifier {
+                Shift::YearOffset(_, _) => january + 12 * n,
+                _ => january + month - 1 + n,
+            };
+            if !(0..14713 * 12).contains(&index) { return Ok(Value::Null); }
+            let start = julian_day(index / 12 - 4713, index % 12 + 1, 1);
+            if start <= 0 { return Ok(Value::Null); }
+            if index < 4713 * 12 { return Err("calendar offset requires year 0000 or later"); }
+            if end { start - 1 } else { start }
+        }
+        _ => return Err("expected calendar period"),
+    };
+    if result <= 0 || result * DAY - DAY / 2 >= END_MS / 1000 { return Ok(Value::Null); }
+    render_clock(Clock::Date, result, 0, room)
 }
 
 // Julian day zero is Monday, SQLite weekday 1.

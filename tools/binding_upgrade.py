@@ -221,6 +221,9 @@ def preview_probes(app, db):
            [-1, "unixepoch", 1709164800, "unixepoch"], [("1969-12-31 23:59:59", "00:00:00")])
     record("SELECT date(?,?) AS previous,date(?,?) AS leap",
            [-1, "unixepoch", 1709164800, "unixepoch"], [("1969-12-31", "2024-02-29")])
+    record("SELECT date(?,?) AS day,date(?,?) AS period,date(?,?) AS early",
+           ["00:30+01:00", "start of day", 2460766, "start of month", 0, "start of day"],
+           [("2000-01-01", "2025-03-01", None)])
     record("SELECT date(?,?) AS friday,date(?,?) AS tomorrow",
            ["00:30+01:00", "weekday 5", 2460765, "1 day"], [("2000-01-07", "2025-03-31")])
     record("SELECT date(?,?) AS day,date(?,?,?) AS monday",

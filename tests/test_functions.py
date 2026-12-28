@@ -728,6 +728,24 @@ class Functions(DatabaseCase):
         for arg in ("'start of week'", "'start of'", "'start of month','1 hour'", "'start of months'"):
             self.cli(f"SELECT date(s,{arg}) FROM t WHERE id<0", error=True)
 
+    def test_date_period_inputs(self):
+        stamps = [-1, 0, 0.49, 0.5, 7.5, 38, 2440587, 2440587.5, "2440587.5", " 2460082 ",
+                  "23:30-01:00", "24:00", "24:59-03:00", "00:30+01:00", "00:30+15:00",
+                  "2000-01-01 00:30+01:00", "9999-12-31 24:00", 5373484.49, 5373484.5, None, "bad"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(stamps)))
+        for unit in ("day", "month", "year"):
+            self.compare(f"SELECT id,date(s,'start of {unit}') FROM t ORDER BY id",
+                         f"SELECT date(s,'start of {unit}'),count(*) FROM t GROUP BY 1 ORDER BY 1")
+        self.compare("SELECT date(0,'start of month','30 days'),date(0,'start of year','5000 years')",
+                     "SELECT id,date(s,'start of month','-1 day') FROM t ORDER BY id",
+                     "SELECT id,date(s,'start of month','+1 month','-1 day'),"
+                     "date(s,'start of year','+1 year','-1 day') FROM t WHERE id>=7 ORDER BY id",
+                     "SELECT id FROM t WHERE date(s,'start of month')=date(2440587.5) ORDER BY id")
+        for arg in ("'now'", "'00:00:00.1234'", "2440587.499999995"):
+            self.cli(f"SELECT date({arg},'start of month')", error=True)
+        self.cli("SELECT date(4797,'start of month','1 day')", error=True)
+        self.cli("SELECT date('-0001-02-27','start of year')", error=True)
+
     def test_date_weekday(self):
         stamps = [f"2023-01-0{day}" for day in range(1, 8)]
         stamps += ["2023-05-18", "2024-01-01T24:00", "2024-02-31",

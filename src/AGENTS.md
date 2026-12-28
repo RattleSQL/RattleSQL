@@ -287,7 +287,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Route bare date() and day offsets through clock_reading. Check test_date_clock_inputs.
   Apply whole-day shifts before checking the Julian range.
   Parse column shifts before filter bounds and keep the shift in key identity. Zero days still normalizes hour 24.
-  For start of day, month or year preserve written fields until a nonzero zone forces UTC. Check test_date_periods.
+  For period starts preserve written ISO fields until a nonzero zone forces UTC. Check test_date_periods.
+  Validate a bare clock before resetting it to 2000-01-01. A Julian input loses its clock at midnight,
+  which can precede Julian zero. Check the final date after day shifts in test_date_period_inputs.
   Check the next month before subtracting one day. December 9999 returns NULL in test_current_month_end.
   Match the offset unit to its anchor. Year shifts start in January even for December inputs.
   Reject negative target years where SQLite versions disagree. Check test_month_offsets and test_year_offsets.

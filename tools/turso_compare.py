@@ -349,6 +349,13 @@ def clock_reports(app, env, node, wheel, music, path):
     if check(app, env, node, wheel, "Julian invoices", music, runs) != 4:
         raise ValueError("changed Julian invoice results")
 
+    matching = ("SELECT InvoiceId,InvoiceDate FROM Invoice "
+                "WHERE date(InvoiceDate,?)=date(?,?) ORDER BY InvoiceId")
+    periods = [(mod, matching, [mod, 2460766, mod])
+               for mod in ("start of day", "start of month", "start of year")]
+    if check(app, env, node, wheel, "Julian periods", music, periods) != 2 + 7 + 80:
+        raise ValueError("changed invoice periods around Julian day 2460766")
+
     stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "23:30-01:00",
               "24:00", "24:59:59Z", "00:30:15", "2024-02-29", None, "bad"]
     with closing(sqlite3.connect(path)) as db:
@@ -452,6 +459,10 @@ def clock_reports(app, env, node, wheel, music, path):
                      for mod in ("+1 day", "-1 day", "0 days", "weekday 1")]
     if check(app, env, node, wheel, "Reading days", path, calendar_days) != 48:
         raise ValueError("changed reading days")
+    starts = [(mod, "SELECT id,date(stamp,?) AS day FROM readings ORDER BY id", [mod])
+              for mod in ("start of day", "start of month", "start of year")]
+    if check(app, env, node, wheel, "Reading starts", path, starts) != 36:
+        raise ValueError("changed Julian or bare clock period starts")
     day_shifts = [(delta, "SELECT id,date(stamp,?) AS day FROM rollovers ORDER BY id", [delta])
                   for delta in ("+1 hour", "-90 minutes", "+1 second", "0 hours")]
     day_shifts.append(("monday", "SELECT id,date(stamp,?,?) AS monday FROM rollovers ORDER BY id",
