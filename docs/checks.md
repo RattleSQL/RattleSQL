@@ -356,6 +356,9 @@ test_descending_group_bounds for [#1](https://github.com/RattleSQL/RattleSQL/iss
   Check test_stale_null_key and measure both a deep page and the full result with make indexes.
   Run `make window-scale window-filter-scale` to [widen frames](measurements.md#moving-counts) on 65,536 rows.
 
+- [Type names and defaults](cli.md#reading-rows-written-before-add-column) from ordinary schemas keep a table readable. Run
+  tests/test_types.py for 42 names and tests/test_added_columns.py for 19 default clauses.
+
 ## Releases and comparisons
 
 - RattleSQL matches SQLite on 450 [bound queries](dialect.md#three-engines) and 13,415 rows.

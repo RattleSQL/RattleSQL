@@ -34,38 +34,44 @@ impl Column {
     pub fn binary(&self) -> bool { self.collation == Some(Collation::Binary) }
 }
 
-// SQLite's rowid alias requires exactly INTEGER, without size arguments.
-// A REAL affinity may require converting a compact, on-disk integer to f64.
+// A type is any run of names. These words start a constraint instead.
+fn constraint(word: &str) -> bool {
+    ["constraint", "not", "null", "primary", "unique", "check", "default", "collate", "references",
+     "generated", "as"].iter().any(|w| word.eq_ignore_ascii_case(w))
+}
+
+// SQLite never looks a type name up. It finds the affinity from letters inside
+// the name, with INT first, so POINT is an integer type and STRING is numeric.
+// https://sqlite.org/datatype3.html#determination_of_column_affinity
+//
+// A rowid alias requires exactly INTEGER, without size arguments. A REAL
+// affinity may require converting a compact, on-disk integer to f64.
 fn declared_type(t: &mut Tokens<'_>) -> Check<(bool, bool, bool, bool, bool)> {
-    let mut integer = t.eat("integer");
-    let mut real = false;
-    let mut text = false;
-    let mut blob = false;
-    let mut decimal = false;
-    if !integer {
-        if t.eat("double") {
-            t.eat("precision");
-            real = true;
-        } else if t.eat("real") || t.eat("float") {
-            real = true;
-        } else if t.eat("blob") {
-            blob = true;
-        } else if t.eat("numeric") || t.eat("decimal") {
-            decimal = true;
-        } else if t.eat("text") || t.eat("varchar") || t.eat("nvarchar")
-                || t.eat("char") || t.eat("nchar") || t.eat("character") || t.eat("clob") {
-            text = true;
-        } else {
-            for word in ["int", "tinyint", "smallint", "mediumint", "bigint", "int2", "int8",
-                         "boolean", "datetime", "date", "any"] {
-                if t.eat(word) { break; }
-            }
-        }
+    let mut name = String::new();
+    loop {
+        let saved = t.rest;
+        let Ok(word) = t.next() else { t.rest = saved; break; };
+        let first = word.as_bytes()[0];
+        let named = first.is_ascii_alphabetic() || first == b'_' || first >= 128 || b"\"'`[".contains(&first);
+        if !named || constraint(word) { t.rest = saved; break; }
+        if !name.is_empty() { name.push(' '); }
+        name.push_str(&word.to_ascii_lowercase());
     }
+    if name.is_empty() { return Ok((false, false, false, false, false)); }
+    let has = |part: &str| name.contains(part);
+    let mut integer = name == "integer";
+    let int = has("int");
+    let text = !int && (has("char") || has("clob") || has("text"));
+    let blob = !int && !text && has("blob");
+    let real = !int && !text && !blob && (has("real") || has("floa") || has("doub"));
+    let decimal = !int && !text && !blob && !real && (name == "numeric" || name == "decimal");
     if t.eat("(") {
         integer = false;
-        t.next()?.parse::<u32>().map_err(|_| "expected type size")?;
-        if t.eat(",") { t.next()?.parse::<u32>().map_err(|_| "expected type scale")?; }
+        for at in 0..2 {
+            if !t.eat("-") { t.eat("+"); }
+            t.next()?.parse::<u32>().map_err(|_| "expected type size")?;
+            if at == 1 || !t.eat(",") { break; }
+        }
         t.expect(")")?;
     }
     Ok((integer, real, text, blob, decimal))
@@ -221,6 +227,63 @@ fn generated(t: &mut Tokens<'_>) -> Check<bool> {
     Ok(true)
 }
 
+// A default whose stored form we know, and its number of parentheses.
+fn known_default(t: &mut Tokens<'_>, real: bool, text: bool, blob: bool) -> Check<(Missing, usize)> {
+    let mut depth = 0usize;
+    while t.eat("(") { depth += 1; }
+    let value = if t.eat("null") {
+        Missing::Null
+    } else if text {
+        Missing::Text(t.literal()?)
+    } else if blob {
+        Missing::Blob(t.blob_literal()?.ok_or("expected BLOB default")?)
+    } else {
+        // Every other affinity than REAL keeps an integer literal as it is.
+        if real { return Err("a REAL default needs a conversion"); }
+        let negative = t.eat("-");
+        if !negative { t.eat("+"); }
+        let digits = t.next()?;
+        if !digits.bytes().all(|b| b.is_ascii_digit()) || t.rest.starts_with('.') {
+            return Err("expected decimal default");
+        }
+        // Parse the sign and magnitude together so i64::MIN never needs negation.
+        let text = if negative { format!("-{}", digits) } else { digits.to_string() };
+        Missing::Integer(text.parse::<i64>().map_err(|_| "integer default out of range")?)
+    };
+    for _ in 0..depth { t.expect(")")?; }
+    Ok((value, depth))
+}
+
+// SQLite writes the default into every new row. Only a row from before ADD COLUMN
+// needs it from here. So step over a default we can't evaluate, such as
+// CURRENT_TIMESTAMP or 0.5, and refuse just the rows that lack the field.
+fn default_value(t: &mut Tokens<'_>, real: bool, text: bool, blob: bool) -> Check<(Missing, usize)> {
+    let start = t.rest;
+    if let Ok(found) = known_default(t, real, text, blob) { return Ok(found); }
+    t.rest = start.trim_start_matches(|c: char| c.is_ascii_whitespace());
+    if t.rest.starts_with('(') {
+        skip_check(t)?;
+        return Ok((Missing::Required, 1));
+    }
+    if !t.eat("-") { t.eat("+"); }
+    if t.blob_literal()?.is_some() { return Ok((Missing::Required, 0)); }
+    let s = t.rest.trim_start_matches(|c: char| c.is_ascii_whitespace());
+    let bytes = s.as_bytes();
+    if !s.starts_with(|c: char| c.is_ascii_digit() || c == '.') {
+        t.next()?;
+        return Ok((Missing::Required, 0));
+    }
+    // One number, with its fraction and signed exponent.
+    let hex = s.starts_with("0x") || s.starts_with("0X");
+    let mut i = 0;
+    while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'.' || bytes[i] == b'_'
+            || !hex && i != 0 && b"+-".contains(&bytes[i]) && b"eE".contains(&bytes[i - 1])) {
+        i += 1;
+    }
+    t.rest = &s[i..];
+    Ok((Missing::Required, 0))
+}
+
 fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>,
           info: &mut Option<Vec<Info>>) -> Check<Column> {
     let name = t.name()?;
@@ -253,25 +316,8 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>,
         } else if t.eat("default") {
             if default.is_some() { return Err("multiple column defaults"); }
             let start = t.rest;
-            let mut depth = 0usize;
-            while t.eat("(") { depth += 1; }
-            default = Some(if t.eat("null") {
-                Missing::Null
-            } else if text {
-                Missing::Text(t.literal()?)
-            } else if blob {
-                Missing::Blob(t.blob_literal()?.ok_or("expected BLOB default")?)
-            } else {
-                if !integer { return Err("numeric defaults require INTEGER"); }
-                let negative = t.eat("-");
-                if !negative { t.eat("+"); }
-                let digits = t.next()?;
-                if !digits.bytes().all(|b| b.is_ascii_digit()) { return Err("expected decimal default"); }
-                // Parse the sign and magnitude together so i64::MIN never needs negation.
-                let text = if negative { format!("-{}", digits) } else { digits.to_string() };
-                Missing::Integer(text.parse::<i64>().map_err(|_| "integer default out of range")?)
-            });
-            for _ in 0..depth { t.expect(")")?; }
+            let (value, depth) = default_value(t, real, text, blob)?;
+            default = Some(value);
             if info.is_some() {
                 let raw = spelling(start, t);
                 let sql = if depth == 0 { raw } else { raw[1..raw.len()-1].trim() };

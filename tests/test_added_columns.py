@@ -6,6 +6,10 @@ from contextlib import closing
 from support import DatabaseCase
 
 
+def quoted(sql):
+    return "'" + sql.replace("'", "''") + "'"
+
+
 class AddedColumns(DatabaseCase):
     def test_mixed_width(self):
         self.create("""
@@ -68,7 +72,7 @@ class AddedColumns(DatabaseCase):
                 ))
 
     def test_default_not_silently_null(self):
-        for value in ("7", "5.0", "'NULL'", '"NULL"', "('NULL')", "X'00'"):
+        for value in ("5.0", "'NULL'", '"NULL"', "('NULL')", "X'00'"):
             with self.subTest(value=value):
                 self.create(f"""CREATE TABLE t(a); INSERT INTO t VALUES(1);
                     ALTER TABLE t ADD COLUMN b DEFAULT {value};""")
@@ -90,7 +94,10 @@ class AddedColumns(DatabaseCase):
 
     def test_default_expression_is_not_a_null_literal(self):
         self.create("CREATE TABLE t(a DEFAULT (NULL IS NULL)); INSERT INTO t DEFAULT VALUES;")
-        self.cli("SELECT a FROM t", error=True)
+        self.compare_queries(("SELECT a FROM t",))
+        self.create("""CREATE TABLE t(a); INSERT INTO t VALUES(1); PRAGMA writable_schema=ON;
+            UPDATE sqlite_schema SET sql='CREATE TABLE t(a, b DEFAULT (NULL IS NULL))' WHERE name='t';""")
+        self.assertIn("declared columns", self.cli("SELECT a FROM t", error=True))
 
     def test_required_and_excess_fields(self):
         for ddl in ("a,b NOT NULL", "a,b INTEGER PRIMARY KEY", "a,b,PRIMARY KEY(a,b)", "a,b UNIQUE"):
@@ -224,8 +231,37 @@ class AddedColumns(DatabaseCase):
         for clause in ('TEXT DEFAULT "NULL"', "TEXT DEFAULT ('a'||'b')", "BLOB DEFAULT 'abc'",
                        "TEXT DEFAULT X'61'", "TEXT DEFAULT CURRENT_TIMESTAMP"):
             with self.subTest(clause=clause):
-                self.create(f"CREATE TABLE t(id INTEGER PRIMARY KEY, b {clause}); INSERT INTO t DEFAULT VALUES;")
-                self.cli("SELECT id FROM t", error=True)
+                # SQLite stored the value in this row. The declaration plays no part.
+                self.create(f"CREATE TABLE t(id INTEGER PRIMARY KEY, b {clause}); INSERT INTO t(b) VALUES ('x');")
+                self.compare_queries(("SELECT * FROM t",))
+                self.create(f"""CREATE TABLE t(id INTEGER PRIMARY KEY); INSERT INTO t VALUES (1);
+                    PRAGMA writable_schema=ON; UPDATE sqlite_schema
+                    SET sql={quoted(f"CREATE TABLE t(id INTEGER PRIMARY KEY, b {clause})")} WHERE name='t';""")
+                self.assertIn("declared columns", self.cli("SELECT id FROM t", error=True))
+
+    def test_ordinary_defaults_leave_the_table_readable(self):
+        """Schemas from common frameworks. Every row holds its own value."""
+        clauses = ["BOOLEAN NOT NULL DEFAULT 0", "INT DEFAULT 0", "BIGINT DEFAULT -5", "NUMERIC DEFAULT 12",
+                   "TINYINT(1) DEFAULT '0'", "REAL DEFAULT 1", "REAL DEFAULT 0.5", "REAL DEFAULT -1.5e-3",
+                   "DECIMAL(10,2) DEFAULT 9.99", "INTEGER DEFAULT 0x10", "BOOLEAN DEFAULT FALSE", "BOOLEAN DEFAULT TRUE",
+                   "DATETIME DEFAULT CURRENT_TIMESTAMP", "TEXT DEFAULT CURRENT_DATE",
+                   "TEXT DEFAULT (strftime('%s', 'now') || ')')", "INTEGER DEFAULT (1 + (2 * 3))",
+                   'TEXT DEFAULT "quoted"', "DEFAULT 'loose'", "BLOB DEFAULT x'00ff' NOT NULL"]
+        for clause in clauses:
+            with self.subTest(clause=clause):
+                self.create(f"""CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT, b {clause}, c TEXT DEFAULT 'end');
+                    INSERT INTO t(a) VALUES ('one'),('two'); INSERT INTO t VALUES (9, 'x', 3, 'y');
+                    CREATE INDEX i ON t(a);""")
+                self.compare_queries(("SELECT * FROM t", "SELECT c, b FROM t WHERE a = 'two'",
+                                      "SELECT count(*) FROM t", "PRAGMA table_info(t)"))
+
+    def test_integer_defaults_on_other_numeric_columns(self):
+        for kind in ("BOOLEAN", "INT", "BIGINT", "NUMERIC", "TINYINT(1)", "DATE", ""):
+            for value in ("0", "1", "-7", "(12)", "9223372036854775807"):
+                with self.subTest(kind=kind, value=value):
+                    self.create(f"""CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT); INSERT INTO t(a) VALUES ('old');
+                        ALTER TABLE t ADD COLUMN b {kind} DEFAULT {value}; INSERT INTO t(a) VALUES ('new');""")
+                    self.compare_queries(("SELECT * FROM t", "SELECT typeof(b), b FROM t", "SELECT max(b), count(b) FROM t"))
 
     def test_stream_inherited_labels_without_materializing_wide_suffix(self):
         self.create(f"""

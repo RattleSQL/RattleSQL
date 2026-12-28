@@ -8,6 +8,9 @@
   Check defaults against the declared type and parse the sign with the magnitude for i64::MIN.
   Use Tokens.literal for text and Tokens.blob_literal for BLOBs. Charge decoded bytes against
   one table budget and copy only selected values. Quoted NULL and names starting with non-ASCII spaces can be text.
-  Run test_added_columns and make preview-upgrade.
+  A default that we can't evaluate marks the column Required. Never refuse the table for it, because rows
+  that hold the field don't need it. Run test_added_columns and make preview-upgrade.
+- Never add a type name to a list. SQLite takes the affinity from letters inside any name, with INT first.
+  Only a bare INTEGER can alias the rowid. Compare values and typeof with tests/test_types.py.
 - Skip stored CHECK expressions only inside balanced parentheses. Respect quoted delimiters and comments.
   Never skip a trailing clause that can change field layout, such as a generated column.

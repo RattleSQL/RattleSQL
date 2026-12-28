@@ -4425,8 +4425,13 @@ rattlesql copy.db 'SELECT AlbumId,score FROM Album WHERE ArtistId=1 ORDER BY Alb
 The first album predates the column. The second has an explicit NULL.
 Physical inspection with `--scan` shows the fields actually present.
 
+Any column type name works, as in SQLite. `BOOL`, `UUID` and `TIMESTAMP` get
+numeric affinity and `VARCHAR(255)` text, from the
+[letters in the name](https://sqlite.org/datatype3.html#determination_of_column_affinity).
+v0.2.1 refuses tables with names it doesn't know.
+
 Rowid tables support omitted defaults, `DEFAULT NULL`, signed 64-bit
-decimal integers on `INTEGER` columns and single-quoted strings on
+decimal integers outside `REAL` and text columns, and single-quoted strings on
 recognized text types such as `TEXT` and `VARCHAR`. Parentheses are allowed.
 For example, `DEFAULT 'O''Brien'` supplies `O'Brien`. Both `''` and
 `'NULL'` count as text in `count(label)`.
@@ -4437,9 +4442,12 @@ rows return three bytes, including the leading zero. The CLI prints
 a value. SQL NULL has no length and does not count.
 
 Text and BLOB defaults share 64 KiB per table after decoding doubled
-quotes and hex pairs. Floats, expressions, double-quoted strings
-and conversions between types are unsupported. A missing required slot
-or truncated field body still fails. The v0.2.0 release rejects short records.
+quotes and hex pairs. Floats, expressions such as `CURRENT_TIMESTAMP`,
+double-quoted strings and conversions between types are not evaluated.
+The table stays readable, since SQLite stores the default in each new row.
+Only a row from before `ADD COLUMN` that needs such a default fails. A missing
+required slot or truncated field body also fails. v0.2.1 refuses the whole
+table for these defaults, and for `BOOLEAN DEFAULT 0`. The v0.2.0 release rejects short records.
 
 The [integer default test](../tests/test_added_columns.py) compares
 seven queries for each of 11 literals at three page sizes against SQLite.
