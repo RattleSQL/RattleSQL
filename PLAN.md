@@ -17,33 +17,26 @@ Spend roughly 70% on that write path, 20% on proofs and [the Rattle Foundation](
 wrong answers. Add SQL syntax only when an application or an issue needs it, and name which.
 [v0.2.1](docs/release.md) stays read-only. Keep the [writer](writer/README.md) and [crash tests](docs/transactions.md)
 on disposable files. Existing-file and receipt modes remain restricted to the canonical items fixture
-until queue items 4 to 6 pass and the owner approves a release.
+until journal recovery, same-size updates and locking pass and the owner approves a release.
 
-**Next action.** Isolate the varint decoder in wire/src/lib.rt and both tools/mutation.py decoder failures
-for Rattle #794. Check the standalone case offline with Preview 4 and compare with make counterexample.
-Keep licensing and submission separate. Keep existing-file writes limited to canonical items.
+**Next action.** Model the calls of `undo` in transactions/src/recovery.rt after a crash with a complete
+journal. Start with the fixed transfer in transactions/disk/Transfer.antt. Show that every interruption
+leaves the old database or its complete journal. Keep the missing-sync control. Run make disk-proof fault-test.
 
 **Queue.** When the next action is done, move the top item up and make it concrete. Split anything too big for
 one run. Add a discovery where it belongs in the order. Skip an item only if it is blocked, and say by what.
 
-1. Split the [engine guide](src/AGENTS.md). At 808 lines it costs every run more than the code it explains. Keep under
-   150 lines of rules that apply across the engine. Move the rest beside the module or test it protects, or into
-   [checks](docs/checks.md). Drop what a named test already enforces. Then do the same for [tools](tools/AGENTS.md).
-2. Tie the proof to the program. [Commit.antt](transactions/disk/Commit.antt) lists its calls by hand. Build that
-   list from the strace in [faults.py](transactions/faults.py) for the transfer, an index split and a shrink. Fail on
-   any difference. Run make fault-test disk-proof.
-3. Prove recovery. Write down the calls of `undo` in [recovery.rt](transactions/src/recovery.rt) and show that a crash
-   during recovery still leaves the old database or its whole journal. Then prove that replaying a journal
+1. Extend interrupted recovery to arbitrary page plans and truncation. Prove that replaying a journal
    with every changed page gives the old bytes. That is the premise of `reopened` in Commit.antt.
-4. Recover any journal. `restore` needs the plan or a receipt today. Take the page size, page count and records from
+2. Recover any journal. `restore` needs the plan or a receipt today. Take the page size, page count and records from
    the journal itself and check every checksum first. Compare bytes with SQLite on journals that SQLite wrote,
    with one segment and several, on private copies of ordinary schemas.
-5. Change one value in place. Start with a closed table that SQLite created, a rowid and a new value of the same
+3. Change one value in place. Start with a closed table that SQLite created, a rowid and a new value of the same
    stored size. Only that leaf and the header counters may change. Refuse indexed columns, overflow, triggers
    and WAL. Check the rows and integrity in SQLite, compare all other bytes and kill it at every step.
-6. Take SQLite's locks around that update. Return busy to a live SQLite reader or writer, and let it win.
+4. Take SQLite's locks around that update. Return busy to a live SQLite reader or writer, and let it win.
    Recheck the change counter under the lock. Extend make cursor-demo and test_existing.py.
-7. Offer it from Python as an experimental call on an existing file. Prepare v0.3 and ask the owner to release it.
+5. Offer it from Python as an experimental call on an existing file. Prepare v0.3 and ask the owner to release it.
 
 ## SQLite replacement gates
 

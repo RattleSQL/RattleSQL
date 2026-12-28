@@ -342,9 +342,19 @@ any order, so nothing depends on atomic 4 KiB sectors.
 can be met. It also proves that without the database sync a crash can leave
 30 and 30 with no journal.
 
+Run `make fault-test disk-proof` on Linux with strace. The [harness](../transactions/faults.py)
+records three successful commits on disposable files. It checks the write sizes,
+offsets and activation byte, then translates the calls from journal creation
+through the last directory sync. The result must match [Traces.antt](../transactions/disk/Traces.antt).
+AnTT checks that each list equals `commit` for its page edits. The transfer writes
+three pages, the index split writes five and the shrink writes three before
+truncating to 12,288 bytes. The page contents and journal tail remain symbolic.
+The translation omits locks, reads and descriptor closes. It samples three executions
+and leaves the general link between the executable and the model open.
+
 | Covered | Tested or open |
 | --- | --- |
-| The order of nine calls, plus one per page written and one to shorten the file | Whether the program makes exactly these calls. [strace](#failed-system-calls) checks the transfer |
+| The order of nine calls, plus one per page written and one to shorten the file | [Three observed commits](../transactions/disk/Traces.antt). Other executions remain open |
 | Tears and reordering between syncs | Calls that fail, disks that ignore a sync, damaged neighbors |
 | One writer on ext4 or xfs | Other writers and readers, other file systems |
 | A crash during the commit | A second crash during recovery, and replay itself |

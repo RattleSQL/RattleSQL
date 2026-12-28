@@ -8,6 +8,13 @@ Run `make features` for the [24 README reads](features.md) and `make test matrix
 For new matches on the [358 reads](dialect.md), run `make dialect-record` and review the named changes.
 Test new syntax beyond those cases with small fixtures. Retain the [91 corpus checks](corpus.md).
 
+## Storage contracts
+
+- `make counterexample` checks the [standalone decoder](../examples/varint/README.md) and
+  replays both errors in the full reader. Use `make varint-case` to check only the small package.
+- `make fault-test disk-proof` compares three [Linux traces](transactions.md#any-commit-any-power-cut)
+  with the proved call order. The transfer, index split and shrink must agree.
+
 ## Interfaces
 
 The C API accepts paths and complete byte images. Column names arrive before scanning, even for empty results.
