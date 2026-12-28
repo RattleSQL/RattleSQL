@@ -16,6 +16,7 @@ The first command prepares the compiler and library dependencies. The second
 runs Bazel with `--nofetch`. It checks the original, runs it, then builds each
 broken copy separately and requires a failure on the named clause. Supply a
 Bazel wrapper as the first argument if needed. No database or SQL engine is needed.
+Use it under [MIT](../../LICENSE) or [Apache 2.0](../../LICENSE-APACHE).
 
 The three lines give success, unsigned value and next offset. Nine FF bytes
 encode all 64 bits set. The last two reads share the buffer `81 00 2a`.

@@ -13,7 +13,7 @@ assert package.is_relative_to(Path(sys.prefix).resolve())
 assert Path(rattlesql._lib._name).resolve() == package / "librattlesql.so"
 assert (package / "rattlesql.h").is_file()
 files = {str(path) for path in dist.files}
-for name in ("LICENSE", "third_party/turso/LICENSE.md", "third_party/runtime/rattle/NOTICE"):
+for name in ("LICENSE", "LICENSE-APACHE", "third_party/turso/LICENSE.md", "third_party/runtime/rattle/NOTICE"):
     assert any(path.endswith(".dist-info/licenses/" + name) for path in files)
 
 path = Path("snapshot.db")

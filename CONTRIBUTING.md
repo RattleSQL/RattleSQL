@@ -14,6 +14,12 @@ Keep one linked outcome on each completed milestone line. `make compact` removes
 bullets under Milestones only. Move outstanding work and durable decisions first, then review the diff.
 The plan allows up to 600 lines of up to 120 characters each. No diary entries are needed.
 
+## License
+
+Use RattleSQL under [MIT](LICENSE) or [Apache 2.0](LICENSE-APACHE), whichever suits you. What you contribute
+is offered under both, unless you say otherwise. Code adapted from Turso stays under
+[its MIT license](third_party/turso/LICENSE.md). Releases up to v0.2.1 were published under MIT.
+
 ## Development loop
 
 Use Linux x86-64 with AVX2, Bash, Make, GNU coreutils, curl, tar and Python

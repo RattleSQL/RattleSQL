@@ -63,5 +63,6 @@ on Linux x86-64 with AVX2.
 It includes [C, Python and Node.js drivers](examples/preview.md). Work on a
 [copy](docs/cli.md#make-a-snapshot) of your data.
 
-Read the [SQL guide](docs/cli.md), the [roadmap](PLAN.md) or [how to contribute](CONTRIBUTING.md).
-Different answer from SQLite? [Tell us](https://github.com/RattleSQL/RattleSQL/issues). [MIT license](LICENSE).
+See the [SQL guide](docs/cli.md), [roadmap](PLAN.md) and [contributing guide](CONTRIBUTING.md).
+SQLite disagrees? [Tell us](https://github.com/RattleSQL/RattleSQL/issues).
+Licensed under [MIT](LICENSE) or [Apache 2.0](LICENSE-APACHE).

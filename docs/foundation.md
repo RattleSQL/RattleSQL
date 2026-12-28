@@ -10,7 +10,7 @@ Anthropic, and so are we. This page records what each side offered and where it 
 | Offer | State |
 | --- | --- |
 | Run their previews against our tests | [Weekly](../.github/workflows/foundation.yml) on Preview 4 since [#3](https://github.com/RattleSQL/RattleSQL/pull/3). Try it with `make foundation-check` |
-| Broken decoders as standalone cases for [#794](https://github.com/rattle-foundation/rattle/issues/794) | [Standalone case](../examples/varint/README.md) checked offline with Preview 4. Apache 2.0 permission and submission remain open |
+| Broken decoders as standalone cases for [#794](https://github.com/rattle-foundation/rattle/issues/794) | [Standalone case](../examples/varint/README.md) checked offline with Preview 4. Free to use under Apache 2.0. Submission remains open |
 | A first crash theorem on their disk model | [Proved for any commit](transactions.md#any-commit-any-power-cut) and [any number of repairs](transactions.md#however-often-the-power-goes). The statement is open for review in [#4](https://github.com/RattleSQL/RattleSQL/issues/4) |
 | A real project to measure proof times for [#14](https://github.com/rattle-foundation/rattle/issues/14) | Open. @PrivacyOnion works on it. Useful numbers are a cold run, a rerun and a one-line edit in wire |
 | Real contracts to test for [#408](https://github.com/rattle-foundation/rattle/issues/408) | Open. Run the two contract checkers from that thread on wire and report what they miss |
@@ -41,5 +41,6 @@ That is the owner's decision. Until then keep both working and pin every version
 ## Keeping this page true
 
 Update a row in the commit that changes it. Before you send anything there, reread the linked thread, since it may
-have moved. Keep each contribution small, with one line on what goes wrong. Code offered for their tree
-needs the owner's yes to Apache 2.0, because this repository is MIT.
+have moved. Keep each contribution small, with one line on what goes wrong. Our code is
+MIT or Apache 2.0, so they can take it under Apache 2.0. Leave out anything adapted from
+[Turso](../third_party/turso/README.md), which is MIT only.

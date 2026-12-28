@@ -72,6 +72,7 @@ def assemble(archive):
     cli = cli_files(reference)
     cli["cli.md"] = cli.pop("README.md")
     files = {**cli, "README.md": guide.encode(), "LICENSE": (ROOT / "LICENSE").read_bytes(),
+             "LICENSE-APACHE": (ROOT / "LICENSE-APACHE").read_bytes(),
              "moons.db": path.read_bytes(), "package.json": b'{"private":true}\n',
              "lookup.py": (EXAMPLES / "lookup.py").read_bytes(), "lookup.js": (EXAMPLES / "lookup.js").read_bytes(),
              wheel.name: wheel.read_bytes(), node.name: node.read_bytes(),

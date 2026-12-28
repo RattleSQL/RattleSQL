@@ -8,5 +8,5 @@
   "engines": { "node": ">=22" },
   "os": ["linux"],
   "cpu": ["x64"],
-  "license": "MIT"
+  "license": "(MIT OR Apache-2.0)"
 }

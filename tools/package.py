@@ -37,6 +37,7 @@ def notices():
 
 def license_files():
     return {"LICENSE": (ROOT / "LICENSE").read_bytes(),
+            "LICENSE-APACHE": (ROOT / "LICENSE-APACHE").read_bytes(),
             "third_party/turso/LICENSE.md": (ROOT / "third_party/turso/LICENSE.md").read_bytes(),
             **dict(notices())}
 
