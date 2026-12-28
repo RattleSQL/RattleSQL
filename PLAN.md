@@ -15,7 +15,7 @@ someone can save a row with it. Then widen.
 **M16 is active.** Change one row in a file SQLite made and keep it through a crash.
 Spend roughly 70% on that write path, 20% on proofs and [the Rattle Foundation](docs/foundation.md) and 10% on
 wrong answers. Add SQL syntax only when an application or an issue needs it, and name which.
-[v0.2.1](docs/release.md) stays read-only. Keep the [writer](writer/README.md) and [crash tests](docs/transactions.md)
+[v0.2.2](docs/release.md) is read-only. Keep the [writer](writer/README.md) and [crash tests](docs/transactions.md)
 on disposable files. Existing-file and receipt modes remain restricted to the canonical items fixture
 until journal recovery, same-size updates and locking pass and the owner approves a release.
 
@@ -23,10 +23,6 @@ until journal recovery, same-size updates and locking pass and the owner approve
 receipt today. Take the page size, page count and records from the journal itself and check every checksum
 first. Compare bytes with SQLite on journals that SQLite wrote, with one segment and several, on private
 copies of ordinary schemas. Run make crash-test crash-verify. Keep the calls and their order as they are.
-
-**Taken: v0.2.2.** Staged from c508059 outside the hourly run. It opens all 116 tables that
-[seven frameworks](tools/frameworks.sh) create, up from 51 in v0.2.1. Leave the version, the draft, docs/release.md and
-the release comparison alone until this note is gone. Everything else is free.
 
 **Queue.** When the next action is done, move the top item up and make it concrete. Split anything too big for
 one run. Add a discovery where it belongs in the order. Skip an item only if it is blocked, and say by what.
@@ -40,6 +36,9 @@ one run. Add a discovery where it belongs in the order. Skip an item only if it 
 3. Take SQLite's locks around that update. Return busy to a live SQLite reader or writer, and let it win.
    Recheck the change counter under the lock. Extend make cursor-demo and test_existing.py.
 4. Offer it from Python as an experimental call on an existing file. Prepare v0.3 and ask the owner to release it.
+5. Add v0.2.2 to the [release comparison](tools/release_compare.py) with the digests in docs/release.md. Compare all
+   36 application requests, page visits and memory with the earlier releases, then update features.py and the
+   replay on coverage.html. Read the framework tables with real queries too, not only `SELECT *`.
 
 ## SQLite replacement gates
 

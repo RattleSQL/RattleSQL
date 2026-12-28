@@ -1,14 +1,14 @@
-# RattleSQL v0.2.1
+# RattleSQL v0.2.2
 
-[Download](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.2.1) for Linux x86-64 with AVX2.
+[Download](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.2.2) for Linux x86-64 with AVX2.
 The standalone CLI runs directly on a closed SQLite snapshot. The experimental
 [SDK preview](../bindings/README.md#offline-preview) adds C, Python and Node.js,
 a sample database and [offline examples](../examples/preview.md). The adapters
 need glibc 2.34 or newer. Their APIs and ABI may change.
 
 ```sh
-url=https://github.com/RattleSQL/RattleSQL/releases/download/v0.2.1
-name=rattlesql-v0.2.1-linux-x86_64
+url=https://github.com/RattleSQL/RattleSQL/releases/download/v0.2.2
+name=rattlesql-v0.2.2-linux-x86_64
 curl -fLO "$url/$name.tar.gz"
 curl -fLO "$url/$name.tar.gz.sha256"
 sha256sum -c "$name.tar.gz.sha256"
@@ -16,22 +16,51 @@ tar -xzf "$name.tar.gz"
 "./$name/rattlesql" --version
 ```
 
-The CLI prints `RattleSQL 0.2.1`. Try the following in the unpacked SDK directory.
+The CLI prints `RattleSQL 0.2.2`. Try the following in the unpacked SDK directory.
 
 ```sh
-./rattlesql moons.db "SELECT date('2024-02-28','+1 day')"
-# ["2024-02-29"]
+./rattlesql moons.db 'SELECT name FROM moons ORDER BY id LIMIT -1 OFFSET 2'
+# ["Titan"]
+# ["Triton"]
 ```
 
-v0.2.0 refused this query. [Compare all 24 examples](https://rattlesql.dev/coverage.html#releases)
-or see the [SQL guide](https://github.com/RattleSQL/RattleSQL/blob/v0.2.1/docs/cli.md)
-for supported syntax and limits. Try `SELECT name FROM moons ORDER BY id LIMIT -1 OFFSET 2`
-on the same database. SQLite skips two rows and returns Titan and Triton.
-v0.2.1 rejects the negative limit, even when passed as a parameter.
+v0.2.1 refused this query. See the [SQL guide](https://github.com/RattleSQL/RattleSQL/blob/v0.2.2/docs/cli.md)
+for supported syntax and limits.
 
 Use trusted, closed UTF-8 snapshots in rollback journal mode. This release is read-only.
 It checks both ends of a symlink for sidecars and refuses files with multiple hard links.
 It cannot lock a live file, apply a WAL or recover an interrupted write.
+
+## Checks for v0.2.2
+
+Seven tools created their own databases with [this script](../tools/frameworks.sh). We read every
+table with both releases and compared all 755 rows with SQLite 3.46.1.
+
+| Created by | v0.2.1 | v0.2.2 |
+| --- | ---: | ---: |
+| Django 6.0.11 with Wagtail 8.1.1, allauth, Celery Beat and REST framework | 18/78 | 78/78 |
+| Optuna 5.1.0 | 13/13 | 13/13 |
+| Laravel 13.49.0 | 9/10 | 10/10 |
+| Rails 8.1.4.1 | 7/8 | 8/8 |
+| Sequelize 6.37.8 | 2/3 | 3/3 |
+| SQLAlchemy 2.1.10 | 0/2 | 2/2 |
+| Peewee 4.5.5 | 2/2 | 2/2 |
+
+v0.2.1 refused a table for a type name it didn't know, a numeric default outside an INTEGER column,
+`CURRENT_TIMESTAMP`, a deferred foreign key or a name written as a string. Reading a whole table says
+nothing about the other queries that these applications send.
+
+The [CLI build](https://github.com/RattleSQL/RattleSQL/actions/runs/52393662628) checked the proofs and ran
+739 tests on the checked executable, then again on the extracted download, with SQLite 3.45.1. Three
+tests need SQLite 3.46 and were skipped. The [SDK build](https://github.com/RattleSQL/RattleSQL/actions/runs/52396442870)
+reproduced the CLI archive byte for byte and compared C, Python and Node.js with SQLite. Both used
+[c508059](https://github.com/RattleSQL/RattleSQL/tree/v0.2.2). We then downloaded all four files, installed the
+Python and Node.js drivers offline and read the Django database through each.
+
+| Download | SHA-256 |
+| --- | --- |
+| [CLI](https://github.com/RattleSQL/RattleSQL/releases/download/v0.2.2/rattlesql-v0.2.2-linux-x86_64.tar.gz) | `01021c7eebf40675c5540cab6bbe58ca0472aa66b5fa4843ceb76fc114ec396f` |
+| [SDK preview](https://github.com/RattleSQL/RattleSQL/releases/download/v0.2.2/rattlesql-sdk-preview-linux-x86_64.tar.gz) | `ab643ea3ea99119ac548dd1b326480e7ae1d233383f79de327d7ad2d81af2ebc` |
 
 ## Checks for v0.2.1
 
