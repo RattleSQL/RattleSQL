@@ -224,6 +224,8 @@ def preview_probes(app, db):
     record("SELECT date(?,?) AS day,date(?,?) AS period,date(?,?) AS early",
            ["00:30+01:00", "start of day", 2460766, "start of month", 0, "start of day"],
            [("2000-01-01", "2025-03-01", None)])
+    record("SELECT strftime(?,?) AS ordinal,strftime(?,?) AS day,strftime(?,?) AS year",
+           ["%j", "24:00", "%Y-%m-%d", 2460766, "%Y", 1721059], [("001", "2025-03-31", "-001")])
     record("SELECT date(?,?) AS friday,date(?,?) AS tomorrow",
            ["00:30+01:00", "weekday 5", 2460765, "1 day"], [("2000-01-07", "2025-03-31")])
     record("SELECT date(?,?) AS day,date(?,?,?) AS monday",

@@ -356,6 +356,13 @@ def clock_reports(app, env, node, wheel, music, path):
     if check(app, env, node, wheel, "Julian periods", music, periods) != 2 + 7 + 80:
         raise ValueError("changed invoice periods around Julian day 2460766")
 
+    by_label = ("SELECT InvoiceId,InvoiceDate FROM Invoice "
+                "WHERE strftime(?,InvoiceDate)=strftime(?,?) ORDER BY InvoiceId")
+    labels = [(fmt, by_label, [fmt, fmt, 2460766])
+              for fmt in ("%Y-%m-%d", "%Y-%m", "%Y-%j", "%G-W%V", "%G-W%V-%u")]
+    if check(app, env, node, wheel, "Julian labels", music, labels) != 2 + 7 + 2 + 5 + 2:
+        raise ValueError("changed invoice labels around Julian day 2460766")
+
     stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "23:30-01:00",
               "24:00", "24:59:59Z", "00:30:15", "2024-02-29", None, "bad"]
     with closing(sqlite3.connect(path)) as db:
@@ -366,6 +373,8 @@ def clock_reports(app, env, node, wheel, music, path):
                       "2024-02-29 23:59:59", "2024-02-29", None, "bad"]
         days = [0, 0.5, 2440587, 2440587.5, "2440587.5", "23:30-01:00", "24:00", "00:30+01:00",
                 5373484.49, 5373484.5, None, "bad"]
+        db.execute("CREATE TABLE february(id INTEGER PRIMARY KEY,stamp TEXT)")
+        db.executemany("INSERT INTO february(stamp) VALUES(?)", [("2023-02-28 24:00",), ("2023-02-28 24:00-00:01",)])
         db.execute("CREATE TABLE readings(id INTEGER PRIMARY KEY,stamp)")
         db.executemany("INSERT INTO readings(stamp) VALUES(?)", [(s,) for s in days])
         db.execute("CREATE TABLE rollovers(id INTEGER PRIMARY KEY,stamp TEXT)")
@@ -452,6 +461,15 @@ def clock_reports(app, env, node, wheel, music, path):
         raise ValueError("changed Unix clock labels")
     fields = ("%Y", "%m", "%Y-%m", "%d", "%Y-%m-%d", "%w", "%u", "%j", "%Y-%j", "%W", "%U",
               "%G", "%g", "%V", "%G-W%V", "%G-W%V-%u")
+    february = [("month", "SELECT id,strftime(?,stamp) AS month,strftime(?,stamp) AS period "
+                 "FROM february ORDER BY id", ["%m", "%Y-%m"])]
+    if check(app, env, node, wheel, "February labels", path, february) != 2:
+        raise ValueError("changed February rollover")
+    # Both ordinal labels differ at hour 24. Keep those complete queries in shifted_limits.
+    labels = [(fmt, "SELECT id,strftime(?,stamp) AS label FROM readings ORDER BY id", [fmt])
+              for fmt in fields if fmt not in ("%j", "%Y-%j")]
+    if check(app, env, node, wheel, "Reading labels", path, labels) != 168:
+        raise ValueError("changed Julian or bare clock calendar labels")
     readings = [("day", "SELECT id,date(stamp) AS day FROM readings ORDER BY id", [])]
     if check(app, env, node, wheel, "Date inputs", path, readings) != 12:
         raise ValueError("changed date inputs")
@@ -524,7 +542,7 @@ def clock_reports(app, env, node, wheel, music, path):
 
 
 def shifted_limits(app, env, node, wheel, path):
-    """Keep strftime limits and the bare clock weekday difference outside matching reports."""
+    """Keep Unix limits and bare clock differences outside matching reports."""
     import catalogue
     before = corpus.fingerprint(path)
     image = path.read_bytes()
@@ -553,6 +571,18 @@ def shifted_limits(app, env, node, wheel, path):
         if actual != ["friday", ["friday"], [["1999-12-31"]]]:
             raise ValueError(f"review pinned Turso weekday boundary: {actual}")
         print(f"Friday · SQLite and RattleSQL {expected['rows']} · pyturso {VERSION} {actual[2]}")
+
+        query = "SELECT id,strftime(?,stamp) AS label FROM readings ORDER BY id"
+        cases = [(fmt, query, [fmt]) for fmt in ("%j", "%Y-%j")]
+        for (name, sql, params), actual in zip(cases, replay(wheel, image, cases), strict=True):
+            expected, _ = catalogue.measure(app, env, node, db, path, image, sql, params)
+            prefix = "2000-" if name == "%Y-%j" else ""
+            if not expected or len(expected["rows"]) != 12 or expected["rows"][6] != [7, prefix + "001"]:
+                raise ValueError(f"review SQLite ordinal boundary {name}: {expected}")
+            pinned = list(expected["rows"])
+            pinned[6] = [7, prefix + "002"]
+            verify(name, {**expected, "rows": pinned}, actual)
+            print(f"Ordinal {name} at 24:00 · SQLite and RattleSQL {prefix}001 · pyturso {VERSION} {prefix}002")
     if corpus.fingerprint(path) != before or any(path.parent.glob(path.name + "-*")):
         raise ValueError("shift boundary snapshot changed")
 

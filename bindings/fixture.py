@@ -1400,6 +1400,13 @@ def parameter_cases(path):
             ("SELECT id FROM dates WHERE unixepoch(stamp)=unixepoch(?) ORDER BY id", ["2024-02-29"]),
             ("SELECT strftime(?,?) AS seconds", ["%s", "1969-12-31T23:59:59.999"]),
             ("SELECT strftime(?,?),strftime(?,?)", ["%s", 0, "%s", "1970-01-01 00:59:59.999+01:00"]),
+            ("SELECT id,strftime(?,stamp) AS day,strftime(?,stamp) AS ordinal FROM clocks ORDER BY id",
+             ["%Y-%m-%d", "%j"]),
+            ("SELECT strftime(?,stamp) AS period,count(*) FROM clocks GROUP BY 1 ORDER BY 1", ["%Y-%m"]),
+            ("SELECT id FROM clocks WHERE strftime(?,stamp)=strftime(?,?) ORDER BY id", ["%Y", "%Y", 2460082]),
+            ("SELECT strftime(?,?) AS year,strftime(?,?) AS month,strftime(?,?) AS prior",
+             ["%Y", 1721059, "%m", "2023-02-28 24:00", "%Y-%m-%d", "00:30+01:00"]),
+            ("SELECT id,strftime(?,lag(stamp,?) OVER (ORDER BY id)) AS prior FROM clocks ORDER BY id", ["%Y-%j", 1]),
             ("SELECT id,strftime(?,stamp) AS seconds FROM clocks ORDER BY id", ["%s"]),
             ("SELECT id,strftime(?,stamp,?) AS seconds FROM epochs ORDER BY id", ["%s", "unixepoch"]),
             ("SELECT strftime(?,stamp) AS seconds,count(*) FROM dates GROUP BY 1 ORDER BY 1", ["%s"]),
@@ -2300,6 +2307,7 @@ def parameter_cases(path):
         ])
         if sqlite3.sqlite_version_info >= (3, 46):
             cases.extend([
+                ("SELECT id,strftime(?,stamp) AS week FROM clocks ORDER BY id", ["%G-W%V-%u"]),
                 ("SELECT id,strftime(?,stamp),strftime(?,stamp) FROM clocks ORDER BY id", ["%R", "%T"]),
                 ("SELECT strftime(?,?,?) AS week", ["%G-W%V-%u", 1609459200, "unixepoch"]),
                 ("SELECT strftime(?,stamp,?) AS week,count(*) FROM epochs GROUP BY 1 ORDER BY 1",
@@ -3697,6 +3705,8 @@ REJECTED = [
     ("SELECT strftime(?,stamp,?),count(*) FROM dates GROUP BY strftime(?,stamp,?)",
      ["%H", "+1 hour", "%H", "-1 hour"]),
     ("SELECT strftime(?,stamp,?),count(*) FROM dates GROUP BY strftime(?,stamp)", ["%H", "0 days", "%H"]),
+    ("SELECT strftime(?,?)", ["%w", "-0200-03-01"]),
+    ("SELECT strftime(?,?)", ["%Y", "00:00:00.1234"]),
     ("SELECT strftime(?,?)", ["%s", "now"]),
     ("SELECT strftime(?,?)", ["%s", "-0200-03-01"]),
     ("SELECT strftime(?,stamp,?) FROM epochs WHERE id<0", ["%s", "subsec"]),

@@ -390,6 +390,24 @@ class Functions(DatabaseCase):
             self.cli(f"SELECT strftime('%s',{arg})", error=True)
         self.cli("SELECT strftime('%s',s),count(*) FROM t GROUP BY strftime('%S',s)", error=True)
 
+    def test_strftime_calendar_inputs(self):
+        stamps = [-1, 0, 0.5, 1721059, 1721060, 2440587, 2440587.5, "2440587.5", " 2460082 ",
+                  "23:30-01:00", "00:30+01:00", "24:00", "24:59Z", "24:59-03:00",
+                  "2024-01-28 24:00", "2024-01-29 24:00", "2021-01-03 24:00",
+                  "2023-02-28 24:00", "2023-02-28 24:00-00:01", "-0001-02-03", 5373484.49, 5373484.5, None, "bad"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(stamps)))
+        formats = ["%Y", "%m", "%Y-%m", "%d", "%Y-%m-%d", "%w", "%j", "%Y-%j", "%W"]
+        if sqlite3.sqlite_version_info >= (3, 46):
+            formats.extend(["%u", "%U", "%G", "%g", "%V", "%G-W%V", "%G-W%V-%u"])
+        for fmt in formats:
+            self.compare(f"SELECT id,strftime('{fmt}',s) FROM t ORDER BY id")
+        self.compare("SELECT strftime('%Y-%m',s),count(*) FROM t GROUP BY 1 ORDER BY 1",
+                     "SELECT id FROM t WHERE strftime('%Y',s)=strftime('%Y',2440587.5) ORDER BY id",
+                     "SELECT strftime('%j','24:00'),strftime('%j','24:00','0 days'),strftime('%Y',1721059)",
+                     "SELECT id,strftime('%Y-%m-%d',lag(s) OVER (ORDER BY id)) FROM t ORDER BY id")
+        for arg in ("'now'", "'00:00:00.1234'", "2440587.499999995", "'-0200-03-01'"):
+            self.cli(f"SELECT strftime('%w',{arg})", error=True)
+
     def test_strftime_calendar_shifts(self):
         # Turso strftime-iso8601-week-year, plus month and ISO week boundaries.
         stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30+01:00", "2024-01-28 24:30",

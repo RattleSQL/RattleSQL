@@ -1223,6 +1223,20 @@ Chinook returns seven invoices. Change both modifiers to `start of day`
 for invoices 350 and 351, or to `start of year` for all 80 invoices in 2025.
 The [comparison](dialect.md#calendar-dates) checks every row in all three results.
 
+### Invoices in the same ISO week
+
+The week of Julian day 2460766 starts on Monday, March 31, 2025,
+and runs through April 6. Match the ISO year and week together.
+
+```sql
+SELECT InvoiceId, InvoiceDate FROM Invoice
+WHERE strftime('%G-W%V', InvoiceDate) = strftime('%G-W%V', 2460766)
+ORDER BY InvoiceId;
+```
+
+Chinook returns five invoices. Using `%G-W%V-%u` on both sides narrows
+the result to Monday's two invoices. See [invoice labels](dialect.md#invoice-labels).
+
 ### Invoice dates in UTC
 
 On main, `date(column)` accepts text beginning with YYYY-MM-DD. Add a

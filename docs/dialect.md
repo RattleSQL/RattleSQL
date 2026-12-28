@@ -440,11 +440,12 @@ Use `%G-W%V` for a weekly label or `%G-W%V-%u` to include the weekday.
 These formats follow SQLite 3.46 and later.
 
 Use a literal or bind the format with `?`. NULL in either position gives NULL.
-[Clock labels](#time-of-day) and calendar fields with a shift also accept
-time-only inputs and Julian days. Malformed timestamps such as `bad`
-return NULL on these paths.
+[Clock labels](#time-of-day) and all 16 calendar formats accept ISO
+timestamps, time-only inputs and Julian days. Malformed timestamps such
+as `bad` return NULL. Year width includes the sign. For Julian day 1721059,
+`strftime('%Y',1721059)` gives `-001` and `date(1721059)` gives `-0001-12-31`.
 For integer Unix seconds, add `'unixepoch'` as the third argument.
-For ISO timestamps, all 16 calendar formats accept a [whole-unit shift](cli.md#settlement-month)
+All 16 calendar formats accept a [whole-unit shift](cli.md#settlement-month)
 in days, hours, minutes or seconds. The reader converts to UTC, applies the shift,
 then computes the calendar field. A zero shift still normalizes hour 24.
 Other formats and modifiers are unsupported. Unshifted calendar fields follow
@@ -455,8 +456,16 @@ In `make turso-compare`, the CLI, Python, Node and pyturso 0.8.4 compare
 two settlement queries (356 rows) and 48 calendar queries (480 rows)
 with SQLite outside the fixed benchmark.
 
+Five [Chinook label queries](cli.md#invoices-in-the-same-iso-week) match
+on 18 rows. Another 14 queries match on 168 mixed inputs and one checks
+two February timestamps. Two further queries each differ on one of 12 rows.
+For a bare `24:00`, SQLite and RattleSQL return `001` for `%j` and `2000-001`
+for `%Y-%j`. Pyturso returns `002` and `2000-002`. The comparison checks
+every row and keeps both queries outside the matching totals.
+
 Without a shift or nonzero zone offset, SQLite keeps the written date at hour 24
-on days 1 through 28. Weekdays always follow the instant. For example,
+on days 1 through 28. This includes the month at `2023-02-28 24:00`,
+where `%m` still gives `02`. Weekdays always follow the instant. For example,
 `2024-01-28 24:00` displays January 28 with weekday 1 (Monday), while
 `2024-01-29 24:00` displays January 30 with weekday 2 (Tuesday).
 
