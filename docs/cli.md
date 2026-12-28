@@ -1546,6 +1546,26 @@ ORDER BY InvoiceId;
 Chinook invoices 350 and 351 start at midnight. Both reminders fall on
 the previous day at `2025-03-30 23:00:00` UTC.
 
+### Mixed integer timestamps
+
+One export uses Unix second 1743379200. Another uses Julian day 2460766
+at noon. To match the same midnight invoices, subtract 12 hours from noon.
+
+```sql
+SELECT InvoiceId, InvoiceDate FROM Invoice
+WHERE datetime(InvoiceDate) = datetime(2460766, 'auto', '-12 hours')
+ORDER BY InvoiceId;
+```
+
+Replacing the right side with `datetime(1743379200, 'auto')` also returns
+invoices 350 and 351. Both show `2025-03-31 00:00:00`.
+
+**For known Unix seconds, use [unixepoch](#unix-seconds).** SQLite gives
+Julian days priority in the [overlap](dialect.md#automatic-integer-timestamps).
+For example, `datetime(0, 'auto')` gives `-4713-11-24 12:00:00`, while
+`datetime(0, 'unixepoch')` gives `1970-01-01 00:00:00`. RattleSQL currently
+accepts only integers and NULL with `'auto'`.
+
 ### Unix seconds
 
 Which Chinook invoices match a timestamp from an event log? If the log

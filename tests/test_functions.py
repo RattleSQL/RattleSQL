@@ -344,7 +344,7 @@ class Functions(DatabaseCase):
                      "SELECT id,unixepoch(lag(s) OVER (ORDER BY id),'+1 second') FROM t ORDER BY id",
                      "WITH q AS (SELECT id,s FROM t) SELECT id FROM q WHERE unixepoch(s,'-1 hour')<0 ORDER BY id",
                      "SELECT unixepoch(-210866760001,'unixepoch'),unixepoch(253402300800,'unixepoch')")
-        for modifier in ("+1.5 days", "+5373485 days", "-9223372036854775808 hours", "localtime", "auto"):
+        for modifier in ("+1.5 days", "+5373485 days", "-9223372036854775808 hours", "localtime", "automatic"):
             self.cli(f"SELECT id FROM t WHERE id<0 AND unixepoch(s,'{modifier}')>0", error=True)
         self.cli("SELECT unixepoch(s,'+1 day'),count(*) FROM t GROUP BY unixepoch(s,'-1 day')", error=True)
         self.cli("SELECT unixepoch(1.5,'unixepoch')", error=True)
@@ -366,7 +366,7 @@ class Functions(DatabaseCase):
                      "SELECT unixepoch(max(s)) FROM t WHERE id<3",
                      "SELECT id,unixepoch(lag(s) OVER (ORDER BY id)) FROM t ORDER BY id",
                      "WITH q AS (SELECT id,s FROM t) SELECT id FROM q WHERE unixepoch(s)<0 ORDER BY id")
-        for arg in ("", "'now'", "'subsec'", "'-0200-03-01'", "'23:59:59.9995'", "x'31'", "0,'auto'"):
+        for arg in ("", "'now'", "'subsec'", "'-0200-03-01'", "'23:59:59.9995'", "x'31'", "0,'automatic'"):
             self.cli(f"SELECT unixepoch({arg})", error=True)
         self.cli("SELECT unixepoch(s),count(*) FROM t GROUP BY strftime('%s',s)", error=True)
         self.cli("SELECT unixepoch(s,'subsecs') FROM t WHERE id<0", error=True)
@@ -389,6 +389,28 @@ class Functions(DatabaseCase):
         for arg in ("'now'", "'-0200-03-01'", "'23:59:59.9995'", "x'31'", "0,'subsecs'"):
             self.cli(f"SELECT strftime('%s',{arg})", error=True)
         self.cli("SELECT strftime('%s',s),count(*) FROM t GROUP BY strftime('%S',s)", error=True)
+
+    def test_auto_integer(self):
+        # Pinned Turso date-with-auto-julianday-top/bottom and the adjacent Unix seconds.
+        values = [-(1 << 63), -210866760001, -210866760000, -1, 0, 1, 2440588, 2460766,
+                  5373484, 5373485, 1711065600, 1743379200, 253402300799, 253402300800, (1 << 63) - 1, None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(values)))
+        for fn in ("date(", "time(", "datetime(", "unixepoch(", "julianday(", "strftime('%Y-%m-%d',",
+                   "strftime('%H:%M:%f',", "strftime('%s',", "strftime('%m',"):
+            self.compare(f"SELECT id,{fn}s,'AUTO'),{fn}s,'auto','+12 hours'),"
+                         f"{fn}s,'auto','-1 second') FROM t ORDER BY id")
+            for mods in ("'+1 day','auto'", "'auto','unixepoch'", "'auto','julianday'", "'auto','auto'"):
+                self.cli(f"SELECT {fn}s,{mods}) FROM t WHERE id<0", error=True)
+        self.compare("SELECT datetime(0,'auto'),datetime(0,'unixepoch'),datetime(5373484,'auto'),"
+                     "datetime(5373485,'auto'),typeof(julianday(0,'auto'))",
+                     "SELECT unixepoch(s,'auto','subsec'),time(s,'auto','subsecond') FROM t ORDER BY id",
+                     "SELECT date(s,'auto') AS day,count(*) FROM t GROUP BY 1 ORDER BY 1",
+                     "SELECT id FROM t WHERE unixepoch(s,'auto')>=0 ORDER BY unixepoch(s,'auto'),id",
+                     "SELECT id,datetime(lag(s) OVER (ORDER BY id),'auto') FROM t ORDER BY id",
+                     "WITH q AS (SELECT id,s FROM t) SELECT id FROM q WHERE date(s,'auto') IS NULL ORDER BY id")
+        self.cli("SELECT date(s,'auto'),count(*) FROM t GROUP BY date(s,'unixepoch')", error=True)
+        for arg in ("'now'", "'subsec'", "'1970-01-01'", "'1711065600'", "5373484.5", "0.0", "x'31'"):
+            self.cli(f"SELECT datetime({arg},'auto')", error=True)
 
     def test_julian_modifier(self):
         # Pinned Turso date/time Julian modifiers and Unix epoch conversion.
@@ -432,7 +454,7 @@ class Functions(DatabaseCase):
         self.assertIs(type(noon), float)
         self.assertEqual(noon, 2440588.0)
         for arg in ("", "'now'", "'subsec'", "'-0200-03-01'", "'12:00:00.1234'", "2440587.500000006",
-                    "1.5,'unixepoch'", "x'31'", "1,'auto'", "1,'+1 day','+1 hour'"):
+                    "1.5,'unixepoch'", "x'31'", "1,'automatic'", "1,'+1 day','+1 hour'"):
             self.cli(f"SELECT julianday({arg})", error=True)
         self.cli("SELECT julianday(s),count(*) FROM t GROUP BY unixepoch(s)", error=True)
         self.cli("SELECT julianday(s,'localtime') FROM t WHERE id<0", error=True)
@@ -607,7 +629,7 @@ class Functions(DatabaseCase):
                      "SELECT id,strftime('%S',lag(s) OVER (ORDER BY id),'unixepoch') FROM t ORDER BY id")
         for group in ("strftime('%H',s)", "strftime('%M',s,'unixepoch')", "time(s,'unixepoch')"):
             self.cli(f"SELECT strftime('%H',s,'unixepoch'),count(*) FROM t GROUP BY {group}", error=True)
-        for args in ("'%H',s,'auto'", "'%H',s,'1.5 hours'", "'%H',s,'unixepoch','1.5 hours'", "'%m',s,'auto'"):
+        for args in ("'%H',s,'automatic'", "'%H',s,'1.5 hours'", "'%H',s,'unixepoch','1.5 hours'", "'%m',s,'automatic'"):
             self.cli(f"SELECT strftime({args}) FROM t WHERE id<0", error=True)
         for arg in ("'1'", "1.5", "x'31'"):
             self.cli(f"SELECT strftime('%H',{arg},'unixepoch')", error=True)
@@ -686,7 +708,7 @@ class Functions(DatabaseCase):
                      "SELECT id FROM t WHERE datetime(s)=datetime('2024-02-29 23:30:45') ORDER BY id",
                      "SELECT id FROM t ORDER BY datetime(s),id LIMIT 5",
                      "SELECT datetime(max(s)) FROM t WHERE id<3")
-        for args in ("", "'now'", "'subsec'", "x'00'", "'23:59:59.9995+02:00'", "0,'auto'"):
+        for args in ("", "'now'", "'subsec'", "x'00'", "'23:59:59.9995+02:00'", "0,'automatic'"):
             self.cli(f"SELECT datetime({args})", error=True)
         self.cli("SELECT datetime(s,'start of day') FROM t WHERE id<0", error=True)
         self.cli("SELECT datetime(s),count(*) FROM t GROUP BY strftime('%Y-%m-%d %H:%M:%S',s)", error=True)
@@ -782,7 +804,10 @@ class Functions(DatabaseCase):
         self.compare("WITH q AS (SELECT id,time AS stamp FROM t ORDER BY id LIMIT 8 OFFSET 1) "
                      "SELECT id FROM q WHERE time(stamp) IS NULL OR time(stamp)>='22:30:45' ORDER BY id",
                      "SELECT id FROM (SELECT id,time FROM t) q WHERE time IS NULL")
-        for arg in ("bad.time", "rowid", "time,'auto'", "", "NULL", "1+time"):
+        # The NULL row is valid. A later text row must fail before count(*) returns.
+        self.assertIn("auto requires an integer", self.cli(
+            "SELECT count(*) FROM (SELECT id,time FROM t) q WHERE time(time,'auto') IS NULL", error=True))
+        for arg in ("bad.time", "rowid", "time,'automatic'", "", "NULL", "1+time"):
             self.cli(f"SELECT id FROM (SELECT id,time FROM t) q WHERE time({arg}) IS NULL", error=True)
         for value in ("now", "subsec", "12:00:00.1234", b"12:00"):
             self.create("CREATE TABLE t(s)", rows=[(value,)])
@@ -1102,7 +1127,7 @@ class Functions(DatabaseCase):
 
     def test_time_errors(self):
         for arg in ("", "'now'", "'NoW'", "'subsec'", "'subsecond'", "'23:59:59.9995+02:00'",
-                    "'12:00', '+0.5 hours'", "1,'auto'", "X'31323A3030'", "0.000011568287037"):
+                    "'12:00', '+0.5 hours'", "1,'automatic'", "X'31323A3030'", "0.000011568287037"):
             self.cli(f"SELECT time({arg})", error=True)
         for value in ["now", "subsec", "12:00:00.1234", b"12:00"]:
             self.create("CREATE TABLE t(s)", rows=[(value,)])

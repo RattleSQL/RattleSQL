@@ -52,18 +52,19 @@ fn precision(base: Shift, text: &str) -> Option<Shift> {
 }
 
 #[derive(PartialEq, Clone, Copy)]
-pub enum TimeBase { Unix, Julian }
+pub enum TimeBase { Unix, Julian, Auto }
 
 // Like Turso's raw numeric input check, only the first modifier can
 // select an input base. Preserve it in the key even for a zero shift.
 fn time_base(text: &str) -> Option<TimeBase> {
     if text.eq_ignore_ascii_case("unixepoch") { Some(TimeBase::Unix) }
+    else if text.eq_ignore_ascii_case("auto") { Some(TimeBase::Auto) }
     else if text.eq_ignore_ascii_case("julianday") { Some(TimeBase::Julian) }
     else { None }
 }
 
 pub fn clock_offset(base: Shift, modifier: Value) -> Check<Shift> {
-    let error = "expected julianday, unixepoch or an integer day, hour, minute or second offset";
+    let error = "expected auto, julianday, unixepoch or an integer day, hour, minute or second offset";
     if matches!(modifier, Value::Null) { return Ok(Shift::Null); }
     let Value::Text(text) = modifier else { return Err(error); };
     if let Some(label) = precision(base, &text) { return Ok(label); }
@@ -470,7 +471,7 @@ pub fn shift(modifier: Value) -> Check<Shift> {
             if m.eq_ignore_ascii_case("start of day") { return Ok(Shift::StartDay); }
             if m.eq_ignore_ascii_case("start of month") { return Ok(Shift::StartMonth); }
             if m.eq_ignore_ascii_case("start of year") { return Ok(Shift::StartYear); }
-            let error = "expected julianday, unixepoch, an integer offset, weekday N or start of day, month or year";
+            let error = "expected auto, julianday, unixepoch, an integer offset, weekday N or start of day, month or year";
             let (count, unit) = m.split_once(' ').ok_or(error)?;
             if count.eq_ignore_ascii_case("weekday") {
                 let target = unit.parse::<i64>().map_err(|_| "expected weekday 0 through 6")?;
@@ -550,11 +551,21 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
     if matches!(value, Cell::Null) || matches!(modifier, Shift::Null) { return Ok(Value::Null); }
     if let Shift::InputClock(input, _, delta) | Shift::InputCalendar(input, _, delta) = modifier {
         let reading = match input {
-            TimeBase::Unix => {
-                let Cell::Integer(seconds) = value else { return Err("unixepoch requires integer seconds"); };
-                // Reject both i64 extremes before adding the epoch, even with a later shift.
-                if !(-EPOCH..END_MS / 1000 - EPOCH).contains(seconds) { return Ok(Value::Null); }
-                shifted_clock(*seconds + EPOCH, delta, 0)
+            TimeBase::Unix | TimeBase::Auto => {
+                let Cell::Integer(n) = value else {
+                    return Err(if input == TimeBase::Auto { "auto requires an integer timestamp" }
+                               else { "unixepoch requires integer seconds" });
+                };
+                // As in Turso's auto_adjust_date, a valid Julian day takes priority
+                // over Unix seconds. Resolve the input before applying any shift.
+                let instant = if input == TimeBase::Auto && (0..DAY_LIMIT).contains(n) {
+                    *n * DAY
+                } else {
+                    // Check both i64 extremes before adding the epoch.
+                    if !(-EPOCH..END_MS / 1000 - EPOCH).contains(n) { return Ok(Value::Null); }
+                    *n + EPOCH
+                };
+                shifted_clock(instant, delta, 0)
             }
             TimeBase::Julian => {
                 // Explicit Julian input never falls back to parsing an ISO date or bare time.

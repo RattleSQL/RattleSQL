@@ -354,6 +354,17 @@ def clock_reports(app, env, node, wheel, music, path):
     if check(app, env, node, wheel, "Billing days", music, billing_days) != 356:
         raise ValueError("changed billing day results")
 
+    auto_invoices = [
+        ("seconds", "SELECT InvoiceId,InvoiceDate FROM Invoice WHERE datetime(InvoiceDate)=datetime(?,?) "
+         "ORDER BY InvoiceId", [1743379200, "auto"]),
+        ("noon", "SELECT InvoiceId,InvoiceDate FROM Invoice WHERE datetime(InvoiceDate)=datetime(?,?,?) "
+         "ORDER BY InvoiceId", [2460766, "auto", "-12 hours"]),
+        ("month", "SELECT InvoiceId,InvoiceDate FROM Invoice WHERE strftime(?,InvoiceDate)=strftime(?,?,?) "
+         "ORDER BY InvoiceId", ["%Y-%m", "%Y-%m", 2460766, "auto"]),
+    ]
+    if check(app, env, node, wheel, "Auto invoices", music, auto_invoices) != 11:
+        raise ValueError("changed automatic invoice timestamps")
+
     imports = [
         ("midnight", "SELECT InvoiceId,InvoiceDate FROM Invoice WHERE datetime(InvoiceDate)=datetime(?,?) "
          "ORDER BY InvoiceId", ["2460765.5", "julianday"]),
@@ -456,6 +467,10 @@ def clock_reports(app, env, node, wheel, music, path):
         db.executemany("INSERT INTO readings(stamp) VALUES(?)", [(s,) for s in days])
         db.execute("CREATE TABLE rollovers(id INTEGER PRIMARY KEY,stamp TEXT)")
         db.executemany("INSERT INTO rollovers(stamp) VALUES(?)", [(s,) for s in boundaries])
+        db.execute("CREATE TABLE mixed_units(id INTEGER PRIMARY KEY,stamp INTEGER)")
+        units = [-210866760001, -210866760000, -1, 0, 1, 2440588, 2460766,
+                 5373484, 5373485, 1711065600, 1743379200, 253402300799, 253402300800, None]
+        db.executemany("INSERT INTO mixed_units(stamp) VALUES(?)", [(n,) for n in units])
         db.execute("CREATE TABLE epochs(id INTEGER PRIMARY KEY,stamp INTEGER)")
         seconds = [-210866760001, -210866760000, -62167219200, -1, 0, 1, 2460083,
                    1709164800, 253402300799, 253402300800, None]
@@ -468,6 +483,16 @@ def clock_reports(app, env, node, wheel, music, path):
         db.execute("CREATE TABLE historical(id INTEGER PRIMARY KEY,stamp TEXT)")
         db.execute("INSERT INTO historical VALUES(1,'-0001-06-15 12:30:45')")
         db.commit()
+    auto_clocks = [
+        ("labels", "SELECT id,date(stamp,?) AS day,datetime(stamp,?) AS instant FROM mixed_units ORDER BY id",
+         ["auto", "auto"]),
+        ("numeric", "SELECT id,julianday(stamp,?) AS jd,unixepoch(stamp,?,?) AS seconds FROM mixed_units ORDER BY id",
+         ["auto", "auto", "subsec"]),
+        ("shift", "SELECT id,strftime(?,stamp,?,?) AS midnight,time(stamp,?) AS clock FROM mixed_units "
+         "WHERE id BETWEEN ? AND ? ORDER BY id", ["%Y-%m-%d", "auto", "-12 hours", "auto", 6, 11]),
+    ]
+    if check(app, env, node, wheel, "Auto clocks", path, auto_clocks) != 34:
+        raise ValueError("changed automatic timestamp conversion")
     explicit = [
         ("numeric", "SELECT id,julianday(stamp,?) AS jd,unixepoch(stamp,?,?) AS seconds FROM readings ORDER BY id",
          ["julianday", "julianday", "subsec"]),

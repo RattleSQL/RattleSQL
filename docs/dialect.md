@@ -542,7 +542,7 @@ with `'unixepoch'`. One whole day, hour, minute or second shift is optional.
 NULL, malformed timestamps and out-of-range results yield NULL. The reader
 rejects implicit clock reads, BLOBs, disputed negative centuries, precision
 beyond milliseconds and Julian inputs near a [rounding boundary](#fractional-seconds).
-Use [explicit Julian input](#explicit-julian-input) to exclude date text. `'auto'` remains unsupported.
+Use [explicit Julian input](#explicit-julian-input) to exclude date text.
 
 Outside the fixed sample, `make turso-compare` checks three [Chinook
 reports](cli.md#convert-invoice-timestamps-to-julian-days) (363 rows)
@@ -568,6 +568,29 @@ A separate 12-row report checks the upper limit. Adding one hour to
 `strftime('%Y-%m-%d', 5373484.49, 'julianday', '+1 hour')`. The pinned
 pyturso returns `'2000-01-01'`, so the whole report stays outside the matches.
 
+### Automatic integer timestamps
+
+For [mixed integer timestamps](cli.md#mixed-integer-timestamps), put
+`'auto'` first in `date()`, `time()`, `datetime()`, `julianday()`, `unixepoch()`
+or a supported `strftime()` format. RattleSQL picks the unit for each row
+before applying an optional whole day, hour, minute or second shift.
+
+| Integer input | Interpretation |
+| --- | --- |
+| −210866760000 to −1 | Unix seconds |
+| 0 to 5373484 | Julian days, even when the source meant early 1970 |
+| 5373485 to 253402300799 | Unix seconds |
+| Outside these ranges | NULL |
+
+NULL stays NULL. RattleSQL rejects REAL, BLOB and text inputs, including
+numeric strings. A streaming query can return earlier rows before such
+an error. Discard those rows if the query fails.
+
+Outside the fixed sample, `make turso-compare` checks three Chinook queries
+(11 rows) and three mixed-unit queries (34 rows) against SQLite through
+the CLI, Python, Node and pyturso 0.8.4. The [engine tests](../tests/test_functions.py)
+also cover both signed integer extremes and shifts across the supported range.
+
 ### Time of day
 
 With [`unixepoch`](cli.md#unix-seconds) as the only modifier, `date()`,
@@ -581,7 +604,7 @@ For [delayed logs](cli.md#delayed-logs), `unixepoch()`, `datetime()`, `time()`,
 `date()` and `strftime()` allow one whole day, hour, minute or second shift
 after `'unixepoch'`. The reader shifts the instant before choosing the
 [reporting day](cli.md#reporting-day). Both the input and shifted instant
-must fall in range or the result is NULL. Further shifts and `auto` remain unsupported.
+must fall in range or the result is NULL. Further shifts remain unsupported.
 
 [`strftime(format, seconds, 'unixepoch')`](cli.md#match-an-event-by-minute)
 uses the same integer limits. It accepts the [fractional formats](#fractional-seconds), the twelve clock formats below
