@@ -124,6 +124,45 @@ def count_pages(app, env, node, wheel, path):
     return pages
 
 
+def chinook_metadata(app, env, node, wheel, path):
+    import catalogue
+    before = corpus.fingerprint(path)
+    image = path.read_bytes()
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        tables = [row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name")]
+        cases = [(f"{kind}/{table}", f"PRAGMA {kind}({table})", [])
+                 for table in tables + ["missing"] for kind in ("table_info", "table_xinfo")]
+        answers = replay(wheel, image, cases)
+        if len(cases) != 24 or len(answers) != len(cases):
+            raise ValueError("changed Chinook schema query count")
+        total = different = fields = 0
+        for (name, sql, params), answer in zip(cases, answers):
+            # No data root is visited. Compare both drivers and CLI without
+            # the table page counters required by catalogue.measure.
+            if not catalogue.check_drivers(app, env, node, db, path, image, sql, params):
+                raise ValueError(f"RattleSQL refused {name}")
+            catalogue.check_cli(path, sql, params, db, True)
+            cursor = db.execute(sql)
+            rows = list(map(list, cursor))
+            total += len(rows)
+            # Pin the exact 0.8.4 differences separately. Never score a
+            # truncated type as a match, even if the affinity is unchanged.
+            expected_turso = []
+            for row in rows:
+                declared = row[2]
+                if declared.startswith(("NVARCHAR(", "NUMERIC(")):
+                    fields += 1
+                    row = [*row[:2], declared.split("(")[0], *row[3:]]
+                expected_turso.append(row)
+            different += rows != expected_turso
+            verify(name, {"columns": [col[0] for col in cursor.description], "rows": expected_turso}, answer)
+    if (total, different, fields) != (128, 20, 74):
+        raise ValueError(f"review Chinook metadata: {total} rows, {different} queries, {fields} type differences")
+    if corpus.fingerprint(path) != before or any(path.parent.glob(path.name + "-*")):
+        raise ValueError("Chinook metadata snapshot changed")
+    print("Chinook metadata · CLI, Python and Node 24/24 (128 rows) · pyturso 4/24 (74 type differences)")
+
+
 def check(app, env, node, wheel, suite, path, cases):
     import catalogue
     before = corpus.fingerprint(path)
@@ -1375,6 +1414,7 @@ def run(app, env):
         ]
         if check(app, env, node, wheel, "Album offsets", music, offsets) != 8:
             raise ValueError("changed offset-only album pages")
+        chinook_metadata(app, env, node, wheel, music)
         slots = [
             ("mixed", "SELECT AlbumId,Title FROM Album WHERE ArtistId=?2 OR ArtistId=?1 "
                       "ORDER BY AlbumId LIMIT ?", [1, 2, 3]),

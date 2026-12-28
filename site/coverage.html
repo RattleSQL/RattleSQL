@@ -803,6 +803,9 @@ WHERE time('not a time');</pre>
       </div>
       <p>SQLite, RattleSQL and Turso returned the same counts.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#ranking-tables">Run locally</a></p>
+      <p>What type is the album title? SQLite and RattleSQL on main report <code>NVARCHAR(160)</code>.
+        Turso 0.8.4 reports <code>NVARCHAR</code>.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#inspect-table-columns">Compare all 11 tables</a></p>
       <p>How many tracks are on each album? Counting all 347 albums takes
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/indexes.md#counting-tracks-per-album">10 index pages</a>
         or 58 table pages. Both scans read all 3,503 entries.</p>

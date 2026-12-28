@@ -479,6 +479,10 @@ names for empty results. Closing a connection invalidates its cursors.
 This is a single-threaded, read-only subset of Python’s DB-API.
 The same [parameter rules](#parameters) apply to cursors and direct queries.
 
+On main, [inspect columns](../docs/cli.md#inspect-table-columns) with
+`rattlesql.query(path, "PRAGMA table_xinfo(notes)")`. A cursor exposes
+the result names through `description` even for a missing table.
+
 ## Parameters
 
 Bind plain `?` parameters in SQL order. On main you can reuse a value by
@@ -662,7 +666,7 @@ require a different link for this shared object. No verdict covers the
 library loaded by Python. Its callers must uphold the C contract.
 
 `make bindings-test` builds the shared library and C consumer and runs
-the Python tests. Python and Node share [1,997 parameter cases](fixture.py)
+the Python tests. Python and Node share [2,007 parameter and schema cases](fixture.py)
 compared with SQLite 3.46 or later, 933 rejected queries and 129 data errors.
 For grouped scans, [Python](test_parameters.py) checks the value and type of
 each key on 2,376 pages. SQLite can group 1 and 1.0 together and return

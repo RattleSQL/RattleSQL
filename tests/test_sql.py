@@ -838,6 +838,30 @@ class QueryTests(DatabaseCase):
                     self.compare(*(f"SELECT {columns} FROM {view}{where} ORDER BY {order}" for order in
                                    ("id", "n DESC,id LIMIT 3", "s,id LIMIT 2 OFFSET 1")))
 
+    def test_table_metadata(self):
+        # Turso #7647 table-info-composite-primary-key: pk is a position.
+        self.create("""CREATE TABLE t(a, b, c, d, PRIMARY KEY(c, a, d));
+            CREATE TABLE w(a text, b integer, c blob, PRIMARY KEY(c, a)) WITHOUT ROWID;
+            CREATE TABLE generated(id integer primary key, twice int AS (id*2),
+                name text DEFAULT ('it''s'), size integer GENERATED ALWAYS AS (length(name)) STORED NOT NULL,
+                weight numeric(10, 2), flag INTEGER DEFAULT ((-2)), raw blob DEFAULT x'00af');
+            CREATE TABLE "it's here"(id integer primary key desc, "two words" double precision,
+                a text default null, b integer default + 2);
+            CREATE VIEW v AS SELECT * FROM t;""")
+        names = ["t", "[W]", "generated", "'it''s here'", "absent", "sqlite_schema"]
+        if sqlite3.sqlite_version_info >= (3, 37):
+            with closing(sqlite3.connect(self.file)) as db:
+                db.executescript("""CREATE TABLE strict_key(a text, b integer, PRIMARY KEY(b,a)) STRICT;
+                    CREATE TABLE strict_alias(a integer primary key, b text) STRICT;""")
+            names.extend(["strict_key", "strict_alias"])
+        self.compare(*(f"PrAgMa main.{kind}({name});" for kind in ("table_info", "table_xinfo") for name in names))
+        saved = self.file.read_bytes()
+        for sql in ("PRAGMA table_info(v)", "PRAGMA temp.table_info(t)", "PRAGMA table_info(?)",
+                    "PRAGMA table_info(t); DELETE FROM t", "PRAGMA table_info(t) UNION SELECT 1",
+                    "PRAGMA table_xinfo(t, t)", "PRAGMA writable_schema=ON", "SELECT * FROM generated"):
+            self.cli(sql, error=True)
+        self.assertEqual(self.file.read_bytes(), saved)
+
     def test_view_boundaries(self):
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY, n INTEGER);
             INSERT INTO t VALUES(1,2);

@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import crash
+import reverse
 import sql_crash
 from batches import START, edit, compare, complete, encode, execute, interrupt, reference
 
@@ -386,13 +387,65 @@ class Batches(unittest.TestCase):
             self.assertEqual(path.stat().st_size, size)
             self.check_edited_notes(folder, rows, low, owner, cover)
 
+        # Exercise SQLite schema rollback and commit on the same recovered
+        # inode, with old short records alongside a newly stored NULL.
+        ddl = reverse.ADD_LABEL
+        migrated = [(*row, None if row[0] == key else "雪's") for row in rows]
+        self.interrupt_note_migration(folder, rows, low, owner, cover, migrated)
+        saved = path.read_bytes()
+        with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(ddl)
+            self.assertEqual(len(db.execute("PRAGMA table_info(notes)").fetchall()), 4)
+            db.rollback()
+        self.assertEqual(path.read_bytes(), saved)
+        self.check_edited_notes(folder, rows, low, owner, cover)
+        with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute(ddl)
+                db.execute("UPDATE notes SET label=NULL WHERE id=?", (key,))
+        self.check_edited_notes(folder, migrated, low, owner, cover)
+
+    def interrupt_note_migration(self, folder, rows, low, owner, cover, migrated):
+        seed = (folder / "transfer.db").read_bytes()
+        for cut in reverse.NOTE_STAGES:
+            target = folder.parent / ("migration-" + cut)
+            target.mkdir()
+            reverse.stop(target, cut, notes=seed)
+            path = target / "transfer.db"
+            journal = target / "transfer.db-journal"
+            if cut == "flushed":
+                partial = path.read_bytes()
+                undo = journal.read_bytes()
+                self.assertNotEqual(partial[4096:], seed[4096:])
+                self.assertEqual(undo[:8], bytes.fromhex("d9d505f920a163d7"))
+                for sql in ("PRAGMA table_info(notes)", "PRAGMA table_xinfo(notes)", "SELECT * FROM notes"):
+                    result = subprocess.run([crash.READER, path, sql], capture_output=True, timeout=10)
+                    self.assertEqual((result.returncode, result.stdout), (1, b""))
+                    self.assertIn(b"journal or WAL present", result.stderr)
+                self.assertEqual((path.read_bytes(), journal.read_bytes()), (partial, undo))
+                # Only SQLite can roll this journal back.
+                with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db:
+                    self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+                self.assertEqual(path.read_bytes(), seed)
+            self.assertFalse(journal.exists())
+            expected = migrated if cut == "committed" else rows
+            self.check_edited_notes(target, expected, low, owner, cover)
+
     def check_edited_notes(self, folder, rows, low, owner, cover):
         path = folder / "transfer.db"
         page = "SELECT id,body FROM notes WHERE owner_id=?1 ORDER BY id DESC LIMIT ?2"
-        cases = [("SELECT * FROM notes ORDER BY id", (), rows),
-                 (cover, (), sorted((o, i) for i, o, _ in rows)),
-                 (page, (owner, 2), [(i, text) for i, o, text in rows if o == owner]),
-                 (page, (low, 2), [(i, text) for i, o, text in reversed(rows) if o == low][:2])]
+        metadata = [(0, "id", "INTEGER", 0, None, 1), (1, "owner_id", "INTEGER", 1, None, 0),
+                    (2, "body", "TEXT", 1, None, 0)]
+        if len(rows[0]) == 4:
+            metadata.append((3, "label", "TEXT", 0, "'雪''s'", 0))
+        cases = [("PRAGMA table_info(notes)", (), metadata),
+                 ("PRAGMA table_xinfo(notes)", (), [(*field, 0) for field in metadata]),
+                 ("SELECT * FROM notes ORDER BY id", (), rows),
+                 (cover, (), sorted((row[1], row[0]) for row in rows)),
+                 (page, (owner, 2), [(i, text) for i, o, text, *_ in rows if o == owner]),
+                 (page, (low, 2), [(i, text) for i, o, text, *_ in reversed(rows) if o == low][:2])]
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
             self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
             for sql, args, expected in cases:

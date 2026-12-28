@@ -330,7 +330,7 @@ class TypedParameters(unittest.TestCase):
             with closing(connect(source)) as db:
                 cursor = db.cursor()
                 for sql, params, names, expected in self.cases:
-                    with self.subTest(sql=sql, param=repr(params[0])[:40], connect=connect.__name__):
+                    with self.subTest(sql=sql, param=repr(params[:1])[:40], connect=connect.__name__):
                         cursor.execute(sql, params)
                         self.assertEqual([d[0] for d in cursor.description], names)
                         buffered = cursor.fetchall()

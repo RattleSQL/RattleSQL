@@ -14,10 +14,10 @@ After each compatibility fix, return to the next storage boundary. Defer more da
 [v0.2.1](docs/release.md) stays read-only. Keep the [writer](writer/README.md) and [crash tests](docs/transactions.md)
 on disposable files. Existing-file and receipt modes remain restricted to the canonical items fixture.
 
-**Next action.** Capture Cascabel schema discovery in bindings/fixture.py. Compare PRAGMA table_info
-and table_xinfo on notes, a missing table and generated columns against SQLite. Check src/schema.rt
-for metadata gaps before exposing results. Run make verify bindings-test preview-upgrade.
-Keep existing-file writes limited to canonical items.
+**Next action.** Exercise the installed Python and Node drivers across interrupted SQLite notes migrations.
+Reuse transactions/reverse.py on private copies in transactions/upgrade_cases.py. Check path refusal before
+SQLite recovery and metadata and typed values on paths and images after rollback or commit. Run make
+preview-upgrade crash-verify. Keep existing-file writes limited to canonical items.
 
 ## SQLite replacement gates
 
@@ -65,7 +65,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](docs/corpus.md) with SQLite.
-  [1,997 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [2,007 binding cases](bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality and text ranges](docs/indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. Byte seeks need BINARY.
   [Parameter slices](bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -157,10 +157,10 @@ Manual runs also install the verified v0.2.0 SDK and check both library versions
 - [ ] M14. Application transactions and driver stability.
   - [Indexed notes](docs/transactions.md#indexed-notes) cover 73 stops and 63 more with overflow pages.
     Require recovery, locking (`make cursor-demo`), durability and mixed-engine evidence before application writes.
-    SQLite edits 12 recovered copies and reuses overflow pages on six without growing the file.
+    SQLite reuses overflow pages on six recovered copies. Schema edits survive 24 process stops across 12 copies.
   - [SQLAlchemy offsets](bindings/README.md#offset-only-reads) and [numbered slots](docs/cli.md#numbered-parameters)
-    match SQLite on the tested reads. Track Cascabel schema discovery separately.
-    Compare `PRAGMA table_info` and `table_xinfo` with SQLite. Test a read-only backend once Rattle's ORM lands.
+    match SQLite on the tested reads. [Schema discovery](docs/cli.md#inspect-table-columns) matches on 24 queries.
+    Test Cascabel with a read-only backend once Rattle's ORM lands. Generated data reads remain unsupported.
   - Check the [crash trace](https://github.com/RattleSQL/RattleSQL/issues/4) against the proposed disk model.
     Isolate both [varint failures](docs/varint.md) for [#794](https://github.com/rattle-foundation/rattle/issues/794).
   - [Installed drivers](bindings/README.md#stop-and-retry-a-query) survive SQLite recovery, a blocked commit,

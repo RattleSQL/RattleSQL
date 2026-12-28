@@ -69,15 +69,37 @@ def worker():
         checkpoint("committed")
 
 
-def stop(folder, cut):
-    seed = subprocess.check_output([crash.WRITER, "seed"], timeout=10)
-    with subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--worker"],
+NOTE_STAGES = ("flushed", "committed")
+ADD_LABEL = "ALTER TABLE notes ADD COLUMN label TEXT DEFAULT '雪''s'"
+
+
+def notes_worker(size):
+    crash.require(0 < size <= 64 * 4096 and size % 4096 == 0, "unexpected notes fixture size")
+    data = sys.stdin.buffer.read(size)
+    crash.require(len(data) == size, "missing notes fixture")
+    with transaction(data) as (sql, flush):
+        sql(ADD_LABEL.encode())
+        sql(f"UPDATE notes SET label=NULL WHERE owner_id={1 << 62}".encode())
+        flush()
+        checkpoint("flushed")
+        sql(b"COMMIT")
+        checkpoint("committed")
+
+
+def stop(folder, cut, *, notes=None):
+    if notes is None:
+        seed = subprocess.check_output([crash.WRITER, "seed"], timeout=10)
+        args, stages = ["--worker"], STAGES
+    else:
+        seed = notes
+        args, stages = ["--notes", str(len(seed))], NOTE_STAGES
+    with subprocess.Popen([sys.executable, str(Path(__file__).resolve()), *args],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           cwd=folder) as process:
         try:
             process.stdin.write(seed)
             process.stdin.flush()
-            for name in STAGES:
+            for name in stages:
                 crash.step(process, name)
                 if name == cut:
                     crash.kill(process)
@@ -170,5 +192,7 @@ def main():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--worker"]:
         worker()
+    elif len(sys.argv) == 3 and sys.argv[1] == "--notes":
+        notes_worker(int(sys.argv[2]))
     else:
         main()

@@ -15,6 +15,8 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   and intact log at every stop. Run `make wal-checkpoint` and record both SQLite versions.
 - In [the reverse case](reverse.py), the system SQLite library alone writes the journal. Use an exclusive
   new file and its public C API. Check both the flushed and still-cached states. Record both SQLite versions.
+  For notes, verify changed data pages and a published journal before checking refusal at the flushed stop.
+  Leave this journal to SQLite. Compare the complete file after recovery in test_notes_resize.
 - Keep [SDK upgrade fixtures](upgrade_cases.py) independent across consumers. Check raw controls on
   separate SQLite-only copies. Reopen with SQLite only after checking both files for changes.
   For a blocked catalogue commit, require SQLITE_BUSY with the transaction open before killing

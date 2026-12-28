@@ -189,6 +189,13 @@ impl Database {
     }
 
     pub fn prepare_detailed(&self, query: &str, params: &[Cell<'_>]) -> Result<Statement<'_>, PrepareError> {
+        let mut t = Tokens { rest: query };
+        if t.eat("pragma") {
+            let plan = sql::metadata(&self.schema, &mut t, params.len())?;
+            let first = Arm { plan, layers: Vec::new(), inputs: None };
+            return Ok(Statement { db: self, first, rest: Vec::new(), outer: None, set: None,
+                                  order: Vec::new(), skip: 0, take: usize::MAX });
+        }
         let ordered;
         let params = if numbered(query)? {
             ordered = occurrences(query, params)?;

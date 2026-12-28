@@ -31,6 +31,10 @@ Rows are arrays so duplicate column names survive. Every SQLite INTEGER
 becomes a JavaScript `bigint`. REALs are numbers, BLOBs are copied to
 Buffers and text preserves embedded NULs.
 
+On main, `query(path, "PRAGMA table_xinfo(notes)")` returns
+[column metadata](../../docs/cli.md#inspect-table-columns). A missing table
+still returns the field names in `columns`.
+
 On main, [numbered parameters](../../docs/cli.md#numbered-parameters) can reuse a value.
 For example, `SELECT ?2,?1,?2` with `[3n, 'hello']` gives one row, `['hello', 3n, 'hello']`.
 
@@ -116,7 +120,7 @@ at import with `ERR_DLOPEN_FAILED`.
 
 The local installation test passed on Node 22.14 and 24.22. It checks the
 same SQLite fixture as Python and C, both signed integer limits, empty
-values, overflow, cancellation and callback failures. It checks 1,997 parameter
+values, overflow, cancellation and callback failures. It checks 2,007 parameter and schema
 cases against SQLite 3.46 or later, 933 rejected queries and 129 data errors before comparing
 all 12 transfer crash outcomes after independent SQLite and RattleSQL
 recovery. The [queue test](../../docs/transactions.md#tied-priorities) also

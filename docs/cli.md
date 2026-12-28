@@ -199,6 +199,40 @@ offset skips nothing. Use an explicit ORDER BY to keep pages stable. Offset pagi
 still visits skipped matches. `count(1)` counts every matching row just like `count(*)`.
 A positive offset skips the single count result.
 
+### Inspect table columns
+
+On main, ask what a table declares before selecting rows. For example, on
+a closed Chinook snapshot run
+
+```sh
+rattlesql snapshot.db 'PRAGMA table_info(Album)'
+```
+
+```json
+[0,"AlbumId","INTEGER",1,null,1]
+[1,"Title","NVARCHAR(160)",1,null,0]
+[2,"ArtistId","INTEGER",1,null,0]
+```
+
+The fields are `cid`, `name`, `type`, `notnull`, `dflt_value` and `pk`.
+A composite key gives each member its one-based position in the key.
+The default is SQL text. A missing default returns NULL. A missing table
+returns the column names and no rows through the drivers.
+
+`PRAGMA main.table_xinfo('Album')` adds `hidden`. Ordinary columns have
+value 0, virtual generated columns 2 and stored generated columns 3.
+`table_info` skips generated columns and numbers the remaining rows from zero.
+The reader cannot select data from tables with generated columns. Views,
+virtual tables, attached databases and unsupported declarations are refused.
+These two read-only forms require parentheses and a table name, with no
+bound arguments. The declaration limit is 2,000 columns and 16 MiB.
+
+`make turso-compare` checks both forms across all 11 Chinook tables and
+one missing name. The CLI, Python and Node matched SQLite 3.53.1 on all
+24 queries (128 rows). Pyturso 0.8.4 matched four. The other 20 lost
+74 type sizes or precisions, including `NVARCHAR(160)` above. This test
+is separate from the [24 fixed reads](features.md).
+
 ### Numbered parameters
 
 On main, `?1` reads the first argument each time it appears. A plain `?` gets

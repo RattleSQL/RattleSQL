@@ -169,10 +169,66 @@ fn skip_check(t: &mut Tokens<'_>) -> Check<()> {
     Err("unclosed CHECK")
 }
 
-fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>) -> Check<Column> {
+// Keep declaration metadata separate from physical record layout. In
+// particular a generated column here never becomes a readable record slot.
+struct Info {
+    declared: String,
+    required: bool,
+    default: crate::Value,
+    hidden: i64,
+    pk: i64,
+}
+
+fn spelling<'a>(start: &'a str, t: &Tokens<'_>) -> &'a str {
+    start[..start.len() - t.rest.len()].trim_matches(|c: char| c.is_ascii_whitespace())
+}
+
+fn key_positions(info: &mut Option<Vec<Info>>, keys: &[(usize, bool)], cols: &[Column],
+                 strict: bool, without: bool) -> Check<()> {
+    if let Some(fields) = info {
+        for (position, &(i, _)) in keys.iter().enumerate() {
+            let field = &mut fields[i];
+            if field.pk != 0 || field.hidden != 0 { return Err("unsupported primary key"); }
+            field.pk = position as i64 + 1;
+            if without || strict && !cols[i].alias { field.required = true; }
+        }
+    }
+    Ok(())
+}
+
+pub fn table_info(ddl: &str, extended: bool) -> Check<Vec<Vec<crate::Value>>> {
+    use crate::Value;
+    if ddl.len() > crate::sort::BYTES { return Err("table declaration too large"); }
+    let mut info = Some(Vec::new());
+    let table = parse_table(ddl, &mut info)?;
+    let mut rows = Vec::new();
+    for (col, field) in table.cols.into_iter().zip(info.ok_or("missing column metadata")?) {
+        // cid is the position after filtering, even between generated columns.
+        if !extended && field.hidden != 0 { continue; }
+        let mut row = vec![Value::Integer(rows.len() as i64), Value::Text(col.name),
+                           Value::Text(field.declared), Value::Integer(field.required as i64),
+                           field.default, Value::Integer(field.pk)];
+        if extended { row.push(Value::Integer(field.hidden)); }
+        rows.push(row);
+    }
+    Ok(rows)
+}
+
+fn generated(t: &mut Tokens<'_>) -> Check<bool> {
+    if !t.eat("generated") { return Ok(t.eat("as")); }
+    t.expect("always")?;
+    t.expect("as")?;
+    Ok(true)
+}
+
+fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>,
+          info: &mut Option<Vec<Info>>) -> Check<Column> {
     let name = t.name()?;
     let before_type = t.rest;
     let (integer, real, text, blob, decimal) = declared_type(t)?;
+    let raw_type = spelling(before_type, t);
+    let mut hidden = 0;
+    let mut default_sql = crate::Value::Null;
     // An untyped column has no affinity. Its values and the INTEGER
     // literal are compared as stored, with no conversion of text keys.
     let filterable = integer || before_type == t.rest;
@@ -196,6 +252,7 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>) -> C
             keys.push((stored, desc));
         } else if t.eat("default") {
             if default.is_some() { return Err("multiple column defaults"); }
+            let start = t.rest;
             let mut depth = 0usize;
             while t.eat("(") { depth += 1; }
             default = Some(if t.eat("null") {
@@ -215,6 +272,16 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>) -> C
                 Missing::Integer(text.parse::<i64>().map_err(|_| "integer default out of range")?)
             });
             for _ in 0..depth { t.expect(")")?; }
+            if info.is_some() {
+                let raw = spelling(start, t);
+                let sql = if depth == 0 { raw } else { raw[1..raw.len()-1].trim() };
+                default_sql = crate::Value::Text(sql.to_string());
+            }
+        } else if info.is_some() && generated(t)? {
+            if hidden != 0 { return Err("multiple generated expressions"); }
+            let (expr, count) = t.body()?;
+            if count != 0 || expr.trim().is_empty() { return Err("invalid generated expression"); }
+            hidden = if t.eat("stored") { 3 } else { t.eat("virtual"); 2 };
         } else if t.eat("check") {
             skip_check(t)?;
         } else if t.eat("references") {
@@ -228,6 +295,15 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>) -> C
             break;
         }
     }
+    if let Some(fields) = info {
+        if hidden != 0 && default.is_some() { return Err("generated column with default"); }
+        let canonical = raw_type.to_ascii_uppercase();
+        let declared = match canonical.as_str() {
+            "INT" | "INTEGER" | "TEXT" | "REAL" | "BLOB" | "ANY" => canonical,
+            _ => raw_type.to_string(),
+        };
+        fields.push(Info { declared, required: not_null, default: default_sql, hidden, pk: 0 });
+    }
     let byte_equality = collation == Some(Collation::Binary) && byte_column;
     let mut missing = default.unwrap_or(Missing::Null);
     if required || (not_null && matches!(missing, Missing::Null)) { missing = Missing::Required; }
@@ -235,6 +311,10 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>) -> C
 }
 
 pub fn columns(ddl: &str) -> Check<Table> {
+    parse_table(ddl, &mut None)
+}
+
+fn parse_table(ddl: &str, info: &mut Option<Vec<Info>>) -> Check<Table> {
     let mut t = Tokens { rest: ddl };
     t.expect("create")?;
     t.expect("table")?;
@@ -260,7 +340,8 @@ pub fn columns(ddl: &str) -> Check<Table> {
             name_list(&mut t)?;
         } else {
             let index = cols.len();
-            let col = column(&mut t, index, &mut keys)?;
+            if info.is_some() && index >= 2000 { return Err("too many metadata columns"); }
+            let col = column(&mut t, index, &mut keys, info)?;
             let size = match &col.missing {
                 Missing::Text(value) => value.len(),
                 Missing::Blob(value) => value.len(),
@@ -276,6 +357,7 @@ pub fn columns(ddl: &str) -> Check<Table> {
     if strict && t.eat(",") { t.expect("without")?; }
     else if !t.eat("without") {
         t.end()?;
+        key_positions(info, &keys, &cols, strict, false)?;
         for &(i, _) in &keys { cols[i].missing = Missing::Required; }
         return Ok(Table { cols, leading: None });
     }
@@ -285,6 +367,7 @@ pub fn columns(ddl: &str) -> Check<Table> {
     if override_collation { return Err("WITHOUT ROWID key collation overrides are unsupported"); }
     if keys.is_empty() { return Err("missing WITHOUT ROWID primary key"); }
 
+    key_positions(info, &keys, &cols, strict, true)?;
     // The record starts with the primary key in key order. Assign
     // remaining fields in declaration order. No field is a rowid alias.
     let mut placed = vec![false; cols.len()];

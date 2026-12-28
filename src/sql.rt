@@ -4577,6 +4577,48 @@ pub(crate) fn rows_plan(rows: Rows, column_names: Vec<String>, bounds: Bounds) -
 
 // Match Turso's OneSelect::Values width check at e716c4d73a63. Every
 // expression has its own storage class and no column supplies affinity.
+// Only reachable at the statement boundary. PRAGMAs cannot be set arms
+// or become a source inside an otherwise supported SELECT.
+pub(crate) fn metadata(schema: &[Row], t: &mut Tokens<'_>, count: usize) -> Prepared<Plan> {
+    let mut command = t.name()?;
+    if t.eat(".") {
+        if !command.eq_ignore_ascii_case("main") { return Err(PrepareError::Sql("expected main database")); }
+        command = t.name()?;
+    }
+    let extended = command.eq_ignore_ascii_case("table_xinfo");
+    if !extended && !command.eq_ignore_ascii_case("table_info") {
+        return Err(PrepareError::Sql("unsupported PRAGMA"));
+    }
+    t.expect("(")?;
+    let name = if t.rest.trim_start().starts_with('\'') { t.literal()? } else { t.name()? };
+    t.expect(")")?;
+    end_read(t, 0, count)?;
+    if name.eq_ignore_ascii_case("sqlite_temp_schema") || name.eq_ignore_ascii_case("sqlite_temp_master") {
+        return Err(PrepareError::Sql("temporary schema is unsupported"));
+    }
+    let mut rows = Vec::new();
+    for entry in schema {
+        if let [Value::Text(kind), Value::Text(table), _, root, ddl] = &entry.fields[..] {
+            if !table.eq_ignore_ascii_case(&name) { continue; }
+            if kind == "view" { return Err(PrepareError::Sql("view metadata is unsupported")); }
+            if kind != "table" { continue; }
+            let (Value::Integer(page), Value::Text(sql)) = (root, ddl) else {
+                return Err(PrepareError::Sql("invalid table metadata"));
+            };
+            if *page < 1 { return Err(PrepareError::Sql("expected a stored table")); }
+            rows = crate::schema::table_info(sql, extended)?;
+            break;
+        }
+    }
+    if name.eq_ignore_ascii_case("sqlite_schema") || name.eq_ignore_ascii_case("sqlite_master") {
+        rows = crate::schema::table_info(crate::find_table(schema, &name)?.1, extended)?;
+    }
+    let mut names: Vec<String> = ["cid", "name", "type", "notnull", "dflt_value", "pk"]
+        .iter().map(|s| s.to_string()).collect();
+    if extended { names.push("hidden".to_string()); }
+    Ok(rows_plan(Rows::Values(rows), names, Bounds::all()))
+}
+
 fn values(t: &mut Tokens<'_>, params: &[Cell<'_>]) -> Prepared<Plan> {
     let mut rows = Vec::new();
     let mut names = Vec::new();

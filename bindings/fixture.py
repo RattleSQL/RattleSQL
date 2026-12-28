@@ -299,6 +299,10 @@ def parameter_cases(path):
             INSERT INTO broken_edge(parent,child) VALUES (1,2),(2,3),(3,'bad');
             CREATE TABLE notes(id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, body TEXT NOT NULL);
             CREATE INDEX by_owner ON notes(owner_id);
+            CREATE TABLE note_sizes(id integer primary key, twice int AS (id*2),
+                body text NOT NULL DEFAULT ('it''s'), size integer GENERATED ALWAYS AS (length(body)) STORED,
+                raw blob DEFAULT x'01ff', n integer DEFAULT ((-3)), other text DEFAULT NULL);
+            CREATE TABLE note_keys(a TEXT,b INTEGER,c BLOB,PRIMARY KEY(c,a)) WITHOUT ROWID;
             INSERT INTO notes VALUES(1,7,'first'),(2,-7,'draft'),(3,7,'latest'),(4,7,'雪');
             CREATE TABLE names(id INTEGER PRIMARY KEY, label TEXT);
             CREATE VIEW named AS SELECT ID, LABEL FROM names WHERE id<9;
@@ -368,6 +372,16 @@ def parameter_cases(path):
         cases = [("SELECT id FROM names WHERE label LIKE ? ORDER BY id", [pattern])
                  for pattern in ("_", "A\0b", "é", "雪_", "%ow%", "", None)]
         cases.extend([
+            ("PRAGMA table_info(notes)", []),
+            ("PRAGMA main.table_xinfo('NOTES')", []),
+            ("PRAGMA table_info([note_sizes])", []),
+            ('PRAGMA table_xinfo("note_sizes")', []),
+            ("PRAGMA table_info(note_keys)", []),
+            ("PRAGMA table_xinfo(note_keys)", []),
+            ("PRAGMA table_info(no_such_table)", []),
+            ("PRAGMA table_xinfo(no_such_table)", []),
+            ("PRAGMA table_info(sample)", []),
+            ("PRAGMA table_xinfo(sample)", []),
             ("SELECT ?1,id FROM sample ORDER BY id LIMIT 2", ["x"]),
             ("SELECT ?2,?1,?2,?,?001", [b"\0x", "雪", None]),
             ("SELECT ?3,?1,?", [2**63-1, None, -2**63, b""]),
@@ -4361,6 +4375,10 @@ REJECTED = [
 
 # A literal restriction and a bound-value restriction may have identical messages.
 FAILURES = [
+    ("PRAGMA table_info(t)", [1], "RSQL_BIND"),
+    ("PRAGMA table_info(?)", ["t"], "RSQL_SQL"),
+    ("PRAGMA table_xinfo(t); DELETE FROM t", [], "RSQL_SQL"),
+    ("PRAGMA journal_mode=WAL", [], "RSQL_SQL"),
     ("SELECT ?0", [1], "RSQL_SQL"),
     ("SELECT ?32767", [], "RSQL_SQL"),
     ("SELECT ?" + "9"*100, [], "RSQL_SQL"),

@@ -11,6 +11,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
 - A prepared statement borrows its database. A callback borrows one row of typed cells. Do not retain
   slices beyond the callback or turn cancellation into success. Return traversal statistics to the caller.
   For new modules keep the crate split in [Bazel](../BUILD.bazel) and [the fast build](../tools/build) aligned.
+- Keep generated expressions restricted to metadata in schema.rt. Accepting them in columns()
+  would misalign physical slots. Number cid after filtering and pk before remapping WITHOUT ROWID.
+  Preserve SQL defaults separately from decoded values. Run test_table_metadata and test_notes_resize.
 - Apply Bounds.missing only to absent trailing fields in tree.rt after validating the physical row.
   Carry the rules through joins and index probes independently of projection. Never replace a stored NULL.
   Check defaults against the declared type and parse the sign with the magnitude for i64::MIN.

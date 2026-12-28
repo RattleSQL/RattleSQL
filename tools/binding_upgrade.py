@@ -93,6 +93,10 @@ def preview_probes(app, db):
            "FROM events GROUP BY 1 ORDER BY 1", [1, 50000, 10000],
            [(None, 1, 0), (0, 15536, 0), (1, 50000, 10000)])
 
+    record("PRAGMA table_info(events)", [], [(i, name, "INTEGER", 0, None, 0)
+                                              for i, name in enumerate(("n", "bucket", "channel"))])
+    record("PRAGMA table_xinfo(no_such_table)", [], [])
+
     # Both signed limits are outside the safe integer range of a JS Number.
     first, last = -(1 << 63), (1 << 63) - 1
     title = "Snow\0雪"

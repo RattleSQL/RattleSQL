@@ -397,6 +397,20 @@ a neighboring note without extending the file. After each commit, SQLite
 checks integrity and both readers check every row, the covering index and
 two owner pages using numbered parameters. RattleSQL only reads these edits.
 
+SQLite also adds a text column on each recovered copy. Rolling back the
+schema change restores the exact file bytes. After a new transaction adds
+the column and stores NULL in one note, older records inherit the default
+`雪's`. Both readers check the table, the index, two owner pages and
+[both schema queries](cli.md#inspect-table-columns) after each reopen.
+
+The [SQLite worker](../transactions/reverse.py) repeats that migration
+on fresh copies. At 12 stops after a cache flush, table pages had changed
+and the journal was hot. The CLI refused both schema queries and the table
+scan without changing either file. SQLite restored the original bytes.
+At 12 stops after commit, the journal was gone and both readers saw the
+fourth column. This run used system SQLite 3.46.1 for the interrupted writer
+and Python SQLite 3.53.1 for recovery. These process kills do not test power loss.
+
 ### A job queue with a named index
 
 The [jobs example](../writer/README.md#create-a-unique-index) uses a unique priority.
