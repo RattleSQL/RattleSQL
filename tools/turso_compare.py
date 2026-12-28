@@ -344,6 +344,11 @@ def clock_reports(app, env, node, wheel, music, path):
     if check(app, env, node, wheel, "Billing days", music, billing_days) != 356:
         raise ValueError("changed billing day results")
 
+    invoice_day = "SELECT InvoiceId,InvoiceDate FROM Invoice WHERE date(InvoiceDate)=date(?,?) ORDER BY InvoiceId"
+    runs = [(mod, invoice_day, [2460765, mod]) for mod in ("+1 day", "weekday 1")]
+    if check(app, env, node, wheel, "Julian invoices", music, runs) != 4:
+        raise ValueError("changed Julian invoice results")
+
     stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "23:30-01:00",
               "24:00", "24:59:59Z", "00:30:15", "2024-02-29", None, "bad"]
     with closing(sqlite3.connect(path)) as db:
@@ -443,6 +448,10 @@ def clock_reports(app, env, node, wheel, music, path):
     readings = [("day", "SELECT id,date(stamp) AS day FROM readings ORDER BY id", [])]
     if check(app, env, node, wheel, "Date inputs", path, readings) != 12:
         raise ValueError("changed date inputs")
+    calendar_days = [(mod, "SELECT id,date(stamp,?) AS day FROM readings ORDER BY id", [mod])
+                     for mod in ("+1 day", "-1 day", "0 days", "weekday 1")]
+    if check(app, env, node, wheel, "Reading days", path, calendar_days) != 48:
+        raise ValueError("changed reading days")
     day_shifts = [(delta, "SELECT id,date(stamp,?) AS day FROM rollovers ORDER BY id", [delta])
                   for delta in ("+1 hour", "-90 minutes", "+1 second", "0 hours")]
     day_shifts.append(("monday", "SELECT id,date(stamp,?,?) AS monday FROM rollovers ORDER BY id",
@@ -504,7 +513,7 @@ def clock_reports(app, env, node, wheel, music, path):
 
 
 def shifted_limits(app, env, node, wheel, path):
-    """Pin both out-of-range strftime differences separately from matching reports."""
+    """Keep strftime limits and the bare clock weekday difference outside matching reports."""
     import catalogue
     before = corpus.fingerprint(path)
     image = path.read_bytes()
@@ -522,6 +531,17 @@ def shifted_limits(app, env, node, wheel, path):
             if actual != [name, columns, [["2000-01", "00:00", "946684800"]]]:
                 raise ValueError(f"review pinned Turso shift boundary {name}: {actual}")
             print(f"Shift {name} · SQLite and RattleSQL {expected['rows']} · pyturso {VERSION} {actual[2]}")
+
+        # A leading weekday on a bare time uses the written hour in SQLite.
+        query = "SELECT date(stamp,?) AS friday FROM readings WHERE id=?"
+        params = ["weekday 5", 8]
+        expected, _ = catalogue.measure(app, env, node, db, path, image, query, params)
+        actual, = replay(wheel, image, [("friday", query, params)])
+        if not expected or expected["columns"] != ["friday"] or expected["rows"] != [["2000-01-07"]]:
+            raise ValueError(f"review SQLite weekday boundary: {expected}")
+        if actual != ["friday", ["friday"], [["1999-12-31"]]]:
+            raise ValueError(f"review pinned Turso weekday boundary: {actual}")
+        print(f"Friday · SQLite and RattleSQL {expected['rows']} · pyturso {VERSION} {actual[2]}")
     if corpus.fingerprint(path) != before or any(path.parent.glob(path.name + "-*")):
         raise ValueError("shift boundary snapshot changed")
 

@@ -743,6 +743,22 @@ class Functions(DatabaseCase):
         for arg in ("weekday", "weekday -1", "weekday 7", "weekday 1.5", "weekday 10", "weekday x"):
             self.cli(f"SELECT date(s,'{arg}') FROM t WHERE id<0", error=True)
 
+    def test_date_day_inputs(self):
+        stamps = [-1, 0, 0.49, 0.5, 2440587, 2440587.5, "2440587.5", "23:30-01:00",
+                  "00:30+01:00", "24:00", "24:59-03:00", "24:30+01:00", "2000-01-01 00:30+01:00",
+                  "9999-12-31 24:00", 5373484.49, 5373484.5, None, "bad"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(stamps)))
+        for day in range(7):
+            self.compare(f"SELECT id,date(s,'weekday {day}') FROM t ORDER BY id")
+        self.compare("SELECT id,date(s,'+1 day'),date(s,'-1 day'),date(s,'0 days') FROM t ORDER BY id",
+                     "SELECT date(s,'weekday 1'),count(*) FROM t GROUP BY 1 ORDER BY 1",
+                     "SELECT id FROM t WHERE date(s,'1 day')=date(2440588.5) ORDER BY id",
+                     "SELECT date('00:30+01:00','weekday 5'),date('00:30+01:00','0 days','weekday 5')")
+        self.cli("SELECT date(4797,'weekday 3')", error=True)
+        for mod in ("weekday 1", "1 day"):
+            for arg in ("'now'", "'00:00:00.1234'", "2440587.499999995"):
+                self.cli(f"SELECT date({arg},'{mod}')", error=True)
+
     def test_date_payment_terms(self):
         stamps = ["2024-01-01", "2024-01-01 24:00", "2024-03-01T00:30+01:00",
                   "2023-12-31T23:59-01:00", "0000-01-01", "9999-12-31", None]

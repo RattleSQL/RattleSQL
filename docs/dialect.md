@@ -314,8 +314,8 @@ On main, `SELECT date('2024-02-28', '+1 day')` returns `2024-02-29`.
 The same query in 1900 skips to March 1. Use a column, literal or bound
 `YYYY-MM-DD` with an optional whole day, hour, minute or second offset.
 Both singular and plural units accept either sign, with the same
-[limits as datetime()](#time-of-day). An hour, minute or second shift
-also accepts a bare clock reading or Julian day as input. So does `date(value)`.
+[limits as datetime()](#time-of-day). All four shifts and `date(value)`
+also accept a bare clock reading or Julian day as input.
 The 12 mixed input rows in `make turso-compare` include `date(2440587.5)`,
 which returns `1970-01-01`. Moving back one second crosses midnight.
 `date(2440587.5, '-1 second')` returns `1969-12-31`.
@@ -342,6 +342,17 @@ written day with `start of day`. Use these modifiers for grouping, not validatio
 RattleSQL accepts integers from 0 (Sunday) through 6 (Saturday). It rejects
 out-of-range arguments during preparation. At `2024-01-01 24:00` the UTC
 day is already Tuesday, so `weekday 1` returns January 8.
+A bare clock with `weekday N` as its first modifier uses the written hour
+on January 1, 2000. For example, `date('00:30+01:00','weekday 5')` returns
+January 7. Adding `'0 days'` before the weekday converts to UTC first and
+returns December 31, 1999. Pyturso 0.8.4 returns December 31 for the first
+query too. `make turso-compare` checks that difference separately from
+48 matching day and weekday rows and [four invoice rows](cli.md#julian-invoice-dates).
+
+For Julian day 4797, `weekday 3` gives January 12 in year −4699 in SQLite
+3.53.1 and January 19 in 3.45.1 and 3.46.1. RattleSQL refuses weekday
+calculations at these disputed negative century boundaries.
+
 The [Monday payment queries](cli.md#monday-payments) group Chinook into
 202 payment dates and list four invoices for December 8, 2025.
 The [14-day terms](cli.md#monday-payments-after-14-days) move those four

@@ -1194,6 +1194,20 @@ Invoices 350 and 351 arrived at midnight on March 31. Subtracting four
 hours puts them on Sunday's billing day. The next Monday is March 31.
 If the shifted timestamp already falls on Monday, `weekday 1` keeps it.
 
+### Julian invoice dates
+
+A calendar export gives Julian day 2460765, noon on Sunday, March 30,
+2025. Which invoices arrived on the following Monday?
+
+```sql
+SELECT InvoiceId, InvoiceDate FROM Invoice
+WHERE date(InvoiceDate) = date(2460765, 'weekday 1')
+ORDER BY InvoiceId;
+```
+
+Chinook returns invoices 350 and 351. On this Sunday, `'+1 day'`
+gives the same result. On a Monday, `'weekday 1'` keeps the original date.
+
 ### Invoice dates in UTC
 
 On main, `date(column)` accepts text beginning with YYYY-MM-DD. Add a

@@ -284,7 +284,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Keep the day and clock together through offset conversion. At hour 24 only explicit dates can retain
   days 1..28. Compare bare 24:00 with January 28 and 29 in test_strftime_timestamp.
   Compare %R and %T on SQLite 3.46+ in test_time_matrix and keep non-midnight events in clock_reports.
-  Route bare date() through clock_reading. Check test_date_clock_inputs. Apply whole-day shifts before checking the Julian range.
+  Route bare date() and day offsets through clock_reading. Check test_date_clock_inputs.
+  Apply whole-day shifts before checking the Julian range.
   Parse column shifts before filter bounds and keep the shift in key identity. Zero days still normalizes hour 24.
   For start of day, month or year preserve written fields until a nonzero zone forces UTC. Check test_date_periods.
   Check the next month before subtracting one day. December 9999 returns NULL in test_current_month_end.
@@ -294,7 +295,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Convert day and subday offsets to seconds before weekday selection. Check the intermediate range
   before advancing. Keep test_date_clock_weekday for shifts across midnight in either direction.
   Reject negative intermediate years for this chain. SQLite versions disagree in test_date_payment_terms.
-  Compute weekday from the normalized UTC day. Include same-day matches. Check test_date_weekday.
+  Compute weekday from the normalized UTC day, including same-day matches. Check test_date_weekday.
+  A leading weekday on a bare clock uses its written hour even with a zone. A preceding zero-day shift
+  forces UTC conversion. Keep both cases and the disputed Julian anchor in test_date_day_inputs.
   Keep the displayed hour separate for unmodified hour 24. Check test_date_timestamps and test_date_timestamp_shifts.
   Check test_date_matrix and test_date_days for leap centuries, short months and both Julian limits.
   Share text_filter_call between table and derived WHERE so both compare HH:MM:SS with BINARY ordering.
