@@ -10,11 +10,16 @@ Others have more SQL. A commit whose crash safety is proved is something we have
 [order of our writes](docs/transactions.md#any-commit-any-power-cut) now is. Go deep on that one path until
 someone can save a row with it. Then widen.
 
+**How we choose what to widen.** Let real applications tell us. Hundreds of hand-picked queries matched SQLite while
+v0.2.1 opened only 51 of the 116 tables that seven common tools create. One run of those tools showed it. Shadow mode
+does the same for every query. An application keeps running on SQLite, RattleSQL answers beside it, and we rank
+what it refused or got wrong. Users risk nothing, and "drop-in" becomes a number they can measure themselves.
+
 ## Now
 
 **M16 is active.** Change one row in a file SQLite made and keep it through a crash.
 Spend roughly 70% on that write path, 20% on proofs and [the Rattle Foundation](docs/foundation.md) and 10% on
-wrong answers. Add SQL syntax only when an application or an issue needs it, and name which.
+wrong answers. Add SQL syntax only when an application, an issue or the shadow list needs it, and name which.
 [v0.2.2](docs/release.md) is read-only. Keep the [writer](writer/README.md) and [crash tests](docs/transactions.md)
 on disposable files. Existing-file and receipt modes remain restricted to the canonical items fixture
 until journal recovery, same-size updates and locking pass and the owner approves a release.
@@ -27,13 +32,21 @@ SQLite on disposable copies. Kill at every step and compare both repairs with ma
 **Queue.** When the next action is done, move the top item up and make it concrete. Split anything too big for
 one run. Add a discovery where it belongs in the order. Skip an item only if it is blocked, and say by what.
 
-1. Allow an indexed column by editing that index in the same commit. Keep the other refusals.
-2. Take SQLite's locks around that update. Return busy to a live SQLite reader or writer, and let it win.
+1. Build shadow mode in Python, outside the engine. `import rattlesql.shadow as sqlite3` returns SQLite's answer every
+   time. It also runs each SELECT on a private copy and records same, refused or different. Compare values, types and
+   column names, and order only under ORDER BY. An error in the shadow must never reach the application. Reports hold
+   query shapes and counts, never values, and stay on the machine. Test it on a live WAL database, since a serialized
+   copy is refused until `PRAGMA journal_mode = DELETE` runs on it. Test uncommitted changes and reuse of a copy.
+2. Run Django's own tests through it in a container. Commit the ranked list with versions, counts and the command.
+   Count queries that call Python functions separately. Fix every different answer first, then the refusal that
+   blocks the most queries. Add SQLAlchemy and Wagtail next. Repeat the run before each release.
+3. Allow an indexed column by editing that index in the same commit. Keep the other refusals.
+4. Take SQLite's locks around that update. Return busy to a live SQLite reader or writer, and let it win.
    Recheck the change counter under the lock. Extend make cursor-demo and test_existing.py.
-3. Offer it from Python as an experimental call on an existing file. Prepare v0.3 and ask the owner to release it.
-4. Add v0.2.2 to the [release comparison](tools/release_compare.py) with the digests in docs/release.md. Compare all
+5. Offer it from Python as an experimental call on an existing file. Prepare v0.3 and ask the owner to release it.
+6. Add v0.2.2 to the [release comparison](tools/release_compare.py) with the digests in docs/release.md. Compare all
    36 application requests, page visits and memory with the earlier releases, then update features.py and the
-   replay on coverage.html. Read the framework tables with real queries too, not only `SELECT *`.
+   replay on coverage.html.
 
 ## SQLite replacement gates
 
@@ -52,8 +65,9 @@ Passing a finite query set measures that workload alone. Track silent mismatches
   inject I/O failures and check that either complete state survives. Require exclusive ownership and recovery.
 - v0.6. Test concurrent readers, lock contention and live WAL interoperability with SQLite in both roles.
   Cover checkpoints with held snapshots, restart, busy handling and cancellation.
-- v0.7. Switch real applications by changing their driver. Compare migrations, query results, errors,
-  latency and peak memory on identical inputs. Publish a reproducible compatibility matrix.
+- v0.7. Switch real applications by changing their driver. Start with those where shadow mode refused nothing and
+  found no difference. Compare migrations, query results, errors, latency and peak memory on identical inputs.
+  Publish a reproducible compatibility matrix.
 - v1.0. Support a documented production workload with a stable API, recovery guarantees, upgrade tests
   and explicit limits. Track full SQLite API, extension and SQL compatibility separately.
 
