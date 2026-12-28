@@ -582,9 +582,14 @@ before applying an optional whole day, hour, minute or second shift.
 | 5373485 to 253402300799 | Unix seconds |
 | Outside these ranges | NULL |
 
+The table also applies to decimal integer strings. Both `'auto'` and
+`'unixepoch'` accept a leading sign, leading zeros and surrounding ASCII
+whitespace. For example, `' +005373484 '` names the last whole Julian day
+under `'auto'`. With `'unixepoch'` it names a second in March 1970.
+
 NULL stays NULL. RattleSQL accepts [timestamp text](#automatic-text-timestamps)
-and rejects REALs, BLOBs and numeric strings. A streaming query can return earlier rows before such
-an error. Discard those rows if the query fails.
+with `'auto'`. Both modifiers reject REALs, BLOBs and numeric strings with
+a decimal point or exponent. Discard any earlier rows if a streaming query fails.
 
 Outside the fixed sample, `make turso-compare` checks three Chinook queries
 (11 rows) and three mixed-unit queries (34 rows) against SQLite through
@@ -607,6 +612,8 @@ Outside the fixed sample, `make turso-compare` checks three [Chinook
 reports](cli.md#match-text-and-integer-timestamps) (363 rows) and four
 clock queries (31 rows) against SQLite through the CLI, Python, Node and
 pyturso 0.8.4. These include leap day at hour 24 and a zero-day shift.
+Three further Chinook queries bind integer strings (11 rows). Three queries
+read them from a TEXT column (24 rows), including both sides of the Julian cutoff.
 
 ### Time of day
 
@@ -614,8 +621,8 @@ With [`unixepoch`](cli.md#unix-seconds) as the only modifier, `date()`,
 `time()` and `datetime()` read integer seconds since 1970-01-01 UTC.
 With no modifiers, all three functions treat
 numbers as Julian days. In Unix mode, NULL and integers outside −210866760000
-through 253402300799 return NULL. The reader rejects text, REAL and BLOB
-inputs in Unix mode, including numeric strings.
+through 253402300799 return NULL. Unix mode accepts [decimal integer strings](#automatic-integer-timestamps)
+and rejects other text, REALs and BLOBs.
 
 For [delayed logs](cli.md#delayed-logs), `unixepoch()`, `datetime()`, `time()`,
 `date()` and `strftime()` allow one whole day, hour, minute or second shift

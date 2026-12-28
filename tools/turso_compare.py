@@ -354,6 +354,17 @@ def clock_reports(app, env, node, wheel, music, path):
     if check(app, env, node, wheel, "Billing days", music, billing_days) != 356:
         raise ValueError("changed billing day results")
 
+    text_invoices = [
+        ("epoch", "SELECT InvoiceId,InvoiceDate FROM Invoice WHERE datetime(InvoiceDate)=datetime(?,?) "
+         "ORDER BY InvoiceId", ["1743379200", "auto"]),
+        ("noon", "SELECT InvoiceId,InvoiceDate FROM Invoice WHERE datetime(InvoiceDate)=datetime(?,?,?) "
+         "ORDER BY InvoiceId", ["2460766", "auto", "-12 hours"]),
+        ("month", "SELECT InvoiceId,InvoiceDate FROM Invoice WHERE strftime(?,InvoiceDate)=strftime(?,?,?) "
+         "ORDER BY InvoiceId", ["%Y-%m", "%Y-%m", "+01743379200", "unixepoch"]),
+    ]
+    if check(app, env, node, wheel, "Text invoices", music, text_invoices) != 11:
+        raise ValueError("changed integer text invoice matches")
+
     auto_receipts = [
         ("match", "SELECT InvoiceId,datetime(InvoiceDate,?) AS issued FROM Invoice "
          "WHERE datetime(InvoiceDate,?)=datetime(?,?) ORDER BY InvoiceId",
@@ -478,6 +489,9 @@ def clock_reports(app, env, node, wheel, music, path):
         db.executemany("INSERT INTO readings(stamp) VALUES(?)", [(s,) for s in days])
         db.execute("CREATE TABLE rollovers(id INTEGER PRIMARY KEY,stamp TEXT)")
         db.executemany("INSERT INTO rollovers(stamp) VALUES(?)", [(s,) for s in boundaries])
+        db.execute("CREATE TABLE imported(id INTEGER PRIMARY KEY,stamp TEXT)")
+        imported = ["-1", "0", "+02440588", "5373484", "5373485", " 1743379200 ", "253402300800", None]
+        db.executemany("INSERT INTO imported(stamp) VALUES(?)", [(s,) for s in imported])
         db.execute("CREATE TABLE mixed_units(id INTEGER PRIMARY KEY,stamp INTEGER)")
         units = [-210866760001, -210866760000, -1, 0, 1, 2440588, 2460766,
                  5373484, 5373485, 1711065600, 1743379200, 253402300799, 253402300800, None]
@@ -494,6 +508,15 @@ def clock_reports(app, env, node, wheel, music, path):
         db.execute("CREATE TABLE historical(id INTEGER PRIMARY KEY,stamp TEXT)")
         db.execute("INSERT INTO historical VALUES(1,'-0001-06-15 12:30:45')")
         db.commit()
+    integer_text = [
+        ("choose", "SELECT id,datetime(stamp,?) AS instant FROM imported ORDER BY id", ["auto"]),
+        ("seconds", "SELECT id,datetime(stamp,?,?) AS prior FROM imported ORDER BY id", ["unixepoch", "-1 second"]),
+        ("days", "SELECT id,julianday(stamp,?) AS jd,unixepoch(stamp,?) AS seconds FROM imported ORDER BY id",
+         ["auto", "auto"]),
+    ]
+    if check(app, env, node, wheel, "Integer text", path, integer_text) != 24:
+        raise ValueError("changed integer timestamp conversions")
+
     text_clocks = [
         ("dates", "SELECT id,date(stamp,?) AS day,datetime(stamp,?,?) AS issued FROM events ORDER BY id",
          ["auto", "auto", "subsec"]),

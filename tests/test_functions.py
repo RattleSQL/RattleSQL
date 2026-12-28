@@ -303,7 +303,7 @@ class Functions(DatabaseCase):
                      "SELECT id FROM t WHERE datetime(s,'unixepoch')<datetime(0,'unixepoch') ORDER BY id",
                      "SELECT datetime(max(s),'unixepoch') FROM t WHERE s<0",
                      "SELECT id,time(lag(s) OVER (ORDER BY id),'unixepoch') FROM t ORDER BY id")
-        for arg in ("'1'", "1.5", "x'31'", "'now'"):
+        for arg in ("'1.5'", "1.5", "x'31'", "'now'"):
             self.cli(f"SELECT time({arg},'unixepoch')", error=True)
         for args in ("'unixepoch','1 month'", "'start of day','unixepoch'"):
             self.cli(f"SELECT datetime(s,{args}) FROM t WHERE id<0", error=True)
@@ -330,7 +330,7 @@ class Functions(DatabaseCase):
             self.cli(f"SELECT id FROM t WHERE id<0 AND unixepoch(s,{modifiers})>0", error=True)
         self.cli("SELECT unixepoch(s,'unixepoch','+1 hour'),count(*) FROM t "
                  "GROUP BY unixepoch(s,'unixepoch','-1 hour')", error=True)
-        self.cli("SELECT unixepoch('0','unixepoch','+1 hour')", error=True)
+        self.compare("SELECT unixepoch('0','unixepoch','+1 hour')")
 
     def test_unixepoch_offsets(self):
         stamps = ["1969-12-31 23:59:59.999", "1970-01-01 00:01+01:00", "24:00",
@@ -390,6 +390,26 @@ class Functions(DatabaseCase):
             self.cli(f"SELECT strftime('%s',{arg})", error=True)
         self.cli("SELECT strftime('%s',s),count(*) FROM t GROUP BY strftime('%S',s)", error=True)
 
+    def test_integer_text_timestamps(self):
+        values = ["-9223372036854775809", "-210866760001", " -210866760000 ", "-1", "-0", "+0", "1",
+                  "\t+02440588\n", "\v5373484\f", "5373485", "  +1743379200\r", "253402300799",
+                  "253402300800", "+9223372036854775808", "9" * 500, "0" * 500 + "1", "1\0x", 1, None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(values)))
+        for base in ("auto", "unixepoch"):
+            for fn in ("date(", "time(", "datetime(", "unixepoch(", "julianday(", "strftime('%Y-%m-%d',",
+                       "strftime('%H:%M:%f',", "strftime('%s',"):
+                self.compare(f"SELECT id,{fn}s,'{base}'),{fn}s,'{base}','+1 hour'),"
+                             f"{fn}s,'{base}','-1 second') FROM t ORDER BY id")
+            self.compare(f"SELECT unixepoch(s,'{base}','subsec') FROM t ORDER BY id",
+                         f"SELECT date(s,'{base}') AS day,count(*) FROM t GROUP BY 1 ORDER BY 1",
+                         f"SELECT id,datetime(lag(s) OVER (ORDER BY id),'{base}') FROM t ORDER BY id")
+            for stamp in (".5", "0.", "+1E3", " 1e-2 "):
+                self.cli(f"SELECT datetime('{stamp}','{base}')", error=True)
+        self.compare("SELECT datetime('2025-03-31','auto')=datetime('+1743379200','auto'),"
+                     "datetime('123x','auto'),datetime('+','auto'),datetime(' ','auto')")
+        for stamp in ("2025-03-31", "1x", "+", ""):
+            self.cli(f"SELECT datetime('{stamp}','unixepoch')", error=True)
+
     def test_auto_text(self):
         # Pinned Turso time-with-auto, mixed with Unix seconds and Julian days.
         stamps = ["2025-12-12 16:30:00", "2023-12-31 24:00", "2024-02-30", "2024-02-29 24:00Z",
@@ -410,7 +430,7 @@ class Functions(DatabaseCase):
                      "SELECT id,time(lag(s) OVER (ORDER BY id),'auto') FROM t ORDER BY id",
                      "SELECT date('2024-02-30','auto'),time('2025-12-12 16:30:00','auto')")
         self.cli("SELECT date(s,'auto'),count(*) FROM t GROUP BY date(s,'auto','+0 days')", error=True)
-        for stamp in (" 123 ", "2440587.5", "+1e3", "00:00:00.1234", "-0200-03-01 01:00+01:00"):
+        for stamp in (" 123.0 ", "2440587.5", "+1e3", "00:00:00.1234", "-0200-03-01 01:00+01:00"):
             self.cli(f"SELECT datetime('{stamp}','auto')", error=True)
 
     def test_auto_integer(self):
@@ -432,7 +452,7 @@ class Functions(DatabaseCase):
                      "SELECT id,datetime(lag(s) OVER (ORDER BY id),'auto') FROM t ORDER BY id",
                      "WITH q AS (SELECT id,s FROM t) SELECT id FROM q WHERE date(s,'auto') IS NULL ORDER BY id")
         self.cli("SELECT date(s,'auto'),count(*) FROM t GROUP BY date(s,'unixepoch')", error=True)
-        for arg in ("'now'", "'subsec'", "'1711065600'", "5373484.5", "0.0", "x'31'"):
+        for arg in ("'now'", "'subsec'", "'1711065600.0'", "5373484.5", "0.0", "x'31'"):
             self.cli(f"SELECT datetime({arg},'auto')", error=True)
 
     def test_julian_modifier(self):
@@ -654,7 +674,7 @@ class Functions(DatabaseCase):
             self.cli(f"SELECT strftime('%H',s,'unixepoch'),count(*) FROM t GROUP BY {group}", error=True)
         for args in ("'%H',s,'automatic'", "'%H',s,'1.5 hours'", "'%H',s,'unixepoch','1.5 hours'", "'%m',s,'automatic'"):
             self.cli(f"SELECT strftime({args}) FROM t WHERE id<0", error=True)
-        for arg in ("'1'", "1.5", "x'31'"):
+        for arg in ("'1.5'", "1.5", "x'31'"):
             self.cli(f"SELECT strftime('%H',{arg},'unixepoch')", error=True)
 
     def test_strftime_unix_calendar(self):
@@ -713,7 +733,7 @@ class Functions(DatabaseCase):
                      "SELECT id FROM t WHERE date(s,'unixepoch')=date(0,'unixepoch') ORDER BY id",
                      "SELECT date(max(s),'unixepoch') FROM t WHERE s<0",
                      "SELECT id,date(lag(s) OVER (ORDER BY id),'unixepoch') FROM t ORDER BY id")
-        for arg in ("'1'", "1.5", "x'31'", "'now'"):
+        for arg in ("'1.5'", "1.5", "x'31'", "'now'"):
             self.cli(f"SELECT date({arg},'unixepoch')", error=True)
         for args in ("'unixepoch','1 month'", "'1 day','unixepoch'", "'unixepoch','weekday 1'"):
             self.cli(f"SELECT date(s,{args}) FROM t WHERE id<0", error=True)

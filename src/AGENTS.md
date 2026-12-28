@@ -272,7 +272,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Resolve auto per integer row before applying any shift. Days 0 through 5373484 take priority
   over Unix seconds. Check both cutoffs and mixed storage errors in test_auto_integer.
   Keep Unix seconds distinct from Julian days. Check the integer range before adding the epoch.
-  Exercise both i64 extremes in test_unixepoch_modifier and reject noninteger storage classes.
+  Exercise both i64 extremes in test_unixepoch_modifier. For auto and unixepoch, check the full
+  decimal token before parsing integer text. Distinguish overflow (NULL) from unsupported fractions
+  and exponents (errors) in test_integer_text_timestamps.
   Use clock_offset for time, datetime, unixepoch and strftime. Bound counts before scaling.
   For datetime with subsec alone, retain the written date even after day 28. A shift or nonzero zone
   forces conversion. Check February 30 and leap day at hour 24 in test_subsec.

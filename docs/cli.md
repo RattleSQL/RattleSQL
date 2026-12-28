@@ -1578,8 +1578,9 @@ WHERE datetime(InvoiceDate, 'auto') = datetime(1743379200, 'auto')
 ORDER BY InvoiceId;
 ```
 
-Invoices 350 and 351 return `2025-03-31 00:00:00`. Bind the log value
-as an integer. RattleSQL rejects numeric strings with `'auto'`.
+Invoices 350 and 351 return `2025-03-31 00:00:00`. Binding the string
+`'1743379200'` gives the same two invoices. If an export records noon as
+a Julian day, `datetime('2460766', 'auto', '-12 hours')` finds that midnight too.
 For [clock readings](dialect.md#automatic-text-timestamps), a nonzero
 zone offset converts the result to UTC. For example,
 `time('00:30+01:00', 'auto')` returns `23:30:00`.
@@ -1598,7 +1599,8 @@ ORDER BY InvoiceId;
 ```
 
 Invoices 350 and 351 both match midnight on March 31, 2025.
-Bind the timestamp as an integer. For just the clock reading,
+Bind integer seconds as a number or a decimal integer string.
+For just the clock reading,
 `time(-1, 'unixepoch')` returns `23:59:59`, one second before 1970.
 
 ### Delayed logs

@@ -131,15 +131,33 @@ fn clock_reading(cell: &Cell<'_>, mode: Reading, shift: Option<i64>) -> Check<Op
 
 type Civil = (i64, i64, i64);
 
-fn julian_number(s: &str) -> Check<Option<f64>> {
+fn numeric_timestamp(s: &str) -> Check<Option<&str>> {
     if ["now", "subsec", "subsecond"].iter().any(|name| s.eq_ignore_ascii_case(name)) {
         return Err("clock reads are unsupported");
     }
     let number = s.trim_matches(|c: char| c.is_ascii_whitespace() || c as u32 == 11);
     if !number.is_empty() && crate::scalar::decimal(number) == number.len() {
-        return Ok(Some(number.parse::<f64>().map_err(|_| "invalid Julian day")?));
+        return Ok(Some(number));
     }
     Ok(None)
+}
+
+fn integer_clock(n: i64, base: TimeBase, shift: Option<i64>) -> Option<(i64, i64, i64)> {
+    // As in Turso's auto_adjust_date, choose Julian days before applying any shift.
+    let instant = if base == TimeBase::Auto && (0..DAY_LIMIT).contains(&n) {
+        n * DAY
+    } else {
+        if !(-EPOCH..END_MS / 1000 - EPOCH).contains(&n) { return None; }
+        n + EPOCH
+    };
+    shifted_clock(instant, shift.unwrap_or(0), 0)
+}
+
+fn integer_text(number: &str, base: TimeBase, shift: Option<i64>) -> Check<Option<(i64, i64, i64)>> {
+    // numeric_timestamp already checked the complete decimal grammar. After
+    // excluding fractions and exponents, parse failure means overflow (SQL NULL).
+    if number.contains(['.', 'e', 'E']) { return Err("expected integer timestamp text"); }
+    Ok(number.parse::<i64>().ok().and_then(|n| integer_clock(n, base, shift)))
 }
 
 fn needs_millis(format: Clock) -> bool {
@@ -164,8 +182,9 @@ fn read_clock(cell: &Cell<'_>, mode: Reading, shift: Option<i64>,
         Cell::Blob(_) => return Err("time needs a date, a clock reading or a Julian day"),
         Cell::Text(text) => {
             let s = text.split('\0').next().unwrap_or("");
-            if let Some(number) = julian_number(s)? {
-                if auto_text { return Err("auto does not support numeric text"); }
+            if let Some(number) = numeric_timestamp(s)? {
+                if auto_text { return integer_text(number, TimeBase::Auto, offset); }
+                let number = number.parse::<f64>().map_err(|_| "invalid Julian day")?;
                 julian(number, offset, fractional)?
             } else {
                 let mut input = Input::new(s.as_bytes());
@@ -563,32 +582,27 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
                 };
                 read_clock(value, mode, delta, true, &mut written)?
             }
-            TimeBase::Unix | TimeBase::Auto => {
-                let Cell::Integer(n) = value else {
-                    return Err(if input == TimeBase::Auto { "auto requires an integer or timestamp text" }
-                               else { "unixepoch requires integer seconds" });
-                };
-                // As in Turso's auto_adjust_date, a valid Julian day takes priority
-                // over Unix seconds. Resolve the input before applying any shift.
-                let instant = if input == TimeBase::Auto && (0..DAY_LIMIT).contains(n) {
-                    *n * DAY
-                } else {
-                    // Check both i64 extremes before adding the epoch.
-                    if !(-EPOCH..END_MS / 1000 - EPOCH).contains(n) { return Ok(Value::Null); }
-                    *n + EPOCH
-                };
-                shifted_clock(instant, delta.unwrap_or(0), 0)
-            }
+            TimeBase::Unix | TimeBase::Auto => match value {
+                Cell::Integer(n) => integer_clock(*n, input, delta),
+                Cell::Text(s) => {
+                    let Some(number) = numeric_timestamp(s.split('\0').next().unwrap_or(""))? else {
+                        return Err("unixepoch requires integer seconds");
+                    };
+                    integer_text(number, input, delta)?
+                }
+                _ if input == TimeBase::Auto => return Err("auto requires an integer or timestamp text"),
+                _ => return Err("unixepoch requires integer seconds"),
+            },
             TimeBase::Julian => {
                 // Explicit Julian input never falls back to parsing an ISO date or bare time.
                 let number = match value {
                     Cell::Integer(n) => *n as f64,
                     Cell::Real(n) => *n,
                     Cell::Text(s) => {
-                        let Some(n) = julian_number(s.split('\0').next().unwrap_or(""))? else {
+                        let Some(n) = numeric_timestamp(s.split('\0').next().unwrap_or(""))? else {
                             return Ok(Value::Null);
                         };
-                        n
+                        n.parse::<f64>().map_err(|_| "invalid Julian day")?
                     }
                     Cell::Null => return Ok(Value::Null),
                     Cell::Blob(_) => return Err("julianday requires numeric input"),
