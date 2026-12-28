@@ -314,6 +314,9 @@ def parameter_cases(path):
             CREATE TABLE epochs(id INTEGER PRIMARY KEY, stamp INTEGER);
             INSERT INTO epochs(stamp) VALUES(-210866760001),(-210866760000),(-1),(0),(1),(2460083),
                 (1709164800),(253402300799),(253402300800),(NULL);
+            CREATE TABLE day_values(id INTEGER PRIMARY KEY, stamp REAL);
+            INSERT INTO day_values(stamp) VALUES(0.0),(2440587.49999999),(2440587.499999999),
+                (2460765.5),(2460765.75),(5373484.49999999),(5373484.5),(-0.25),(1743379200.25),(NULL);
             CREATE TABLE clocks(id INTEGER PRIMARY KEY, stamp);
             INSERT INTO clocks VALUES(1,'23:30:45-03:00'),(2,'01:30:45+03:00'),(3,'2026-11-19'),
                 (4,NULL),(5,'invalid'),(6,2460082),(7,2460082.2),(8,'12:00:00.123Z'),(9,'24:00');
@@ -1375,6 +1378,18 @@ def parameter_cases(path):
              [1, "unixepoch", "+1 hour"]),
             ("SELECT id FROM imported WHERE datetime(stamp,?)=datetime(?,?) ORDER BY id",
              ["auto", "2025-03-31", "auto"]),
+            ("WITH q AS (SELECT id,stamp FROM clocks WHERE id=7) SELECT id FROM q WHERE time(stamp,?) IS NULL",
+             ["auto"]),
+            ("SELECT id FROM clocks WHERE id=7 AND date(stamp,?) IS NULL", ["auto"]),
+            ("SELECT datetime(stamp,?) AS instant FROM clocks WHERE id=7", ["auto"]),
+            ("SELECT id,date(stamp,?),time(stamp,?,?),datetime(stamp,?,?) FROM day_values WHERE id<=? ORDER BY id",
+             ["auto", "auto", "+12 hours", "auto", "subsec", 6]),
+            ("SELECT id,julianday(stamp,?),unixepoch(stamp,?,?) FROM day_values WHERE id<=? ORDER BY id",
+             ["auto", "auto", "subsec", 6]),
+            ("SELECT date(stamp,?) AS day,count(*) FROM day_values WHERE id<=? GROUP BY 1 ORDER BY 1", ["auto", 6]),
+            ("SELECT id,datetime(lag(stamp,?) OVER (ORDER BY id),?) FROM day_values WHERE id<=? ORDER BY id",
+             [1, "auto", 6]),
+            ("SELECT id,datetime(stamp,?) FROM clocks ORDER BY id", ["auto"]),
             ("SELECT datetime(?,?) AS written,datetime(?,?,?) AS shifted,time(?,?) AS clock",
              ["2023-12-31 24:00", "auto", "2023-12-31 24:00", "auto", "+0 days", "00:30+01:00", "auto"]),
             ("SELECT id,date(stamp,?),time(stamp,?),datetime(stamp,?,?) FROM dates ORDER BY id",
@@ -3219,9 +3234,9 @@ def parameter_cases(path):
 # The storage class is only known while scanning. These statements
 # expose column names first and fail before delivering a single result row.
 DATA_ERRORS = [
-    ("WITH q AS (SELECT id,stamp FROM clocks WHERE id=7) SELECT id FROM q WHERE time(stamp,?) IS NULL", ["auto"], "id"),
-    ("SELECT id FROM clocks WHERE id=7 AND date(stamp,?) IS NULL", ["auto"], "id"),
-    ("SELECT datetime(stamp,?) AS instant FROM clocks WHERE id=7", ["auto"], "instant"),
+    ("WITH q AS (SELECT id,stamp FROM day_values WHERE id=7) SELECT id FROM q WHERE time(stamp,?) IS NULL", ["auto"], "id"),
+    ("SELECT id FROM day_values WHERE id=8 AND date(stamp,?) IS NULL", ["auto"], "id"),
+    ("SELECT datetime(stamp,?) AS instant FROM day_values WHERE id=9", ["auto"], "instant"),
     ("SELECT strftime(?,raw,?) AS day FROM sample WHERE id=2", ["%Y", "auto"], "day"),
     ("WITH q AS (SELECT id,stamp FROM clocks) SELECT id FROM q WHERE time(stamp,?) IS NULL", ["unixepoch"], "id"),
     ("SELECT id FROM dates WHERE date(stamp,?) IS NULL", ["unixepoch"], "id"),

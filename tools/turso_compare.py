@@ -354,6 +354,17 @@ def clock_reports(app, env, node, wheel, music, path):
     if check(app, env, node, wheel, "Billing days", music, billing_days) != 356:
         raise ValueError("changed billing day results")
 
+    real_invoices = [
+        ("midnight", "SELECT InvoiceId,InvoiceDate FROM Invoice WHERE datetime(InvoiceDate)=datetime(2460765.5,?) "
+         "ORDER BY InvoiceId", ["auto"]),
+        ("shift", "SELECT InvoiceId,InvoiceDate FROM Invoice WHERE datetime(InvoiceDate)=datetime(2460765.75,?,?) "
+         "ORDER BY InvoiceId", ["auto", "-6 hours"]),
+        ("month", "SELECT InvoiceId,InvoiceDate FROM Invoice WHERE strftime(?,InvoiceDate)=strftime(?,2460765.5,?) "
+         "ORDER BY InvoiceId", ["%Y-%m", "%Y-%m", "auto"]),
+    ]
+    if check(app, env, node, wheel, "REAL invoices", music, real_invoices) != 11:
+        raise ValueError("changed REAL Julian invoice matches")
+
     text_invoices = [
         ("epoch", "SELECT InvoiceId,InvoiceDate FROM Invoice WHERE datetime(InvoiceDate)=datetime(?,?) "
          "ORDER BY InvoiceId", ["1743379200", "auto"]),
@@ -489,6 +500,9 @@ def clock_reports(app, env, node, wheel, music, path):
         db.executemany("INSERT INTO readings(stamp) VALUES(?)", [(s,) for s in days])
         db.execute("CREATE TABLE rollovers(id INTEGER PRIMARY KEY,stamp TEXT)")
         db.executemany("INSERT INTO rollovers(stamp) VALUES(?)", [(s,) for s in boundaries])
+        db.execute("CREATE TABLE day_values(id INTEGER PRIMARY KEY,stamp REAL)")
+        days = [0.0, 0.25, 2440587.49999999, 2440587.499999999, 2440587.5, 2460765.75, 5373484.49999999, None]
+        db.executemany("INSERT INTO day_values(stamp) VALUES(?)", [(n,) for n in days])
         db.execute("CREATE TABLE imported(id INTEGER PRIMARY KEY,stamp TEXT)")
         imported = ["-1", "0", "+02440588", "5373484", "5373485", " 1743379200 ", "253402300800", None]
         db.executemany("INSERT INTO imported(stamp) VALUES(?)", [(s,) for s in imported])
@@ -508,6 +522,16 @@ def clock_reports(app, env, node, wheel, music, path):
         db.execute("CREATE TABLE historical(id INTEGER PRIMARY KEY,stamp TEXT)")
         db.execute("INSERT INTO historical VALUES(1,'-0001-06-15 12:30:45')")
         db.commit()
+    real_days = [
+        ("midnight", "SELECT id,datetime(stamp,?,?) AS instant FROM day_values ORDER BY id", ["auto", "subsec"]),
+        ("shift", "SELECT id,date(stamp,?,?) AS prior,time(stamp,?) AS clock FROM day_values ORDER BY id",
+         ["auto", "-1 second", "auto"]),
+        ("values", "SELECT id,julianday(stamp,?) AS jd,unixepoch(stamp,?) AS seconds FROM day_values ORDER BY id",
+         ["auto", "auto"]),
+    ]
+    if check(app, env, node, wheel, "REAL days", path, real_days) != 24:
+        raise ValueError("changed REAL Julian conversions")
+
     integer_text = [
         ("choose", "SELECT id,datetime(stamp,?) AS instant FROM imported ORDER BY id", ["auto"]),
         ("seconds", "SELECT id,datetime(stamp,?,?) AS prior FROM imported ORDER BY id", ["unixepoch", "-1 second"]),

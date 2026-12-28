@@ -433,6 +433,34 @@ class Functions(DatabaseCase):
         for stamp in (" 123.0 ", "2440587.5", "+1e3", "00:00:00.1234", "-0200-03-01 01:00+01:00"):
             self.cli(f"SELECT datetime('{stamp}','auto')", error=True)
 
+    def test_auto_real_julian(self):
+        # Pinned Turso date-with-auto-unixepoch-top switches units at 5373484.5.
+        # Bracket midnight with values that round to the last and first millisecond.
+        values = [0.0, 0.25, 0.5, 2440587.49999999, 2440587.499999999, 2440587.5,
+                  2440587.50000001, 2460765.5, 2460765.75, 5373484.0, 5373484.49999999,
+                  5373484.499999999, None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s REAL)", rows=list(enumerate(values)))
+        for fn in ("date(", "time(", "datetime(", "unixepoch(", "julianday(", "strftime('%Y-%m-%d',",
+                   "strftime('%H:%M:%f',", "strftime('%s',"):
+            self.compare(f"SELECT id,{fn}s,'AUTO'),{fn}s,'auto','+12 hours'),"
+                         f"{fn}s,'auto','-1 second') FROM t ORDER BY id")
+        self.compare("SELECT id,datetime(s,'auto','subsec'),unixepoch(s,'auto','subsec') FROM t ORDER BY id",
+                     "SELECT date(s,'auto') AS day,count(*) FROM t GROUP BY 1 ORDER BY 1",
+                     "SELECT id FROM t WHERE unixepoch(s,'auto')>=0 ORDER BY unixepoch(s,'auto'),id",
+                     "SELECT id,time(lag(s) OVER (ORDER BY id),'auto') FROM t ORDER BY id",
+                     "SELECT datetime(0.0,'auto'),datetime(2460765.5,'auto'),datetime(5373485,'auto')")
+        for arg in ("-0.001", "5373484.5", "1743379200.25", "2440587.499999994"):
+            self.cli(f"SELECT datetime({arg},'auto','-1 day')", error=True)
+        self.cli("SELECT julianday(2440587.500000006,'auto')", error=True)
+
+    def test_auto_real_milliseconds(self):
+        # Draw exact millisecond instants so decimal half-ties never enter the sample.
+        rng = random.Random(42)
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s REAL)",
+                    rows=[(i, rng.randrange(464269060800000) / 86400000) for i in range(10000)])
+        self.compare("SELECT id,julianday(s,'auto'),datetime(s,'auto','+1 second'),unixepoch(s,'auto','subsec'),"
+                     "strftime('%Y',s,'auto'),time(s,'auto','-90 minutes') FROM t ORDER BY id")
+
     def test_auto_integer(self):
         # Pinned Turso date-with-auto-julianday-top/bottom and the adjacent Unix seconds.
         values = [-(1 << 63), -210866760001, -210866760000, -1, 0, 1, 2440588, 2460766,
@@ -452,7 +480,7 @@ class Functions(DatabaseCase):
                      "SELECT id,datetime(lag(s) OVER (ORDER BY id),'auto') FROM t ORDER BY id",
                      "WITH q AS (SELECT id,s FROM t) SELECT id FROM q WHERE date(s,'auto') IS NULL ORDER BY id")
         self.cli("SELECT date(s,'auto'),count(*) FROM t GROUP BY date(s,'unixepoch')", error=True)
-        for arg in ("'now'", "'subsec'", "'1711065600.0'", "5373484.5", "0.0", "x'31'"):
+        for arg in ("'now'", "'subsec'", "'1711065600.0'", "5373484.5", "-0.5", "x'31'"):
             self.cli(f"SELECT datetime({arg},'auto')", error=True)
 
     def test_julian_modifier(self):
@@ -847,11 +875,13 @@ class Functions(DatabaseCase):
         self.compare("WITH q AS (SELECT id,time AS stamp FROM t ORDER BY id LIMIT 8 OFFSET 1) "
                      "SELECT id FROM q WHERE time(stamp) IS NULL OR time(stamp)>='22:30:45' ORDER BY id",
                      "SELECT id FROM (SELECT id,time FROM t) q WHERE time IS NULL")
-        # The NULL row is valid. A later REAL row must fail before count(*) returns.
-        self.assertIn("auto requires", self.cli(
-            "SELECT count(*) FROM (SELECT id,time FROM t) q WHERE time(time,'auto') IS NULL", error=True))
+        count = "SELECT count(*) FROM (SELECT id,time FROM t) q WHERE time(time,'auto') IS NULL"
+        self.compare(count)
         for arg in ("bad.time", "rowid", "time,'automatic'", "", "NULL", "1+time"):
             self.cli(f"SELECT id FROM (SELECT id,time FROM t) q WHERE time({arg}) IS NULL", error=True)
+        # A later Unix REAL must fail before count(*) returns, even after valid mixed rows.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,time)", rows=list(enumerate(clocks + [5373484.5])))
+        self.assertIn("auto requires", self.cli(count, error=True))
         for value in ("now", "subsec", "12:00:00.1234", b"12:00"):
             self.create("CREATE TABLE t(s)", rows=[(value,)])
             self.cli("SELECT count(*) FROM (SELECT s FROM t) q WHERE time(s) IS NULL", error=True)

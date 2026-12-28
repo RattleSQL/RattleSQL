@@ -232,6 +232,8 @@ def preview_probes(app, db):
     record("SELECT datetime(?,?) AS written,datetime(?,?,?) AS shifted,time(?,?) AS clock",
            ["2023-12-31 24:00", "auto", "2023-12-31 24:00", "auto", "+0 days", "00:30+01:00", "auto"],
            [("2023-12-31 24:00:00", "2024-01-01 00:00:00", "23:30:00")])
+    record("SELECT datetime(2460765.5,?) AS midnight,time(2460765.75,?,?) AS shifted,unixepoch(2440587.5,?) AS epoch",
+           ["auto", "auto", "-6 hours", "auto"], [("2025-03-31 00:00:00", "00:00:00", 0)])
     record("SELECT datetime(?,?) AS last_day,datetime(?,?) AS first_second,unixepoch(?,?) AS zero",
            [5373484, "auto", 5373485, "auto", 0, "auto"],
            [("9999-12-31 12:00:00", "1970-03-04 04:38:05", -210866760000)])

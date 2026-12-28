@@ -318,8 +318,10 @@ fn shifted_clock(instant: i64, delta_seconds: i64, millis: i64) -> Option<(i64, 
     Some((midnight / DAY, midnight % DAY, millis))
 }
 
+fn is_julian(n: f64) -> bool { (0.0..5373484.5).contains(&n) }
+
 fn julian(n: f64, offset: Option<i64>, fractional: bool) -> Check<Option<(i64, i64, i64)>> {
-    if !(0.0..5373484.5).contains(&n) { return Ok(None); }
+    if !is_julian(n) { return Ok(None); }
     // SQLite rounds the day to the nearest millisecond before dropping
     // fractional seconds. Allow for a last-bit difference in decimal input.
     let scaled = n * (DAY * 1000) as f64;
@@ -571,6 +573,7 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
     if matches!(value, Cell::Null) || matches!(modifier, Shift::Null) { return Ok(Value::Null); }
     if let Shift::InputClock(input, _, delta) | Shift::InputCalendar(input, _, delta) = modifier {
         let mut written = None;
+        let fractional = matches!(modifier, Shift::InputClock(_, f, _) if needs_millis(f));
         let reading = match input {
             // A bare auto modifier retains the written date and hour. Even
             // a zero shift forces normalization, so keep None distinct.
@@ -590,7 +593,13 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
                     };
                     integer_text(number, input, delta)?
                 }
-                _ if input == TimeBase::Auto => return Err("auto requires an integer or timestamp text"),
+                Cell::Real(n) if input == TimeBase::Auto => {
+                    // Choose the unit before rounding or shifting. SQLite treats the
+                    // upper endpoint as Unix seconds, which we only accept as integers.
+                    if !is_julian(*n) { return Err("auto requires a REAL in the Julian day range"); }
+                    julian(*n, delta, fractional)?
+                }
+                _ if input == TimeBase::Auto => return Err("auto does not support BLOB timestamps"),
                 _ => return Err("unixepoch requires integer seconds"),
             },
             TimeBase::Julian => {
@@ -607,7 +616,6 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
                     Cell::Null => return Ok(Value::Null),
                     Cell::Blob(_) => return Err("julianday requires numeric input"),
                 };
-                let fractional = matches!(modifier, Shift::InputClock(_, f, _) if needs_millis(f));
                 julian(number, delta, fractional)?
             }
         };

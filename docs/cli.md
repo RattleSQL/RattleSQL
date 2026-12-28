@@ -1566,6 +1566,22 @@ For example, `datetime(0, 'auto')` gives `-4713-11-24 12:00:00`, while
 `datetime(0, 'unixepoch')` gives `1970-01-01 00:00:00`. The same modifier
 can also read [timestamp text](#match-text-and-integer-timestamps).
 
+### Fractional Julian days
+
+A Julian day starts at noon. The fraction in 2460765.75 puts the clock
+at 06:00 UTC the next morning. Subtract six hours to find the invoices
+issued at midnight.
+
+```sql
+SELECT InvoiceId, InvoiceDate FROM Invoice
+WHERE datetime(InvoiceDate) = datetime(2460765.75, 'auto', '-6 hours')
+ORDER BY InvoiceId;
+```
+
+Invoices 350 and 351 match. Using `datetime(2460765.5, 'auto')` gives the
+same result. Pass a [REAL in range](dialect.md#automatic-julian-days)
+or use [julianday](#import-julian-days) for a decimal string.
+
 ### Match text and integer timestamps
 
 A log stores Unix seconds and Chinook stores invoice dates as text.

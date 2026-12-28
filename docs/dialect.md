@@ -588,13 +588,28 @@ whitespace. For example, `' +005373484 '` names the last whole Julian day
 under `'auto'`. With `'unixepoch'` it names a second in March 1970.
 
 NULL stays NULL. RattleSQL accepts [timestamp text](#automatic-text-timestamps)
-with `'auto'`. Both modifiers reject REALs, BLOBs and numeric strings with
-a decimal point or exponent. Discard any earlier rows if a streaming query fails.
+with `'auto'`. Both modifiers reject BLOBs and numeric strings with a decimal
+point or exponent. Discard any earlier rows if a streaming query fails.
 
 Outside the fixed sample, `make turso-compare` checks three Chinook queries
 (11 rows) and three mixed-unit queries (34 rows) against SQLite through
 the CLI, Python, Node and pyturso 0.8.4. The [engine tests](../tests/test_functions.py)
 also cover both signed integer extremes and shifts across the supported range.
+
+### Automatic Julian days
+
+With `'auto'`, a REAL from 0 up to but excluding 5373484.5 represents a
+Julian day. The reader chooses the unit before rounding to milliseconds or
+applying a shift. For example, `datetime(2460765.5, 'auto')` gives midnight
+on March 31, 2025. Use [explicit Julian input](#explicit-julian-input)
+for the string `'2460765.5'`. RattleSQL rejects REALs outside this interval
+and values too close to a [rounding boundary](#fractional-seconds).
+
+Outside the fixed sample, `make turso-compare` checks three [invoice
+queries](cli.md#fractional-julian-days) (11 rows) and three queries on
+stored REALs (24 rows) through the CLI, Python, Node and pyturso 0.8.4
+against SQLite. The [engine tests](../tests/test_functions.py) also
+compare 10,000 seeded millisecond instants across the Julian interval.
 
 ### Automatic text timestamps
 

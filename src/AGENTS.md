@@ -271,6 +271,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   None versus Some(0) in input shifts so an explicit zero normalizes hour 24. Check test_auto_text.
   Resolve auto per integer row before applying any shift. Days 0 through 5373484 take priority
   over Unix seconds. Check both cutoffs and mixed storage errors in test_auto_integer.
+  For auto on REALs, choose the unit before rounding. Reject Unix input at 5373484.5 and outside
+  the Julian interval. Keep the rounding guard and check test_auto_real_julian at midnight.
   Keep Unix seconds distinct from Julian days. Check the integer range before adding the epoch.
   Exercise both i64 extremes in test_unixepoch_modifier. For auto and unixepoch, check the full
   decimal token before parsing integer text. Distinguish overflow (NULL) from unsupported fractions
