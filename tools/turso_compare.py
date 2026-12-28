@@ -390,6 +390,18 @@ def clock_reports(app, env, node, wheel, music, path):
     if check(app, env, node, wheel, "Invoice exports", music, exports) != 10:
         raise ValueError("changed millisecond invoice exports")
 
+    receipts = [
+        ("issued", "SELECT InvoiceId,datetime(InvoiceDate,?) AS issued,time(InvoiceDate,?) AS clock "
+         "FROM Invoice WHERE datetime(InvoiceDate,?)=? ORDER BY InvoiceId",
+         ["subsec", "subsecond", "subsecond", "2025-03-31 00:00:00.000"]),
+        ("prior", "SELECT InvoiceId,datetime(InvoiceDate,?,?) AS prior FROM Invoice "
+         "WHERE strftime(?,InvoiceDate)=? ORDER BY InvoiceId", ["subsec", "-1 second", "%Y-%m", "2025-03"]),
+        ("daily", "SELECT time(InvoiceDate,?) AS clock,count(*) FROM Invoice GROUP BY 1 ORDER BY 1",
+         ["subsecond"]),
+    ]
+    if check(app, env, node, wheel, "Invoice subsec", music, receipts) != 10:
+        raise ValueError("changed subsecond receipts")
+
     stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "23:30-01:00",
               "24:00", "24:59:59Z", "00:30:15", "2024-02-29", None, "bad"]
     with closing(sqlite3.connect(path)) as db:
@@ -417,9 +429,19 @@ def clock_reports(app, env, node, wheel, music, path):
         db.executemany("INSERT INTO epochs(stamp) VALUES(?)", [(s,) for s in seconds])
         db.execute("CREATE TABLE boundary(id INTEGER PRIMARY KEY,prior TEXT,midnight TEXT)")
         db.execute("INSERT INTO boundary VALUES(1,'1969-12-31T23:59:59.999','1969-12-31 24:00')")
+        db.execute("CREATE TABLE written(id INTEGER PRIMARY KEY,stamp TEXT)")
+        db.executemany("INSERT INTO written(stamp) VALUES(?)",
+                       [("2024-02-29 24:00",), ("2024-02-30",), ("-0001-06-15 12:30:45",)])
         db.execute("CREATE TABLE historical(id INTEGER PRIMARY KEY,stamp TEXT)")
         db.execute("INSERT INTO historical VALUES(1,'-0001-06-15 12:30:45')")
         db.commit()
+    precise = [(fn, f"SELECT id,{fn}(stamp,?) AS label,{fn}(stamp,?,?) AS shifted "
+                "FROM ticks ORDER BY id", ["subsec", "+1 second", "subsecond"]) for fn in ("time", "datetime")]
+    precise.append(("epoch", "SELECT id,datetime(stamp,?,?) AS issued FROM epochs ORDER BY id",
+                    ["unixepoch", "subsec"]))
+    precise.append(("written", "SELECT id,datetime(stamp,?) AS issued FROM written ORDER BY id", ["subsec"]))
+    if check(app, env, node, wheel, "Subsecond clocks", path, precise) != 40:
+        raise ValueError("changed subsecond clocks")
     fractional = ("%f", "%H:%M:%f", "%Y-%m-%d %H:%M:%f", "%Y-%m-%dT%H:%M:%f",
                   "%Y-%m-%d %H:%M:%fZ", "%Y-%m-%dT%H:%M:%fZ")
     tick_labels = [(fmt, "SELECT id,strftime(?,stamp) AS label,strftime(?,stamp,?) AS shifted "

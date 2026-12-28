@@ -226,6 +226,9 @@ def preview_probes(app, db):
     record("SELECT date(?,?) AS day,date(?,?) AS period,date(?,?) AS early",
            ["00:30+01:00", "start of day", 2460766, "start of month", 0, "start of day"],
            [("2000-01-01", "2025-03-01", None)])
+    record("SELECT datetime(?,?) AS issued,time(?,?,?) AS clock",
+           ["2024-02-29 24:00", "subsec", "23:59:59.123", "subsecond", "+1 second"],
+           [("2024-02-29 24:00:00.000", "00:00:00.123")])
     record("SELECT strftime(?,?,?) AS issued,strftime(?,?) AS fraction",
            ["%Y-%m-%dT%H:%M:%fZ", "1969-12-31 23:59:59.999", "+1 second", "%f", "00:00:00.01"],
            [("1970-01-01T00:00:00.999Z", "00.010")])

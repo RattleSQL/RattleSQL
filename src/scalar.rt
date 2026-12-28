@@ -540,7 +540,7 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
                 let start = *next;
                 let shift = evaluate(t, params, next, state, depth+1, active)?;
                 if active {
-                    fmt = crate::time::unix_shift(fmt, shift)
+                    fmt = crate::time::second_modifier(fmt, shift)
                         .map_err(|e| crate::sql::operand_error(start, *next, e))?;
                 }
             }

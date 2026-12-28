@@ -390,6 +390,26 @@ class Functions(DatabaseCase):
             self.cli(f"SELECT strftime('%s',{arg})", error=True)
         self.cli("SELECT strftime('%s',s),count(*) FROM t GROUP BY strftime('%S',s)", error=True)
 
+    def test_subsec(self):
+        stamps = ["2023-05-18 15:30:45.123", "2024-01-15 12:30:45.123", "-0001-01-01 00:00:00.009",
+                  "24:00:00.02", "2024-02-28 24:59:59.999", "1969-12-31T23:59:59.999Z",
+                  "12:00:00.1+01:00", 0, 2459717.08070103, "bad", None, "9999-12-31 24:00",
+                  "2024-02-30", "2024-02-29 24:00", "2024-02-29 24:00+01:00"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(stamps)))
+        for fn in ("time", "datetime"):
+            self.compare(f"SELECT id,{fn}(s,'subsec'),{fn}(s,'SUBSECOND','+1 second'),"
+                         f"{fn}(s,'-90 minutes','SubSec') FROM t ORDER BY id",
+                         f"SELECT {fn}(s,'subsecond') AS clock,count(*) FROM t GROUP BY 1 ORDER BY 1",
+                         f"SELECT id FROM t WHERE {fn}(s,'subsec') IS NOT NULL ORDER BY id",
+                         f"SELECT {fn}(-1,'unixepoch','subsecond'),{fn}('24:00','subsec'),"
+                         f"{fn}('-0001-01-01','subsec','+0 days')")
+            for args in ("'subsec'", "'subsecond'", "'now','subsec'", "'12:00:00.9995','subsec'",
+                         "1,'subsec','unixepoch'", "1,'subsec','auto'", "1,'subsec','1.5 days'"):
+                self.cli(f"SELECT {fn}({args})", error=True)
+
+        # A table projection still needs a column input for each date function.
+        self.cli("SELECT datetime('2024-02-30','subsec'),datetime(s,'subsec') FROM t", error=True)
+
     def test_strftime_milliseconds(self):
         # Pinned Turso strftime-modifiers-valid-boundaries and strftime-julianday-2.
         stamps = ["2025-01-02T13:10:30.567", "23:59:59.999", "1969-12-31 23:59:59.001",

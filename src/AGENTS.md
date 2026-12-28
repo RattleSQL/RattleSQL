@@ -264,6 +264,8 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Keep Unix seconds distinct from Julian days. Check the integer range before adding the epoch.
   Exercise both i64 extremes in test_unixepoch_modifier and reject noninteger storage classes.
   Use clock_offset for time, datetime, unixepoch and strftime. Bound counts before scaling.
+  For datetime with subsec alone, retain the written date even after day 28. A shift or nonzero zone
+  forces conversion. Check February 30 and leap day at hour 24 in test_subsec.
   Pass both the normalized day and clock to render_calendar after a shift. Check test_strftime_calendar_shifts.
   Keep ShiftedClock separate from ClockLabel even at zero. Check test_strftime_clock_shifts for hour 24.
   Keep the output format and offset in the grouping key. Check test_time_offsets.

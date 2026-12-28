@@ -513,6 +513,24 @@ Unix timestamp queries (66 rows). The CLI, Python, Node and pyturso 0.8.4
 compare typed results with SQLite. The [engine tests](../tests/test_functions.py)
 also check all 1,000 millisecond values across a minute boundary.
 
+### Subsecond modifiers
+
+`time(value, 'subsec')` and `datetime(value, 'subsecond')` return text with
+three fractional digits. Either spelling works with either function.
+You can add one whole day, hour, minute or second shift in either order.
+For integer Unix seconds, put `'unixepoch'` first and precision second.
+Implicit clock reads, finer input precision and fractional `unixepoch()`
+results remain unsupported.
+
+With precision alone, SQLite retains the written date even after day 28.
+For example, `datetime('2024-02-29 24:00', 'subsec')` returns
+`2024-02-29 24:00:00.000`. Adding `'+0 seconds'` returns
+`2024-03-01 00:00:00.000`. A nonzero time zone offset also forces conversion.
+
+Outside the fixed sample, `make turso-compare` checks three [receipt
+queries](cli.md#subsecond-receipts) (10 rows) and four clock queries
+(40 rows) against SQLite through the CLI, Python, Node and pyturso 0.8.4.
+
 ### Time of day
 
 With [`unixepoch`](cli.md#unix-seconds) as the only modifier, `date()`,

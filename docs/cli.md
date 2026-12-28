@@ -1705,6 +1705,24 @@ SELECT strftime('%Y-%m-%dT%H:%M:%fZ', '1969-12-31 23:59:59.999', '+1 second');
 -- 1970-01-01T00:00:00.999Z
 ```
 
+### Subsecond receipts
+
+For a receipt with separate timestamp and clock fields, use either spelling
+of the [precision modifier](dialect.md#subsecond-modifiers).
+
+```sql
+SELECT InvoiceId, datetime(InvoiceDate, 'subsec') AS issued,
+       time(InvoiceDate, 'subsecond') AS clock
+FROM Invoice
+WHERE datetime(InvoiceDate, 'subsecond') = '2025-03-31 00:00:00.000'
+ORDER BY InvoiceId;
+```
+
+Invoices 350 and 351 show `00:00:00.000`. To keep a fractional part
+across midnight, try `time('23:59:59.123', 'subsec', '+1 second')`.
+It returns `00:00:00.123`. Always supply a timestamp. The reader rejects
+`time('subsec')` because it would read the system clock.
+
 ### Morning invoice notices
 
 Which notices go out at 9 am UTC for March 31? Chinook records invoices
