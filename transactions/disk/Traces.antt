@@ -2,6 +2,9 @@
 from Prim.Native.Nat use ℕ
 from RattleDisk.Disk use Bytes, Name, create, sync_file, sync_folder, truncate, unlink, write
 from RattleSqlDisk.Commit use commit, cut, put
+from RattleSqlDisk.Recover use piece, repair, trim
+from native.List use length
+from std.Option use some
 from std.List use [], ◌∷◌
 from std.Path use refl, ◌≡◌
 
@@ -41,6 +44,21 @@ split : (folder db log : ℕ) (journal : Name) (rest page1 page3 page5 page6 pag
         sync_folder folder ]
 split folder db log journal rest page1 page3 page5 page6 page7 = refl
 
+repair_split : (folder db : ℕ) (journal : Name) (old torn rest : Bytes)
+    → length old ≡ 20480 → length torn ≡ 28672
+    → repair folder db journal old [ (0, 4096), (8192, 4096), (16384, 4096) ] torn (some (217 ∷ rest))
+    ≡ [ write db 0 (piece old 0 4096),
+        write db 8192 (piece old 8192 4096),
+        write db 16384 (piece old 16384 4096),
+        truncate db 20480,
+        sync_file db,
+        unlink folder journal,
+        sync_folder folder ]
+repair_split folder db journal old torn rest before after = rw resized refl
+  where
+    resized : trim old torn ≡ [ cut 20480 ]
+    resized = rw (before, after) refl
+
 shrink : (folder db log : ℕ) (journal : Name) (rest page1 page2 page3 : Bytes)
     → commit folder db log journal 217 rest
         [ put 0 page1, put 4096 page2, put 8192 page3, cut 12288 ]
@@ -58,3 +76,22 @@ shrink : (folder db log : ℕ) (journal : Name) (rest page1 page2 page3 : Bytes)
         unlink folder journal,
         sync_folder folder ]
 shrink folder db log journal rest page1 page2 page3 = refl
+
+repair_shrink : (folder db : ℕ) (journal : Name) (old torn rest : Bytes)
+    → length old ≡ 28672 → length torn ≡ 12288
+    → repair folder db journal old [ (0, 4096), (4096, 4096), (8192, 4096), (12288, 4096), (16384, 4096), (20480, 4096), (24576, 4096) ] torn (some (217 ∷ rest))
+    ≡ [ write db 0 (piece old 0 4096),
+        write db 4096 (piece old 4096 4096),
+        write db 8192 (piece old 8192 4096),
+        write db 12288 (piece old 12288 4096),
+        write db 16384 (piece old 16384 4096),
+        write db 20480 (piece old 20480 4096),
+        write db 24576 (piece old 24576 4096),
+        truncate db 28672,
+        sync_file db,
+        unlink folder journal,
+        sync_folder folder ]
+repair_shrink folder db journal old torn rest before after = rw resized refl
+  where
+    resized : trim old torn ≡ [ cut 28672 ]
+    resized = rw (before, after) refl

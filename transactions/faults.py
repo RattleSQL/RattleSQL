@@ -120,12 +120,14 @@ def resize_calls(grow, index=False):
     ]
 
 
-def transcript(name, folder):
+def transcript(name, folder, saved=None):
     """Translate the successful persistence calls into disk actions, in observed order."""
     actions, edits, pages = [], [], []
     lines = (folder / "trace").read_text().splitlines()
     calls = [describe(line, folder) for line in lines]
     start = calls.index("openat journal")
+    if saved is not None:
+        start += 2  # open and pread of the existing journal, checked by attempt
     for call, line in zip(calls[start:], lines[start:]):
         result = int(line.rsplit(" = ", 1)[1].split("<")[0])
         if call == "openat journal":
@@ -137,7 +139,7 @@ def transcript(name, folder):
             crash.require(result == size, line)
             if target == "db":
                 crash.require(size == 4096 and offset % size == 0, line)
-                page = f"page{offset // size + 1}"
+                page = f"page{offset // size + 1}" if saved is None else f"(piece old {offset} {size})"
                 pages.append(page)
                 edits.append(f"put {offset} {page}")
                 actions.append(f"write db {offset} {page}")
@@ -157,6 +159,18 @@ def transcript(name, folder):
                                 "fsync db": "sync_file db", "unlinkat journal": "unlink folder journal"}[call])
     params = " ".join(pages)
     body = ",\n        ".join(actions)
+    if saved is not None:
+        old, torn, parts = saved
+        return f"""
+{name} : (folder db : ℕ) (journal : Name) (old torn rest : Bytes)
+    → length old ≡ {old} → length torn ≡ {torn}
+    → repair folder db journal old [ {parts} ] torn (some (217 ∷ rest))
+    ≡ [ {body} ]
+{name} folder db journal old torn rest before after = rw resized refl
+  where
+    resized : trim old torn ≡ [ cut {old} ]
+    resized = rw (before, after) refl
+"""
     return f"""
 {name} : (folder db log : ℕ) (journal : Name) (rest {params} : Bytes)
     → commit folder db log journal 217 rest
@@ -171,6 +185,9 @@ def commit_traces():
 from Prim.Native.Nat use ℕ
 from RattleDisk.Disk use Bytes, Name, create, sync_file, sync_folder, truncate, unlink, write
 from RattleSqlDisk.Commit use commit, cut, put
+from RattleSqlDisk.Recover use piece, repair, trim
+from native.List use length
+from std.Option use some
 from std.List use [], ◌∷◌
 from std.Path use refl, ◌≡◌
 """
@@ -191,9 +208,29 @@ from std.Path use refl, ◌≡◌
         prefix = calls[:calls.index("fsync db", len(SETUP))]
         with TemporaryDirectory(prefix="rattlesql-trace-") as tmp:
             folder = Path(tmp).resolve()
-            attempt(folder, "commit", batches.encode(rows, edits), prefix + FINISH, None)
+            args = batches.encode(rows, edits)
+            steps = attempt(folder, "commit", args, prefix + FINISH, None).stdout.decode().splitlines()
             text += transcript(name, folder)
             batches.compare(folder, batches.reference(rows, edits))
+        with TemporaryDirectory(prefix="rattlesql-repair-") as tmp:
+            folder = Path(tmp).resolve()
+            batches.interrupt(folder, "commit", args, steps, "synced")
+            peer = crash.fork(folder, "sqlite")
+            log = (folder / "transfer.db-journal").read_bytes()
+            old = int.from_bytes(log[16:20], "big") * 4096
+            image = (folder / "transfer.db").read_bytes()
+            torn = len(image)
+            replay = crash.replay(crash.journal_frame(image, log))
+            crash.require(replay.returncode == 0, replay.stderr)
+            crash.require(log[0] == 217 and old != torn, "expected published resize")
+            # Derive saved regions from the journal, independently of the writes.
+            numbers = [int.from_bytes(log[i:i+4], "big") for i in range(4096, len(log), 4104)]
+            parts = ", ".join(f"({(n-1)*4096}, 4096)" for n in numbers)
+            recovery = ["openat dir", "openat db", "fcntl db", *calls[len(prefix) + 1:]]
+            attempt(folder, "recover", args, recovery, None)
+            text += transcript("repair_" + name, folder, (old, torn, parts))
+            restored = batches.compare(folder, sorted(rows))
+            crash.require(replay.stdout == restored == batches.compare(peer, sorted(rows)), "repair differs from SQLite")
     return text
 
 
@@ -334,7 +371,7 @@ def main():
                            fromfile="disk/Traces.antt", tofile="observed calls")
     diff = "".join(changes)
     crash.require(not diff, diff)
-    print("Transfer, split and shrink matched the AnTT transcripts.")
+    print("Three commits and two repairs matched the AnTT transcripts.")
     resize_faults()
     resize_faults(index=True)
     queue_faults()

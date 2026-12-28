@@ -19,24 +19,19 @@ wrong answers. Add SQL syntax only when an application or an issue needs it, and
 on disposable files. Existing-file and receipt modes remain restricted to the canonical items fixture
 until journal recovery, same-size updates and locking pass and the owner approves a release.
 
-**Next action.** Recover any journal. `restore` in [recovery.rt](transactions/src/recovery.rt) needs the plan or a
-receipt today. Take the page size, page count and records from the journal itself and check every checksum
-first. Compare bytes with SQLite on journals that SQLite wrote, with one segment and several, on private
-copies of ordinary schemas. Run make crash-test crash-verify. Keep the calls and their order as they are.
+**Next action.** Rebuild one rowid leaf for a shorter or longer unindexed text value that still fits.
+Start in [update.rt](src/update.rt) and [test_update.py](transactions/test_update.py). Preserve the other cells,
+check the free space and refuse overflow or a split. Compare typed rows, integrity and untouched pages with
+SQLite on disposable copies. Kill at every step and compare both repairs with make crash-test crash-verify.
 
 **Queue.** When the next action is done, move the top item up and make it concrete. Split anything too big for
 one run. Add a discovery where it belongs in the order. Skip an item only if it is blocked, and say by what.
 
-1. Join two proofs. `journal_action` in [wire](wire/src/lib.rt) decides page by page what to save. `Enough` in
-   [Recover.antt](transactions/disk/Recover.antt) needs every changed byte saved. Prove that the plan it makes for
-   two page-aligned images meets `Fits` and `Enough`. Trace a growing and a shrinking repair as in Traces.antt.
-2. Save an edit of any length. [One value of the same size](docs/transactions.md#changing-a-file-that-sqlite-made)
-   already matches SQLite byte for byte. Rebuild the leaf when the size changes and still fits. Move cells, never
-   other rows' contents. Then allow an indexed column by editing that index in the same commit. Keep the refusals.
-3. Take SQLite's locks around that update. Return busy to a live SQLite reader or writer, and let it win.
+1. Allow an indexed column by editing that index in the same commit. Keep the other refusals.
+2. Take SQLite's locks around that update. Return busy to a live SQLite reader or writer, and let it win.
    Recheck the change counter under the lock. Extend make cursor-demo and test_existing.py.
-4. Offer it from Python as an experimental call on an existing file. Prepare v0.3 and ask the owner to release it.
-5. Add v0.2.2 to the [release comparison](tools/release_compare.py) with the digests in docs/release.md. Compare all
+3. Offer it from Python as an experimental call on an existing file. Prepare v0.3 and ask the owner to release it.
+4. Add v0.2.2 to the [release comparison](tools/release_compare.py) with the digests in docs/release.md. Compare all
    36 application requests, page visits and memory with the earlier releases, then update features.py and the
    replay on coverage.html. Read the framework tables with real queries too, not only `SELECT *`.
 

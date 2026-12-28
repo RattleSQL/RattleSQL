@@ -1,0 +1,97 @@
+-- A page plan supplies both hypotheses of recovery. The overlap decisions may
+-- be arbitrary: skipping a write cannot harm the old bytes. Whether those
+-- decisions produce the intended NEW image is a different question.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
+from RattleDisk.Disk use Bytes
+from RattleSqlDisk.Commit use Edit, cut, put
+from RattleSqlDisk.Recover use Covers, Enough, Fits, Saved, piece
+from native.Decide use dec_lt
+from native.List use drop, length, length-drop, length-take_of_le
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ◌≡◌
+
+pub record Plan (old : Bytes) : Type 0 where
+  pub saved : Saved
+  pub edits : List Edit
+  pub fits : Fits (length old) saved
+  pub enough : Enough old saved edits
+
+-- Growth writes only beyond the old end.
+grow : (old new : Bytes) (at count : ℕ) → length old ≤ at → Plan old
+grow old new at zero _ = record { saved = []; edits = []; fits = tt; enough = λ i lt. inr tt }
+grow old new at (suc count) le =
+    let rest = grow old new (at + 4096) count (omega le) in
+    record {
+      saved = rest.saved;
+      edits = put at (piece new at 4096) ∷ rest.edits;
+      fits = rest.fits;
+      enough = λ i lt. elim (rest.enough i lt) [
+        | inl covered ↦ inl covered
+        | inr untouched ↦ inr (inl (omega (le, lt)), untouched)
+      ]
+    }
+
+-- Shrink saves every page of the discarded suffix ahead of the single cut.
+abbrev suffix : ℕ → ℕ → Saved
+suffix at zero = []
+suffix at (suc n) = (at, 4096) ∷ suffix (at + 4096) n
+
+suffix_fits : (limit at n : ℕ) → limit ≡ at + n * 4096 → Fits limit (suffix at n)
+suffix_fits limit at zero _ = tt
+suffix_fits limit at (suc n) e =
+    (omega e, suffix_fits limit (at + 4096) n (omega e))
+
+suffix_covers : (at n i : ℕ) → at ≤ i → i < at + n * 4096 → Covers (suffix at n) i
+suffix_covers at zero i le lt = absurd (omega (le, lt))
+suffix_covers at (suc n) i le lt = elim (dec_lt i (at + 4096)) [
+  | yes here ↦ inl (le, here)
+  | no later ↦ inr (suffix_covers (at + 4096) n i (omega later) (omega lt))
+]
+
+shrink : (old : Bytes) (at n : ℕ) → length old ≡ at + n * 4096 → Plan old
+shrink old at n e = record {
+  saved = suffix at n;
+  edits = [ cut at ];
+  fits = suffix_fits (length old) at n e;
+  enough = λ i lt. elim (dec_lt i at) [
+    | yes before ↦ inr (before, tt)
+    | no after ↦ inl (suffix_covers at n i (omega after) (omega (e, lt)))
+  ]
+}
+
+-- Within the overlap, a write and its backup have the same extent.
+overlap : (old new : Bytes) (at : ℕ) → at + 4096 ≤ length old
+    → at + 4096 ≤ length new → Bool → Plan old → Plan old
+overlap old new at _ _ true rest = rest
+overlap old new at fits room false rest =
+    let width : length (piece new at 4096) ≡ 4096 =
+        length-take_of_le 4096 (drop at new) (rw (length-drop at new) (omega room)) in
+    record {
+      saved = (at, 4096) ∷ rest.saved;
+      edits = put at (piece new at 4096) ∷ rest.edits;
+      fits = (fits, rest.fits);
+      enough = λ i lt. elim (rest.enough i lt) [
+        | inl covered ↦ inl (inr covered)
+        | inr untouched ↦ elim (dec_lt i at) [
+          | yes before ↦ inr (inl before, untouched)
+          | no after ↦ elim (dec_lt i (at + 4096)) [
+            | yes here ↦ inl (inl (omega after, here))
+            | no past ↦ inr (inr (omega (width, past)), untouched)
+          ]
+        ]
+      ]
+    }
+
+walk : (old new : Bytes) (same : ℕ → Bool) (at a b : ℕ)
+    → length old ≡ at + a * 4096 → length new ≡ at + b * 4096 → Plan old
+walk old new same at zero b left right = grow old new at b (omega left)
+walk old new same at (suc a) zero left right = shrink old at (suc a) left
+walk old new same at (suc a) (suc b) left right =
+    overlap old new at (omega left) (omega right) (same at)
+      (walk old new same (at + 4096) a b (omega left) (omega right))
+
+pub page_plan : (old new : Bytes) (a b : ℕ) (same : ℕ → Bool)
+    → length old ≡ a * 4096 → length new ≡ b * 4096 → Plan old
+page_plan old new a b same left right = walk old new same 0 a b (omega left) (omega right)

@@ -349,8 +349,21 @@ through the last directory sync. The result must match [Traces.antt](../transact
 AnTT checks that each list equals `commit` for its page edits. The transfer writes
 three pages, the index split writes five and the shrink writes three before
 truncating to 12,288 bytes. The page contents and journal tail remain symbolic.
-The translation omits locks, reads and descriptor closes. It samples three executions
-and leaves the general link between the executable and the model open.
+The harness also kills the writer after the database sync and traces two repairs.
+Undoing the split takes seven pages back to five. Undoing the shrink takes three
+back to seven. The harness reads the saved page numbers from each journal,
+checks the calls against `repair` and compares the bytes from both the
+on-disk repair and [replay over stdin](#replay-a-captured-journal) with SQLite.
+The translation omits locks, reads and descriptor closes.
+
+[Plan.antt](../transactions/disk/Plan.antt) models the cases of
+[`journal_action`](../wire/src/lib.rt) for any two images of whole 4 KiB pages.
+Each saved range fits inside the old file (`Fits`). Every old byte a write or
+truncation can touch has a backup (`Enough`). Growth starts beyond the old
+bytes, replacements save the page they overwrite and shrink saves the entire
+discarded suffix. Skipping a page is safe for rollback even if the decision to
+skip was wrong. The proof leaves the intended new contents, journal decoding
+and the general link to the executable open.
 
 | Covered | Tested or open |
 | --- | --- |
@@ -386,7 +399,7 @@ Three limits to keep in mind.
   the journal can show the new database, and a power cut can then bring the journal back.
   The next repair restores the old one. Once the last sync has returned this cannot happen.
 - The list of calls is written by hand from `restore` in [recovery.rt](../transactions/src/recovery.rt).
-  The [strace check](#failed-system-calls) covers the transfer's repair.
+  The [strace check](#failed-system-calls) covers repairs after the transfer, split and shrink.
 - Our prototype [refuses](#torn-bytes) some torn drafts that this repair would discard. It leaves both
   files as they are.
 
@@ -716,7 +729,9 @@ changes them and the counters in the file header, then commits through the
 We ran each statement in SQLite too, on a copy, and compared the files. **All bytes
 are the same**, for more than 120 updates to flags, text and integers of every stored
 width. A kill at each of the 11 steps leaves the old file or the new one after SQLite
-reopens it. A live SQLite reader wins and the update returns busy. If the row already
+reopens it. At all five stops with a published journal, [replay over stdin](#replay-a-captured-journal)
+also returned the exact old bytes. Both unpublished drafts were refused without output.
+A live SQLite reader wins and the update returns busy. If the row already
 has the value, neither engine writes anything.
 
 Everything else is refused before the journal exists.
@@ -1044,6 +1059,32 @@ restores Titan but before it restores Europa. A standalone copy passes
 `integrity_check` with 70 + 70 credits. Reopening with the journal
 brings the total back to 100. [Try](https://rattlesql.dev/?cut=rollback#crash) the
 second crash and restart recovery yourself.
+
+### Replay a captured journal
+
+The experimental `journal-image` command reads two big-endian 32-bit byte
+counts, then the database and DELETE journal on stdin. It emits the restored
+image on stdout. It opens no paths and needs no old copy, edit plan or receipt.
+It validates all segments and checksums before replaying published records,
+discards growth and requires a published backup for every missing page.
+It checks records in a final disabled segment but never applies them.
+
+Run `make crash-test crash-verify`. [The test](../transactions/test_journal_image.py)
+kills SQLite after one flush, two flushes and growth at each power-of-two
+page size from 512 through 65,536 bytes. With SQLite 3.46.1 writing, all 24 images
+matched SQLite 3.53.1 recovery byte for byte and passed integrity checks. Three reads per image returned the
+same typed values and order across an indexed table and a WITHOUT ROWID table
+(72 comparisons, 120 rows). Separate cases restart a partial replay and
+restore three missing pages. Repacking the two published segments of a 4 KiB
+capture for eight sector sizes gave the same bytes in both engines. Changing
+a padding byte before the second header made RattleSQL refuse all eight.
+
+Use only complete, trusted pairs from a single transaction. SQLite checksums
+sample bytes and cannot identify a foreign pair or a whole missing segment.
+The adapter requires whole database pages, positive published record counts,
+power-of-two sectors from 512 through 65,536 bytes and at most 64 MiB each
+for the database, journal and result. WAL and super-journals are outside this
+experiment. The on-disk recovery restrictions above still apply.
 
 ## A thousand transactions on one file
 

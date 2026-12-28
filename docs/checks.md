@@ -12,8 +12,10 @@ Test new syntax beyond those cases with small fixtures. Retain the [91 corpus ch
 
 - `make counterexample` checks the [standalone decoder](../examples/varint/README.md) and
   replays both errors in the full reader. Use `make varint-case` to check only the small package.
-- `make fault-test disk-proof` compares three [Linux traces](transactions.md#any-commit-any-power-cut)
-  with the proved call order. The transfer, index split and shrink must agree.
+- `make fault-test disk-proof` checks [page coverage and call order](transactions.md#any-commit-any-power-cut).
+  Match three commits and two repairs against Linux traces, including both directions of resize.
+- `make crash-test crash-verify` replays [24 SQLite journals](transactions.md#replay-a-captured-journal)
+  over stdin. Compare restored bytes, integrity and typed reads. Require empty output on malformed input.
 
 ## Interfaces
 
@@ -59,7 +61,7 @@ Run `make wal-counterexample` to check the [exact frame boundary](https://rattle
 Run `make crash-test crash-verify` on contention changes. Maintain the release comparison below.
 
 Keep [M7 writes](transactions.md) isolated to disposable transfer and validated indexed fixtures.
-Recovery needs a known input or a receipt. The byte model assumes correct sync and replay.
+On-disk recovery needs a known input or a receipt. The byte model assumes correct sync and replay.
 [Try](https://rattlesql.dev/?cut=rollback#crash) two crashes or [the missing page](https://rattlesql.dev/flight.html).
 Use `make crash-replay` to [reopen 22 captures](transactions.md#replay-offline) with another SQLite.
 Keep `make crash-counterexample fault-test power-test` working when touching shared storage code.

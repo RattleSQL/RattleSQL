@@ -9,7 +9,9 @@ Run `make disk-proof`. It takes seconds and also works on an Apple silicon Mac.
   pins the checker and the model to one release. Move both together. Never copy or edit the model here.
 - `commit` is a list of calls written by hand from `persist` in [the writer](../src/main.rt). When persist changes,
   review the new trace before updating [Traces.antt](Traces.antt) from `faults.commit_traces()`.
-  Run `make fault-test disk-proof` to compare observed calls and check the three equalities.
+  Run `make fault-test disk-proof` to compare observed calls and check the five equalities.
+- Keep [Plan.antt](Plan.antt) in step with the cases of `journal_action` in [wire](../../wire/src/lib.rt).
+  A discarded page needs a backup even when there is no replacement write.
 - `repair` is written by hand from `restore` in [recovery.rt](../src/recovery.rt). Change both together. A journal
   parser has to deliver what `Fits` and `Enough` ask for: parts inside the old file that cover every changed byte.
 - `Held` is what holds at every point of both. Prove a new call by showing that it keeps `Held`.
