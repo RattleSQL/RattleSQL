@@ -34,6 +34,13 @@ impl Column {
     pub fn binary(&self) -> bool { self.collation == Some(Collation::Binary) }
 }
 
+// A declaration may spell any name as a string. FTS5 does so for its own tables.
+// SELECT must not, because there a string is a value.
+fn nm(t: &mut Tokens<'_>) -> Check<String> {
+    let quoted = t.rest.trim_start_matches(|c: char| c.is_ascii_whitespace()).starts_with('\'');
+    if quoted { t.literal() } else { t.name() }
+}
+
 // A type is any run of names. These words start a constraint instead.
 fn constraint(word: &str) -> bool {
     ["constraint", "not", "null", "primary", "unique", "check", "default", "collate", "references",
@@ -80,7 +87,7 @@ fn declared_type(t: &mut Tokens<'_>) -> Check<(bool, bool, bool, bool, bool)> {
 fn name_list(t: &mut Tokens<'_>) -> Check<()> {
     t.expect("(")?;
     loop {
-        t.name()?;
+        nm(t)?;
         if !t.eat(",") { break; }
     }
     t.expect(")")
@@ -88,11 +95,11 @@ fn name_list(t: &mut Tokens<'_>) -> Check<()> {
 
 // Referential actions affect writes, never the layout of existing records.
 fn references(t: &mut Tokens<'_>) -> Check<()> {
-    t.name()?;
+    nm(t)?;
     if t.rest.trim_start_matches(|c: char| c.is_ascii_whitespace()).starts_with('(') { name_list(t)?; }
     while t.eat("on") || t.eat("match") {
         // MATCH takes a name and has no effect in SQLite.
-        if t.eat("delete") || t.eat("update") {} else { t.name()?; continue; }
+        if t.eat("delete") || t.eat("update") {} else { nm(t)?; continue; }
         if t.eat("no") {
             t.expect("action")?;
         } else if t.eat("set") {
@@ -117,7 +124,7 @@ fn table_key(t: &mut Tokens<'_>, cols: &mut [Column], keys: &mut Vec<(usize, boo
     t.expect("key")?;
     t.expect("(")?;
     loop {
-        let name = t.name()?;
+        let name = nm(t)?;
         let mut selected = None;
         for i in 0..cols.len() {
             if cols[i].name.eq_ignore_ascii_case(&name) {
@@ -127,7 +134,7 @@ fn table_key(t: &mut Tokens<'_>, cols: &mut [Column], keys: &mut Vec<(usize, boo
         }
         let i = selected.ok_or("unknown column in primary key")?;
         if t.eat("collate") {
-            t.name()?;
+            nm(t)?;
             override_collation = true;
         }
         let desc = t.eat("desc");
@@ -295,7 +302,7 @@ fn default_value(t: &mut Tokens<'_>, real: bool, text: bool, blob: bool) -> Chec
 
 fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>,
           info: &mut Option<Vec<Info>>) -> Check<Column> {
-    let name = t.name()?;
+    let name = nm(t)?;
     let before_type = t.rest;
     let (integer, real, text, blob, decimal) = declared_type(t)?;
     let raw_type = spelling(before_type, t);
@@ -311,7 +318,7 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>,
     let mut not_null = false;
     let mut default = None;
     loop {
-        if t.eat("constraint") { t.name()?; }
+        if t.eat("constraint") { nm(t)?; }
         if t.eat("not") {
             t.expect("null")?;
             not_null = true;
@@ -343,7 +350,7 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>,
             references(t)?;
         } else if t.eat("collate") {
             // The last COLLATE constraint on the column wins.
-            collation = Collation::named(&t.name()?);
+            collation = Collation::named(&nm(t)?);
         } else if t.eat("unique") {
             required = true;
         } else if !t.eat("null") {
@@ -373,7 +380,7 @@ fn parse_table(ddl: &str, info: &mut Option<Vec<Info>>) -> Check<Table> {
     let mut t = Tokens { rest: ddl };
     t.expect("create")?;
     t.expect("table")?;
-    t.name()?;
+    nm(&mut t)?;
     t.expect("(")?;
     let mut cols = Vec::new();
     let mut keys = Vec::new();
@@ -381,7 +388,7 @@ fn parse_table(ddl: &str, info: &mut Option<Vec<Info>>) -> Check<Table> {
     // Bound the total bytes a short record can inherit across all columns.
     let mut remaining = 65536usize;
     loop {
-        if t.eat("constraint") { t.name()?; }
+        if t.eat("constraint") { nm(&mut t)?; }
         if t.eat("primary") {
             override_collation = table_key(&mut t, &mut cols, &mut keys)?;
         } else if t.eat("check") {
@@ -450,11 +457,11 @@ pub fn covering(ddl: &str, column: &str, descending: bool) -> Check<bool> {
     t.expect("create")?;
     t.eat("unique");
     t.expect("index")?;
-    t.name()?;
+    nm(&mut t)?;
     t.expect("on")?;
-    t.name()?;
+    nm(&mut t)?;
     t.expect("(")?;
-    if !t.name()?.eq_ignore_ascii_case(column) { return Ok(false); }
+    if !nm(&mut t)?.eq_ignore_ascii_case(column) { return Ok(false); }
     if t.eat("collate") { t.expect("binary")?; }
     if descending { t.expect("desc")?; } else { t.eat("asc"); }
     t.expect(")")?;

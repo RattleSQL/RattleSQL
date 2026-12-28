@@ -81,6 +81,27 @@ class AppSchemas(DatabaseCase):
                     opened += 1
         self.assertEqual(opened, 31)
 
+    def test_names_written_as_strings(self):
+        """FTS5 creates its tables this way, so a search index used to hide them."""
+        self.create("""CREATE TABLE 'search_data'('id' INTEGER PRIMARY KEY, block BLOB, 'it''s' TEXT,
+                         CONSTRAINT 'c' UNIQUE ('block'), FOREIGN KEY ('block') REFERENCES 'other'('x'));
+                       INSERT INTO search_data VALUES (1, x'00ff', 'a');""")
+        self.assertEqual(json.loads(self.cli("SELECT * FROM search_data")), [1, {"hex": "00ff"}, "a"])
+        self.assertEqual(json.loads(self.cli('SELECT "it\'s", id FROM search_data')), ["a", 1])
+        with closing(sqlite3.connect(self.file)) as db:
+            try:
+                db.execute("CREATE VIRTUAL TABLE notes USING fts5(title, body)")
+            except sqlite3.OperationalError:
+                self.skipTest("SQLite without FTS5")
+            db.execute("INSERT INTO notes VALUES ('Titan', 'a moon of Saturn')")
+            db.commit()
+            for name in ("data", "idx", "content", "docsize", "config"):
+                with self.subTest(name=name):
+                    sql = f"SELECT * FROM notes_{name}"
+                    expected = [[{"hex": v.hex()} if isinstance(v, bytes) else v for v in row] for row in db.execute(sql)]
+                    self.assertEqual([json.loads(line) for line in self.cli(sql).splitlines()], expected)
+        self.assertIn("root page", self.cli("SELECT * FROM notes", error=True))
+
     def test_foreign_key_clauses(self):
         for clause in ("", "ON DELETE CASCADE", "MATCH SIMPLE ON UPDATE SET NULL", "NOT DEFERRABLE", "DEFERRABLE",
                        "ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED", "NOT DEFERRABLE INITIALLY IMMEDIATE", "NOT NULL",

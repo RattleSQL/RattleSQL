@@ -12,5 +12,6 @@
   that hold the field don't need it. Run test_added_columns and make preview-upgrade.
 - Never add a type name to a list. SQLite takes the affinity from letters inside any name, with INT first.
   Only a bare INTEGER can alias the rowid. Compare values and typeof with tests/test_types.py.
+- Read names in a declaration with nm(), which also takes a string. FTS5 quotes its own tables that way.
 - Skip stored CHECK expressions only inside balanced parentheses. Respect quoted delimiters and comments.
   Never skip a trailing clause that can change field layout, such as a generated column.

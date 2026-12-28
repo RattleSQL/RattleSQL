@@ -86,6 +86,7 @@ The CLI has no Python or SQLite runtime dependency.
 | `make membership` | Check both scans and peak RSS at the [subquery limit](docs/measurements.md#correlated-subqueries) |
 | `make footprint` | Measure CLI peak RSS on Linux with cc and SQLite dbstat |
 | `make projection` | Compare full and projected overflow reads with Linux strace |
+| `tools/frameworks.sh DIR` | Let Django, Rails, Laravel and others create databases, then compare them with `tools/frameworks.py` |
 | `make trace` | Check the reader's file calls with Linux strace |
 | `make disk-proof` | Check the [commit order proof](docs/transactions.md#any-commit-any-power-cut) in seconds. Also runs on an Apple silicon Mac |
 | `make check-graph` | Check Bazel dependencies for all four consumers without compiling them |

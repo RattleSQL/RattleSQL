@@ -42,3 +42,5 @@ Read the notes for the area you change. Keep local details there and shared rule
 - [Chinook, application workloads and recorded results](catalogue.md)
 - [Corpus, SQL sample and pinned Turso comparisons](turso.md)
 - [Release comparisons, SDK packaging, upgrades and benchmarks](package.md)
+- [frameworks.sh](frameworks.sh) installs current packages from the network and runs their code. Use a disposable
+  container. Record the versions beside any count, since a new release can change its schema.

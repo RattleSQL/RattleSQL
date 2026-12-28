@@ -4425,6 +4425,11 @@ rattlesql copy.db 'SELECT AlbumId,score FROM Album WHERE ArtistId=1 ORDER BY Alb
 The first album predates the column. The second has an explicit NULL.
 Physical inspection with `--scan` shows the fields actually present.
 
+Do tables from ordinary frameworks open? On 28 December 2026 we let Django 6.0 with Wagtail 8.1,
+Rails 8.1, Laravel 13, SQLAlchemy 2.1, Peewee 4.5, Sequelize 6.37 and Optuna 5.1 create their own
+databases. All 116 tables matched SQLite 3.46.1 on every row. v0.2.1 opened 51 of them.
+[The scripts](../tools/frameworks.sh) install the current versions, so counts can change.
+
 Any column type name works, as in SQLite. `BOOL`, `UUID` and `TIMESTAMP` get
 numeric affinity and `VARCHAR(255)` text, from the
 [letters in the name](https://sqlite.org/datatype3.html#determination_of_column_affinity).
