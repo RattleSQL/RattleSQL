@@ -28,7 +28,7 @@
       "name": "Save changes",
       "detail": "Create tables, add, edit and delete rows",
       "works": [1, "Prototype"],
-      "tested": [1, "Reopened in SQLite"],
+      "tested": [1, "Same bytes as SQLite"],
       "proved": [0, "Not yet"]
     },
     {
