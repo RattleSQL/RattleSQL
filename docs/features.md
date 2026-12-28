@@ -1,6 +1,8 @@
 # 24 SQLite reads
 
-Each square in the [README](../README.md) corresponds to one statement below, in order.
+![Matches out of 24 for each release, main, Turso and SQLite](../.github/reads.svg)
+
+Each square corresponds to one statement below, in order. [Try them](https://rattlesql.dev/coverage.html#releases).
 A match requires identical values, storage types and row order. A refusal returns an error
 without rows. Unexpected output fails the run. SQLite supplies the reference for every row.
 

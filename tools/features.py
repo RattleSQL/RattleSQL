@@ -189,7 +189,8 @@ def chart(results):
 
 def report(results):
     lines = ["# 24 SQLite reads", "",
-             "Each square in the [README](../README.md) corresponds to one statement below, in order.",
+             "![Matches out of 24 for each release, main, Turso and SQLite](../.github/reads.svg)", "",
+             "Each square corresponds to one statement below, in order. [Try them](https://rattlesql.dev/coverage.html#releases).",
              "A match requires identical values, storage types and row order. A refusal returns an error",
              "without rows. Unexpected output fails the run. SQLite supplies the reference for every row.", "",
              "These examples cover one small database. A match says nothing about other forms of the same",
@@ -223,25 +224,9 @@ def report(results):
     return "\n".join(lines + ["```", ""])
 
 
-def readme(original, results):
-    start, end = "<!-- reads -->", "<!-- /reads -->"
-    if original.count(start) != 1 or original.count(end) != 1 or original.index(start) >= original.index(end):
-        raise ValueError("missing or ambiguous README chart markers")
-    counts = " → ".join(str(len(CASES) - len(results[tag])) for tag in RELEASES)
-    alt = ", ".join(f"{tag} {24-len(refused)}/24" for tag, refused in results.items())
-    missing = [name for name, _ in CASES if name in results["main"]]
-    detail = "Open on main · " + ", ".join(missing) if missing else "One sample database. Reads only."
-    return (original.split(start)[0] + start + "\n"
-            f"Matches on [24 fixed reads](docs/features.md) · **{counts}** through {PATCH}. "
-            "[Explore the queries](https://rattlesql.dev/coverage.html#releases)\n\n"
-            f"![{alt}](.github/reads.svg)\n\n{detail}\n" + end + original.split(end)[1])
-
-
 def check(results, record=False):
-    intro = ROOT / "README.md"
     for path, content in [(ROOT / ".github/reads.svg", chart(results)), (ROOT / "docs/features.md", report(results)),
-                          (ROOT / "site/versions.json", replay(results)),
-                          (intro, readme(intro.read_text(encoding="utf-8"), results))]:
+                          (ROOT / "site/versions.json", replay(results))]:
         if record:
             path.write_text(content, encoding="utf-8")
         elif path.read_text(encoding="utf-8") != content:

@@ -45,8 +45,9 @@ Write for a person deciding whether to try RattleSQL. Lead with the goal, what s
 way to try it. State limits beside the claim. Use ordinary language and short links such as “Try”.
 Read the page aloud. Cut any sentence that could describe any database.
 
-**Keep the root README a one-minute read.** Aim for 250 words or fewer. `make context` flags drift.
-Before adding anything, decide what it replaces. A new milestone alone is no reason to edit the README.
+**Keep the root README a one-minute read.** Aim for 250 words or fewer outside its generated blocks.
+`make context` flags drift. Before adding anything, decide what it replaces. Releases and milestones never
+change its prose. Status comes from [progress.json](site/progress.json) through `make status`.
 
 - Show impact with a specific question, a surprising result and a way to reproduce it. Pick a small
   example someone can remember. Keep the version and comparison clear.
@@ -55,7 +56,7 @@ Before adding anything, decide what it replaces. A new milestone alone is no rea
 - Put comparisons, setup details and longer demos in docs or on the site. Keep build history, agent
   context and proof diagnostics out of public introductions. Avoid link lists and feature dumps.
 - Keep the [read comparison](docs/features.md) scoped to its 24 examples.
-  Update the README chart with `make features-record` when results change. Review the named differences,
+  Update its chart with `make features-record` when results change. Review the named differences,
   then run `make features`. Keep the SQL and fixture fixed across releases. Never infer a parity percentage.
 
 ## Where to work
@@ -73,7 +74,8 @@ Before adding anything, decide what it replaces. A new milestone alone is no rea
   This guide covers `site/` because Pages publishes that entire directory. Preserve the existing brand, domain,
   font license and Open Graph preview. Check both narrow and wide layouts, keyboard controls and live links.
   The home page states the goal and links to the latest release, so its copy stays the same between releases.
-  Record what changed in [progress.json](site/progress.json) instead. It feeds the only status table. Mark a cell
+  Record what changed in [progress.json](site/progress.json), then run `make status`. It feeds the one status
+  table on the site and in the README. Mark a cell
   2 for yes, 1 for partly or a prototype, 0 for not yet, and tie every level to a test or contract in docs.
   Keep scene.js decorative. The page has to work with its still image, without WebGL and with reduced motion.
   Confirm Pages deployment for site changes. See [browser checks](CONTRIBUTING.md#website). DNS and social settings need no changes for ordinary releases.

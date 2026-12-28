@@ -38,6 +38,20 @@ class ContextTests(unittest.TestCase):
             files.add(Path("tests/AGENTS.md"))
             self.assertEqual(list(context.check(files, plan)), [])
 
+    def test_readme_follows_the_progress_file(self):
+        report = {"release": "v9", "updated": "2026-12-05", "today": "It reads.",
+                  "rows": [{"name": "Save", "works": [2, "Yes"], "tested": [1, "Some"], "proved": [0, "Not yet"]}]}
+        page = "Intro\n<!-- today -->\nold\n<!-- /today -->\nWhy\n<!-- progress -->\n<!-- /progress -->\nEnd\n"
+        filled = context.status(page, report)
+        self.assertIn("> **In development.** It reads.", filled)
+        self.assertIn("| **Save** | ● Yes | ◐ Partly | ○ Not yet |", filled)
+        self.assertIn("As of v9, 5 December 2026.", filled)
+        self.assertNotIn("old", filled)
+        self.assertEqual(context.status(filled, report), filled)
+        self.assertEqual(context.written(filled), 3)
+        with self.assertRaisesRegex(ValueError, "progress"):
+            context.status("<!-- today --><!-- /today -->", report)
+
     def test_compaction_preserves_evidence_and_open_work(self):
         done = "- [x] M1. Shipped. [Evidence](README.md)\n"
         open_work = "- [ ] M2. Next.\n  - Keep me.\n"

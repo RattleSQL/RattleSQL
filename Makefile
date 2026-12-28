@@ -59,6 +59,10 @@ verify: proof
 context:
 	@python3 tools/context.py
 
+.PHONY: status
+status:
+	@python3 tools/context.py --status
+
 compact:
 	@python3 tools/context.py --compact
 

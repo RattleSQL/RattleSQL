@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="292" viewBox="0 0 760 292" role="img" aria-labelledby="t d">
+<title id="t">A payment interrupted by a power cut</title>
+<desc id="d">Titan has 70 credits and Europa has 30, so 100 in total. Titan pays 40 and the power goes out before Europa receives them. The file alone shows 30 and 30, so 40 credits are missing. When the database is opened again the journal undoes the payment and the balances are 70 and 30.</desc>
+<style>
+  text { font-family: "Helvetica Neue", Arial, sans-serif; fill: #ffecbc; }
+  .step { font-size: 23px; font-weight: 700; }
+  .sum { font-size: 66px; font-weight: 700; letter-spacing: -3px; }
+  .who { font-size: 20px; }
+  .note { font-size: 21px; font-weight: 700; }
+  @media (prefers-reduced-motion: no-preference) {
+    .cut { animation: cut 9s infinite; }
+    .back { animation: back 9s infinite; }
+    .pay { animation: pay 9s infinite; transform-origin: 281px 0; }
+    .undo { animation: undo 9s infinite; transform-origin: 529px 0; }
+  }
+  @keyframes cut { 0%, 12% { opacity: .22; } 20%, 100% { opacity: 1; } }
+  @keyframes back { 0%, 44% { opacity: .22; } 52%, 100% { opacity: 1; } }
+  @keyframes pay { 0%, 16% { transform: scaleX(2.3333); } 28%, 100% { transform: none; } }
+  @keyframes undo { 0%, 50% { transform: scaleX(.42857); } 62%, 100% { transform: none; } }
+</style>
+<defs>
+  <pattern id="gone" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><rect width="9" height="9" fill="#182043"/><rect width="2.5" height="9" fill="#3b4877"/></pattern>
+</defs>
+<rect width="760" height="292" rx="16" fill="#000621"/>
+<path d="M256 28V264M504 28V264" stroke="#26315a"/>
+<g>
+  <text class="step" x="32" y="50">Before</text>
+  <text class="sum" x="30" y="126">100</text>
+  <rect x="32" y="150" width="140" height="26" fill="#ff813b"/><rect x="172" y="150" width="60" height="26" fill="#80e6c7"/>
+  <text class="who" x="32" y="208">Titan 70</text><text class="who" x="232" y="208" text-anchor="end">Europa 30</text>
+  <text class="note" x="32" y="252">Titan pays 40</text>
+</g>
+<g class="cut">
+  <text class="step" x="281" y="50" style="fill:#ff813b">Power cut</text>
+  <text class="sum" x="279" y="126" style="fill:#ff813b">60</text>
+  <rect x="281" y="150" width="200" height="26" fill="url(#gone)"/>
+  <rect class="pay" x="281" y="150" width="60" height="26" fill="#ff813b"/><rect x="421" y="150" width="60" height="26" fill="#80e6c7"/>
+  <text class="who" x="281" y="208">Titan 30</text><text class="who" x="481" y="208" text-anchor="end">Europa 30</text>
+  <text class="note" x="281" y="252">40 are missing</text>
+</g>
+<g class="back">
+  <text class="step" x="529" y="50" style="fill:#80e6c7">Back on</text>
+  <text class="sum" x="527" y="126" style="fill:#80e6c7">100</text>
+  <rect x="529" y="150" width="200" height="26" fill="url(#gone)"/>
+  <rect class="undo" x="529" y="150" width="140" height="26" fill="#ff813b"/><rect x="669" y="150" width="60" height="26" fill="#80e6c7"/>
+  <text class="who" x="529" y="208">Titan 70</text><text class="who" x="729" y="208" text-anchor="end">Europa 30</text>
+  <text class="note" x="529" y="252">Payment undone</text>
+</g>
+</svg>

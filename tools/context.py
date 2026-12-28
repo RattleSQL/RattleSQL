@@ -1,5 +1,7 @@
 """Find scoped guides and check or compact the repo plan without building Rattle."""
 import argparse
+from datetime import date
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -34,6 +36,30 @@ def limits(text):
     for i, line in enumerate(lines, 1):
         if len(line) > 120:
             yield f"PLAN.md:{i} has {len(line)} characters, maximum 120."
+
+
+def status(readme, report):
+    """Fill the README's two generated blocks from site/progress.json, which also feeds the website."""
+    day = date.fromisoformat(report["updated"])
+    rows = ["| What SQLite does | Works | Matches SQLite | Proved |", "| --- | --- | --- | --- |"]
+    for row in report["rows"]:
+        # One word per cell keeps all four columns on a phone. The site has the detail.
+        cells = [("○ Not yet", "◐ Partly", "● Yes")[row[key][0]] for key in ("works", "tested", "proved")]
+        rows.append(f"| **{row['name']}** | " + " | ".join(cells) + " |")
+    note = (f"As of {report['release']}, {day.day} {day:%B %Y}. "
+            "[See what’s behind each answer](https://rattlesql.dev/#progress).")
+    blocks = {"today": f"> **In development.** {report['today']}", "progress": "\n".join([*rows, "", note])}
+    for name, block in blocks.items():
+        start, end = f"<!-- {name} -->", f"<!-- /{name} -->"
+        if readme.count(start) != 1 or readme.count(end) != 1 or readme.index(start) > readme.index(end):
+            raise ValueError(f"README.md needs one {start} and {end}, in that order.")
+        readme = readme.split(start)[0] + f"{start}\n{block}\n{end}" + readme.split(end)[1]
+    return readme
+
+
+def written(readme):
+    """The words a person maintains. The generated table has its own length."""
+    return len(re.sub(r"<!-- (\w+) -->.*?<!-- /\1 -->", "", readme, flags=re.S).split())
 
 
 def compact(text):
@@ -75,6 +101,7 @@ def check(files, plan):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compact", action="store_true", help="trim completed milestone details in PLAN.md")
+    parser.add_argument("--status", action="store_true", help="copy site/progress.json into README.md")
     parser.add_argument("paths", nargs="*", type=Path, help="repo-relative files to work on")
     args = parser.parse_args()
     if not (ROOT / PLAN).is_file():
@@ -87,6 +114,16 @@ def main():
     untracked = git_paths("ls-files", "--others", "--exclude-standard")
     files = {p for p in git_paths("ls-files", "--cached") | untracked if (ROOT / p).is_file()}
     errors = list(check(files, text))
+    intro = ROOT / "README.md"
+    readme = intro.read_text(encoding="utf-8")
+    try:
+        current = status(readme, json.loads((ROOT / "site/progress.json").read_text(encoding="utf-8")))
+    except ValueError as exc:
+        parser.error(str(exc))
+    if args.status:
+        intro.write_text(current, encoding="utf-8")
+    elif current != readme:
+        errors.append("README.md and site/progress.json disagree. Run make status and review the diff.")
     if errors:
         sys.exit("\n".join(errors))
     if text != original:
@@ -94,7 +131,7 @@ def main():
         print("Compacted PLAN.md. Review git diff -- PLAN.md.")
     lines = text.splitlines()
     print(f"PLAN.md · {len(lines)}/{LIMIT} lines · longest {max(map(len, lines))}/120 characters")
-    words = len((ROOT / "README.md").read_text(encoding="utf-8").split())
+    words = written(readme)
     if words > 250:
         print(f"README.md · {words} words. Aim for 250. Move details into docs and keep the strongest example.")
     if len(lines) >= 200:

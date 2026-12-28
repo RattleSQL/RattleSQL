@@ -144,6 +144,8 @@ that any one representation is faster.
 
 ## Checking the counters against Linux
 
+![The scan reads all 224 pages. The lookup reads only pages 1, 2 and 116.](../.github/page-map.svg)
+
 `make trace` runs the same [4 KiB fixture under strace](../tools/trace.py).
 It filters by database path and checks the page offsets and the byte counts
 returned by `read`. To use the checked binary after `make proof`, run
