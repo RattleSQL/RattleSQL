@@ -8,6 +8,7 @@ const END_MS: i64 = 464_269_060_800_000; // midnight after 9999-12-31
 
 #[derive(PartialEq, Clone, Copy)]
 pub enum Clock {
+    Fraction, FullFraction, DateFraction(bool, bool), // T separator and trailing Z
     SpaceHour, Hour12, SpaceHour12, UpperPeriod, LowerPeriod,
     Hour, Minute, Second, EpochSeconds, Short, Full, DateMinute, DateSecond, IsoSecond,
     Date, IntegerEpoch, Time, DateTime,
@@ -82,16 +83,17 @@ enum Reading {
     Calendar(Calendar),
 }
 
-fn clock_reading(cell: &Cell<'_>, mode: Reading, shift: Option<i64>) -> Check<Option<(i64, i64)>> {
+fn clock_reading(cell: &Cell<'_>, mode: Reading, shift: Option<i64>) -> Check<Option<(i64, i64, i64)>> {
     // An explicit zero normalizes hour 24. Epoch outputs always need the normalized instant.
     let offset = match mode {
         Reading::Display(Clock::EpochSeconds | Clock::IntegerEpoch) => Some(shift.unwrap_or(0)),
         _ => shift,
     };
+    let fractional = matches!(mode, Reading::Display(Clock::Fraction | Clock::FullFraction | Clock::DateFraction(_, _)));
     let reading = match cell {
         Cell::Null => None,
-        Cell::Integer(n) => julian(*n as f64, offset)?,
-        Cell::Real(n) => julian(*n, offset)?,
+        Cell::Integer(n) => julian(*n as f64, offset, fractional)?,
+        Cell::Real(n) => julian(*n, offset, fractional)?,
         Cell::Blob(_) => return Err("time needs a date, a clock reading or a Julian day"),
         Cell::Text(text) => {
             let s = text.split('\0').next().unwrap_or("");
@@ -100,7 +102,7 @@ fn clock_reading(cell: &Cell<'_>, mode: Reading, shift: Option<i64>) -> Check<Op
             }
             let number = s.trim_matches(|c: char| c.is_ascii_whitespace() || c as u32 == 11);
             if !number.is_empty() && crate::scalar::decimal(number) == number.len() {
-                julian(number.parse::<f64>().map_err(|_| "invalid Julian day")?, offset)?
+                julian(number.parse::<f64>().map_err(|_| "invalid Julian day")?, offset, fractional)?
             } else {
                 let mut input = Input::new(s.as_bytes());
                 let result = input.clock(matches!(mode, Reading::Weekday));
@@ -108,7 +110,8 @@ fn clock_reading(cell: &Cell<'_>, mode: Reading, shift: Option<i64>) -> Check<Op
                 if input.fine { return Err("time supports up to millisecond precision"); }
                 let converts_date = match mode {
                     Reading::Display(format) => matches!(format, Clock::EpochSeconds | Clock::IntegerEpoch |
-                        Clock::Date | Clock::DateTime | Clock::DateMinute | Clock::DateSecond | Clock::IsoSecond)
+                        Clock::Date | Clock::DateTime | Clock::DateMinute | Clock::DateSecond | Clock::IsoSecond |
+                        Clock::DateFraction(_, _))
                         && (offset.is_some() || !input.early_day || matches!(result, Some((_, _, false)))),
                     _ => true,
                 };
@@ -116,7 +119,7 @@ fn clock_reading(cell: &Cell<'_>, mode: Reading, shift: Option<i64>) -> Check<Op
                     return Err("SQLite versions disagree on this negative century date");
                 }
                 result.and_then(|(instant, seconds, _)| {
-                    if let Some(delta) = offset { return shifted_clock(instant, delta); }
+                    if let Some(delta) = offset { return shifted_clock(instant, delta, input.millis); }
                     if !(0..END_MS / 1000).contains(&instant) { return None; }
                     let mut jd = (instant + DAY / 2) / DAY;
                     // Hour 24 survives without a nonzero offset. Only an
@@ -126,7 +129,7 @@ fn clock_reading(cell: &Cell<'_>, mode: Reading, shift: Option<i64>) -> Check<Op
                         Reading::Calendar(Calendar::Day | Calendar::SpaceDay | Calendar::Date |
                             Calendar::Month | Calendar::YearMonth));
                     if keep_day && seconds >= DAY && input.early_day { jd -= 1; }
-                    Some((jd, seconds))
+                    Some((jd, seconds, input.millis))
                 })
             }
         }
@@ -138,11 +141,11 @@ fn clock_reading(cell: &Cell<'_>, mode: Reading, shift: Option<i64>) -> Check<Op
 fn epoch_seconds(jd: i64, n: i64) -> i64 { jd * DAY + n - DAY / 2 - EPOCH }
 
 fn clock_label(cell: &Cell<'_>, format: Clock, shift: Option<i64>, room: &mut usize) -> Check<Value> {
-    let Some((jd, n)) = clock_reading(cell, Reading::Display(format), shift)? else { return Ok(Value::Null); };
-    render_clock(format, jd, n, room)
+    let Some((jd, n, millis)) = clock_reading(cell, Reading::Display(format), shift)? else { return Ok(Value::Null); };
+    render_clock(format, jd, n, millis, room)
 }
 
-fn render_clock(format: Clock, jd: i64, n: i64, room: &mut usize) -> Check<Value> {
+fn render_clock(format: Clock, jd: i64, n: i64, millis: i64, room: &mut usize) -> Check<Value> {
     let (hour, minute, second) = (n / 3600, n / 60 % 60, n % 60);
     let label = match format {
         Clock::DateMinute => {
@@ -164,6 +167,15 @@ fn render_clock(format: Clock, jd: i64, n: i64, room: &mut usize) -> Check<Value
             let sep = if format == Clock::IsoSecond { 'T' } else { ' ' };
             format!("{:04}-{:02}-{:02}{}{:02}:{:02}:{:02}", year, month, day, sep, hour, minute, second)
         }
+        Clock::Fraction => format!("{:02}.{:03}", second, millis),
+        Clock::FullFraction => format!("{:02}:{:02}:{:02}.{:03}", hour, minute, second, millis),
+        Clock::DateFraction(iso, zulu) => {
+            let (year, month, day) = civil_date(jd);
+            let sep = if iso { 'T' } else { ' ' };
+            let suffix = if zulu { "Z" } else { "" };
+            format!("{:04}-{:02}-{:02}{}{:02}:{:02}:{:02}.{:03}{}",
+                    year, month, day, sep, hour, minute, second, millis, suffix)
+        }
         Clock::IntegerEpoch => return Ok(Value::Integer(epoch_seconds(jd, n))),
         Clock::EpochSeconds => epoch_seconds(jd, n).to_string(),
         Clock::Hour => format!("{:02}", hour),
@@ -184,29 +196,33 @@ fn render_clock(format: Clock, jd: i64, n: i64, room: &mut usize) -> Check<Value
     Ok(Value::Text(label))
 }
 
-fn shifted_clock(instant: i64, delta_seconds: i64) -> Option<(i64, i64)> {
+// All supported shifts are whole seconds. Carry the remainder without
+// scaling the shift or changing the floor used for pre-epoch timestamps.
+fn shifted_clock(instant: i64, delta_seconds: i64, millis: i64) -> Option<(i64, i64, i64)> {
     // clock_offset bounds the shift. It can bring an out-of-range
     // calendar timestamp back into SQLite's Julian interval.
     let shifted = instant + delta_seconds;
     if !(0..END_MS / 1000).contains(&shifted) { return None; }
     let midnight = shifted + DAY / 2;
-    Some((midnight / DAY, midnight % DAY))
+    Some((midnight / DAY, midnight % DAY, millis))
 }
 
-fn julian(n: f64, offset: Option<i64>) -> Check<Option<(i64, i64)>> {
+fn julian(n: f64, offset: Option<i64>, fractional: bool) -> Check<Option<(i64, i64, i64)>> {
     if !(0.0..5373484.5).contains(&n) { return Ok(None); }
     // SQLite rounds the day to the nearest millisecond before dropping
     // fractional seconds. Allow for a last-bit difference in decimal input.
     let scaled = n * (DAY * 1000) as f64;
-    if (scaled % 1000.0 - 999.5).abs() < 0.25 {
+    let distance = if fractional { scaled % 1.0 - 0.5 } else { scaled % 1000.0 - 999.5 };
+    if distance.abs() < 0.25 {
         return Err("Julian day too close to a rounding boundary");
     }
     let ms = (scaled + 0.5) as i64;
-    Ok(shifted_clock(ms / 1000, offset.unwrap_or(0)))
+    Ok(shifted_clock(ms / 1000, offset.unwrap_or(0), ms % 1000))
 }
 
 struct Input<'a> {
     bytes: &'a [u8],
+    millis: i64,
     fine: bool,
     early_day: bool,
     negative_century: bool,
@@ -214,7 +230,7 @@ struct Input<'a> {
 
 impl<'a> Input<'a> {
     fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes, fine: false, early_day: false, negative_century: false }
+        Self { bytes, millis: 0, fine: false, early_day: false, negative_century: false }
     }
 
     fn eat(&mut self, ch: u8) -> bool {
@@ -286,10 +302,15 @@ impl<'a> Input<'a> {
                 if self.eat(b'.') {
                     let mut digits = 0usize;
                     while matches!(self.bytes.first(), Some(b'0'..=b'9')) {
+                        if digits < 3 {
+                            self.millis = self.millis * 10 + i64::from(self.bytes[0] - b'0');
+                        }
                         self.bytes = &self.bytes[1..];
                         digits += 1;
                     }
                     if digits == 0 { return None; }
+                    if digits == 1 { self.millis *= 100; }
+                    if digits == 2 { self.millis *= 10; }
                     self.fine = digits > 3;
                 }
             }
@@ -441,9 +462,9 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
         // so even i64 extremes return NULL without overflow or float rounding.
         if !(-EPOCH..END_MS / 1000 - EPOCH).contains(seconds) { return Ok(Value::Null); }
         // Invalid Unix input cannot be rescued by a later shift.
-        let Some((jd, clock)) = shifted_clock(*seconds + EPOCH, delta) else { return Ok(Value::Null); };
+        let Some((jd, clock, millis)) = shifted_clock(*seconds + EPOCH, delta, 0) else { return Ok(Value::Null); };
         return match modifier {
-            Shift::UnixEpoch(format, _) => render_clock(format, jd, clock, room),
+            Shift::UnixEpoch(format, _) => render_clock(format, jd, clock, millis, room),
             Shift::UnixCalendar(field, _) => render_calendar(field, jd, clock, room),
             _ => Err("expected Unix timestamp format"),
         };
@@ -455,7 +476,7 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
     // calculations need the shifted clock as well as the resulting day.
     if let Shift::Calendar(field) | Shift::ShiftedCalendar(field, _) = modifier {
         let offset = match modifier { Shift::ShiftedCalendar(_, n) => Some(n), _ => None };
-        let Some((jd, clock)) = clock_reading(value, Reading::Calendar(field), offset)? else {
+        let Some((jd, clock, _)) = clock_reading(value, Reading::Calendar(field), offset)? else {
             return Ok(Value::Null);
         };
         return render_calendar(field, jd, clock, room);
@@ -465,7 +486,7 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
         let delta = match modifier { Shift::SecondsThenWeekday(n, _) => n, _ => 0 };
         let first = matches!(modifier, Shift::Weekday(_));
         let mode = if first { Reading::Weekday } else { Reading::Display(Clock::Date) };
-        let Some((jd, clock)) = clock_reading(value, mode, Some(delta))? else {
+        let Some((jd, clock, _)) = clock_reading(value, mode, Some(delta))? else {
             return Ok(Value::Null);
         };
         // SQLite 3.46 and 3.53 can choose different weeks after a shift
@@ -481,7 +502,7 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
         }
         let day = jd + weekday_distance(jd, target);
         if day * DAY + clock - DAY / 2 >= END_MS / 1000 { return Ok(Value::Null); }
-        return render_clock(Clock::Date, day, clock, room);
+        return render_clock(Clock::Date, day, clock, 0, room);
     }
     let s = match value {
         Cell::Text(text) => text.split('\0').next().unwrap_or(""),
@@ -494,7 +515,7 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
         if s.starts_with('-') && bytes.get(5) == Some(&b'-') {
             return Err("period starts require an unsigned ISO year");
         }
-        let Some((jd, _)) = clock_reading(value, Reading::Display(Clock::Date), Some(0))? else {
+        let Some((jd, _, _)) = clock_reading(value, Reading::Display(Clock::Date), Some(0))? else {
             return Ok(Value::Null);
         };
         // SQLite validates a bare clock and then clears both time and zone
@@ -558,7 +579,7 @@ fn period_date(jd: i64, modifier: Shift, room: &mut usize) -> Check<Value> {
         _ => return Err("expected calendar period"),
     };
     if result <= 0 || result * DAY - DAY / 2 >= END_MS / 1000 { return Ok(Value::Null); }
-    render_clock(Clock::Date, result, 0, room)
+    render_clock(Clock::Date, result, 0, 0, room)
 }
 
 // Julian day zero is Monday, SQLite weekday 1.

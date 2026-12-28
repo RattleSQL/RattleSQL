@@ -1684,6 +1684,27 @@ Invoices 350 and 351 both return `2025-03-31T01:30:00`. The filter
 compares whole minutes while the result includes seconds. A shift
 applies after conversion to UTC, even when it crosses midnight.
 
+### Millisecond exports
+
+Which invoices were issued exactly at midnight on March 31? Use `%f`
+for seconds with three fractional digits. Bind the same precision in the filter.
+
+```sql
+SELECT InvoiceId, strftime('%Y-%m-%dT%H:%M:%fZ', InvoiceDate) AS issued
+FROM Invoice
+WHERE strftime('%Y-%m-%d %H:%M:%f', InvoiceDate) = '2025-03-31 00:00:00.000'
+ORDER BY InvoiceId;
+```
+
+Invoices 350 and 351 both return `2025-03-31T00:00:00.000Z`.
+All 412 Chinook invoices have zero milliseconds. To see a nonzero
+fraction survive midnight, try a [one-second shift](dialect.md#fractional-seconds).
+
+```sql
+SELECT strftime('%Y-%m-%dT%H:%M:%fZ', '1969-12-31 23:59:59.999', '+1 second');
+-- 1970-01-01T00:00:00.999Z
+```
+
 ### Morning invoice notices
 
 Which notices go out at 9 am UTC for March 31? Chinook records invoices

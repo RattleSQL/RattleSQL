@@ -390,6 +390,33 @@ class Functions(DatabaseCase):
             self.cli(f"SELECT strftime('%s',{arg})", error=True)
         self.cli("SELECT strftime('%s',s),count(*) FROM t GROUP BY strftime('%S',s)", error=True)
 
+    def test_strftime_milliseconds(self):
+        # Pinned Turso strftime-modifiers-valid-boundaries and strftime-julianday-2.
+        stamps = ["2025-01-02T13:10:30.567", "23:59:59.999", "1969-12-31 23:59:59.001",
+                  "00:00:00.1+01:00", "24:00:00.02", "2024-02-28 24:59:59.999", "12:34",
+                  0, 2459717.08070103, "2459717.08070103", 1721059, "bad", None,
+                  "9999-12-31 23:59:58.999", "12:00:00.", "23:59:59.123bad", "00:00:00.007-02:00"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(stamps)))
+        for fmt in ("%f", "%H:%M:%f", "%Y-%m-%d %H:%M:%f", "%Y-%m-%dT%H:%M:%f",
+                    "%Y-%m-%d %H:%M:%fZ", "%Y-%m-%dT%H:%M:%fZ"):
+            self.compare(f"SELECT id,strftime('{fmt}',s),strftime('{fmt}',s,'+1 second'),"
+                         f"strftime('{fmt}',s,'-90 minutes') FROM t ORDER BY id",
+                         f"SELECT strftime('{fmt}',-1,'unixepoch'),strftime('{fmt}',0,'unixepoch','-1 second')",
+                         f"SELECT strftime('{fmt}',s),count(*) FROM t GROUP BY 1 ORDER BY 1")
+        self.compare("SELECT strftime('%Y-%m-%d %H:%M:%f',1,'-1 day'),strftime('%Y-%m-%d %H:%M:%fZ',2459717.08070103)",
+                     "SELECT id FROM t WHERE strftime('%f',s)='59.999' ORDER BY strftime('%H:%M:%f',s),id",
+                     "SELECT id,strftime('%f',lag(s) OVER (ORDER BY id)) FROM t ORDER BY id")
+        for arg in ("'now'", "'23:59:59.9995'", "2440587.500000006"):
+            self.cli(f"SELECT strftime('%f',{arg})", error=True)
+        for other in ("%S", "%H:%M:%f", "%Y-%m-%d %H:%M:%f"):
+            self.cli(f"SELECT strftime('%f',s),count(*) FROM t GROUP BY strftime('{other}',s)", error=True)
+
+    def test_strftime_fraction_digits(self):
+        rows = [(i, f"12:34:59.{i:03}") for i in range(1000)]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", rows=rows)
+        self.compare("SELECT id,strftime('%f',s),strftime('%H:%M:%f',s,'1 second'),"
+                     "strftime('%f',s,'-1 day') FROM t ORDER BY id")
+
     def test_strftime_display_fields(self):
         if sqlite3.sqlite_version_info < (3, 46):
             self.skipTest("SQLite 3.46 strftime formats")
@@ -913,7 +940,7 @@ class Functions(DatabaseCase):
                      "SELECT id,strftime('%m',s) AS period FROM t ORDER BY strftime('%Y',s),id LIMIT 3",
                      "SELECT strftime('%Y',max(s)) FROM t WHERE id<4",
                      "SELECT id FROM t WHERE strftime('%Y-%m',s)='2024-02' ORDER BY id")
-        for args in ("'%f',s", "s,s", "'%Y',s,'utc'", "'%y',s"):
+        for args in ("'%f%f',s", "s,s", "'%Y',s,'utc'", "'%y',s"):
             self.cli(f"SELECT strftime({args}) FROM t WHERE id<0", error=True)
         self.cli("SELECT strftime('%Y',s),count(*) FROM t GROUP BY strftime('%m',s)", error=True)
         self.cli("SELECT strftime('%Y','now')", error=True)

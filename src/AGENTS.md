@@ -282,6 +282,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   integer before shifting and the result afterward. Keep test_unixepoch_then_shift for both edges.
   Normalize hour 24 before rendering %s. Drop fractions before subtracting the epoch so the last
   millisecond of 1969 returns text "-1". Keep %s distinct from %S in test_strftime_epoch_seconds.
+  Carry milliseconds separately through whole-second shifts. For %f, check Julian rounding at each
+  half millisecond. For whole seconds only the last half millisecond of the second matters.
+  Keep test_strftime_milliseconds and test_strftime_fraction_digits across midnight and the Unix epoch.
   Share render_clock with time() for strftime clock fields. Keep %M (minutes) separate from %m (months).
   Parse the format before the value and unixepoch after it, including lag offsets. Keep the modifier
   in grouping keys to distinguish Unix seconds from Julian days. Check test_strftime_unixepoch.

@@ -377,9 +377,27 @@ def clock_reports(app, env, node, wheel, music, path):
     if check(app, env, node, wheel, "Invoice notices", music, notices) != 11:
         raise ValueError("changed invoice notice labels")
 
+    exports = [
+        ("issued", "SELECT InvoiceId,strftime(?,InvoiceDate) AS issued FROM Invoice "
+         "WHERE strftime(?,InvoiceDate)=? ORDER BY InvoiceId",
+         ["%Y-%m-%dT%H:%M:%fZ", "%Y-%m-%d %H:%M:%f", "2025-03-31 00:00:00.000"]),
+        ("cutoff", "SELECT InvoiceId,strftime(?,InvoiceDate,?) AS prior FROM Invoice "
+         "WHERE strftime(?,InvoiceDate)=? ORDER BY InvoiceId",
+         ["%Y-%m-%dT%H:%M:%f", "-1 second", "%Y-%m", "2025-03"]),
+        ("precision", "SELECT strftime(?,InvoiceDate) AS seconds,count(*) AS n FROM Invoice GROUP BY 1 ORDER BY 1",
+         ["%f"]),
+    ]
+    if check(app, env, node, wheel, "Invoice exports", music, exports) != 10:
+        raise ValueError("changed millisecond invoice exports")
+
     stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "23:30-01:00",
               "24:00", "24:59:59Z", "00:30:15", "2024-02-29", None, "bad"]
     with closing(sqlite3.connect(path)) as db:
+        ticks = ["2025-01-02T13:10:30.567", "23:59:59.999", "1969-12-31 23:59:59.001",
+                 "00:00:00.1+01:00", "24:00:00.02", "2024-02-28 24:59:59.999", "12:34",
+                 0, 2459717.08070103, "2459717.08070103", 1721059, "bad", None]
+        db.execute("CREATE TABLE ticks(id INTEGER PRIMARY KEY,stamp)")
+        db.executemany("INSERT INTO ticks(stamp) VALUES(?)", [(s,) for s in ticks])
         db.execute("CREATE TABLE events(id INTEGER PRIMARY KEY,stamp TEXT)")
         db.executemany("INSERT INTO events(stamp) VALUES(?)", [(s,) for s in stamps])
         boundaries = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "2020-12-31 23:59:59",
@@ -402,6 +420,16 @@ def clock_reports(app, env, node, wheel, music, path):
         db.execute("CREATE TABLE historical(id INTEGER PRIMARY KEY,stamp TEXT)")
         db.execute("INSERT INTO historical VALUES(1,'-0001-06-15 12:30:45')")
         db.commit()
+    fractional = ("%f", "%H:%M:%f", "%Y-%m-%d %H:%M:%f", "%Y-%m-%dT%H:%M:%f",
+                  "%Y-%m-%d %H:%M:%fZ", "%Y-%m-%dT%H:%M:%fZ")
+    tick_labels = [(fmt, "SELECT id,strftime(?,stamp) AS label,strftime(?,stamp,?) AS shifted "
+                    "FROM ticks ORDER BY id", [fmt, fmt, "+1 second"]) for fmt in fractional]
+    if check(app, env, node, wheel, "Millisecond ticks", path, tick_labels) != 78:
+        raise ValueError("changed fractional seconds")
+    unix_ticks = [(fmt, "SELECT id,strftime(?,stamp,?) AS label FROM epochs ORDER BY id",
+                   [fmt, "unixepoch"]) for fmt in fractional]
+    if check(app, env, node, wheel, "Unix ticks", path, unix_ticks) != 66:
+        raise ValueError("changed fractional Unix labels")
     display = ("%F", "%e", "%I", "%k", "%l", "%p", "%P")
     formats = [(fmt, "SELECT id,strftime(?,stamp) AS label,strftime(?,stamp,?) AS normalized "
                 "FROM events ORDER BY id", [fmt, fmt, "0 days"]) for fmt in display]

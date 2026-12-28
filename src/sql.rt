@@ -2921,6 +2921,11 @@ pub(crate) fn time_format(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut us
         Value::Text(m) if m == "%P" => Shift::ClockLabel(Clock::LowerPeriod),
         Value::Text(m) if m == "%M" => Shift::ClockLabel(Clock::Minute),
         Value::Text(m) if m == "%s" => Shift::ClockLabel(Clock::EpochSeconds),
+        Value::Text(m) if m == "%f" => Shift::ClockLabel(Clock::Fraction),
+        Value::Text(m) if m == "%H:%M:%f" => Shift::ClockLabel(Clock::FullFraction),
+        Value::Text(m) if matches!(m.as_str(), "%Y-%m-%d %H:%M:%f" | "%Y-%m-%d %H:%M:%fZ" |
+            "%Y-%m-%dT%H:%M:%f" | "%Y-%m-%dT%H:%M:%fZ") =>
+            Shift::ClockLabel(Clock::DateFraction(m.contains('T'), m.ends_with('Z'))),
         Value::Text(m) if m == "%S" => Shift::ClockLabel(Clock::Second),
         Value::Text(m) if m == "%H:%M" || m == "%R" => Shift::ClockLabel(Clock::Short),
         Value::Text(m) if m == "%H:%M:%S" || m == "%T" => Shift::ClockLabel(Clock::Full),

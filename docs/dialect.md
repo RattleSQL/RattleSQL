@@ -492,6 +492,27 @@ weeks and one invoice).
 Six ISO queries compare 624 rows across five groupings and the three
 invoices in 2020-W53. These include 202 distinct weeks and 354 dates.
 
+### Fractional seconds
+
+On main, `strftime('%f', '12:34:05.7')` returns the text `05.700`.
+Use `%H:%M:%f` for a clock reading. For a full timestamp use
+`%Y-%m-%d %H:%M:%f` or `%Y-%m-%dT%H:%M:%f`, each with an optional
+literal `Z` at the end. A nonzero zone converts the timestamp to UTC.
+Whole-second shifts keep the millisecond digits. Integer Unix seconds
+always give a fraction of `.000`.
+
+The reader rejects more than three fractional digits and fractional shifts.
+For these six formats it also rejects Julian inputs whose scaled value is
+less than 0.25 milliseconds from a half-millisecond boundary. Small decimal
+conversion differences there could change the last displayed digit.
+
+Outside the fixed workload, `make turso-compare` checks three
+[Chinook exports](cli.md#millisecond-exports) (10 rows), six queries
+on mixed inputs before and after a one-second shift (78 rows) and six
+Unix timestamp queries (66 rows). The CLI, Python, Node and pyturso 0.8.4
+compare typed results with SQLite. The [engine tests](../tests/test_functions.py)
+also check all 1,000 millisecond values across a minute boundary.
+
 ### Time of day
 
 With [`unixepoch`](cli.md#unix-seconds) as the only modifier, `date()`,
@@ -508,7 +529,7 @@ after `'unixepoch'`. The reader shifts the instant before choosing the
 must fall in range or the result is NULL. Further shifts and `auto` remain unsupported.
 
 [`strftime(format, seconds, 'unixepoch')`](cli.md#match-an-event-by-minute)
-uses the same integer limits. It accepts the twelve clock formats below
+uses the same integer limits. It accepts the [fractional formats](#fractional-seconds), the twelve clock formats below
 and `%Y-%m-%d %H:%M`, `%Y-%m-%d %H:%M:%S` and `%Y-%m-%dT%H:%M:%S`.
 All 18 [calendar formats](#invoice-labels) also accept Unix seconds.
 
