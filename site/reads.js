@@ -14,7 +14,7 @@
     el('field').textContent = sql;
     el('readout').dataset.mode = mode;
     el('readbytes').textContent = (100 + pages * 4096 + links * 4).toLocaleString('en-US');
-    el('via').textContent = '1,024 intermediate pages · ' + caption;
+    el('via').textContent = '1,024 intermediate pages, ' + caption;
     el('cost').textContent = '100-byte header + ' + pages.toLocaleString('en-US') + ' full pages'
       + (links ? ' + 1,024 four-byte links' : '');
   }

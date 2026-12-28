@@ -40,7 +40,7 @@ checks a proof that our decoder reads the right value and length for
 ## SQLite compatibility
 
 <!-- reads -->
-Matches on [24 fixed reads](docs/features.md) · **1 → 15 → 24** through v0.2.1. [Explore the queries](https://rattlesql.dev/#progress)
+Matches on [24 fixed reads](docs/features.md) · **1 → 15 → 24** through v0.2.1. [Explore the queries](https://rattlesql.dev/coverage.html#releases)
 
 ![v0.1.0 1/24, v0.2.0 15/24, v0.2.1 24/24, main 24/24, Turso 0.8.4 24/24, SQLite 24/24](.github/reads.svg)
 

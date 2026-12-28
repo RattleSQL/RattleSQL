@@ -172,11 +172,12 @@ def wal(page, url):
 def moons(page, url):
     visit(page, url + "#demo", ".example.scan")
     release = "https://github.com/RattleSQL/RattleSQL/releases/"
-    version = "v0.2.1"
     assert "drop-in replacement for SQLite" in " ".join(page.inner_text("h1").split())
-    assert page.locator(".hero .button").get_attribute("href") == release + "tag/" + version
+    # The home page follows the latest release so its copy survives the next one.
+    assert page.locator(f'.hero a[href="{release}latest"]').count() == 1
+    assert page.locator('.hero a[href="#progress"]').is_visible()
     sdk = "rattlesql-sdk-preview-linux-x86_64"
-    archive = f"{release}download/{version}/{sdk}.tar.gz"
+    archive = f"{release}latest/download/{sdk}.tar.gz"
     assert page.locator("#run p a[href*='/download/']").evaluate_all(
         "(links) => links.map(a => a.href)") == [archive, archive + ".sha256"]
     assert page.inner_text(".install code").startswith("sdk=" + sdk + "\n")
@@ -195,18 +196,75 @@ def moons(page, url):
     assert page.locator("#raw").is_checked()
 
 
+def middle(page, url):
+    """Compare the overflow demo with Java's 32-bit binary search for the last entry."""
+    def search(size, fixed):
+        low, high, step = 0, size - 1, 0
+        while True:
+            step += 1
+            total = low + high
+            wrapped = (total + 2**31) % 2**32 - 2**31
+            mid = low + (high - low) // 2 if fixed else int(wrapped / 2)
+            if mid < 0:
+                return f"Crash on step {step}", mid
+            if mid == size - 1:
+                return f"Found in {step} steps", mid
+            low = mid + 1
+
+    visit(page, url + "#why", "#fix:enabled")
+    for fixed in (False, True):
+        for size in (10, 1000, 10**6, 10**9, 1200 * 10**6):
+            press(page, f'[data-length="{size}"]')
+            verdict, mid = search(size, fixed)
+            assert verdict.startswith("Crash") == (size > 2**30 and not fixed)
+            assert page.inner_text("#verdict") == verdict, (size, fixed, page.inner_text("#verdict"))
+            assert page.inner_text("#list-size") == f"{size:,}"
+            assert page.locator("#ranges i").count() == int(verdict.split()[3 if mid < 0 else 2])
+            if mid < 0:
+                assert f"{mid:,}".replace("-", "−") in page.inner_text("#because")
+        assert page.locator("[data-result=fail]").count() == (not fixed)
+        press(page, "#fix")
+    press(page, "#length", "End")
+    assert page.inner_text("#list-size") == f"{2**31 - 1:,}" and "Crash" in page.inner_text("#verdict")
+
+
+def progress(page, url):
+    report = json.loads((SITE / "progress.json").read_text())
+    visit(page, url + "#progress", "#gates")
+    assert page.inner_text("#today") == report["today"]
+    assert report["release"] in page.inner_text("#as-of")
+    lines = page.locator("#gates tbody tr")
+    assert lines.count() == len(report["rows"])
+    for line, row in zip(lines.all(), report["rows"]):
+        assert line.locator("th").text_content() == row["name"] + row["detail"]
+        cells = [row[key] for key in ("works", "tested", "proved")]
+        assert line.locator("td").evaluate_all("(cells) => cells.map(c => c.className)") == [
+            ("none", "part", "full")[level] for level, _ in cells]
+        assert line.locator(".words").all_text_contents() == [words for _, words in cells]
+
+
+def still(browser, url):
+    """The artwork replaces the live scene for reduced motion and without scripts."""
+    for options in ({"reduced_motion": "reduce"}, {"java_script_enabled": False}):
+        page = browser.new_page(viewport={"width": 390, "height": 844}, **options)
+        page.goto(url, wait_until="load")
+        page.locator(".hero .planet").wait_for(state="visible")
+        assert page.locator("#space").count() == 0
+        page.close()
+
+
 def release_replay(page, url):
-    visit(page, url + "#progress", "#query-choice:enabled")
+    visit(page, url + "coverage.html#releases", "#query-choice:enabled")
     report = json.loads((SITE / "versions.json").read_text())
     queries = report["queries"]
     assert len(queries) == 24
-    assert page.locator("#progress .scores span").all_text_contents() == report["releases"]
+    assert page.locator("#releases .scores span").all_text_contents() == report["releases"]
     assert page.locator("#query-choice option").all_text_contents() == [q["name"] for q in queries]
     assert page.inner_text("#example-rows") == '["2024-02-29"]'
-    for version, strip in enumerate(page.locator("#progress .cells").all()):
+    for version, strip in enumerate(page.locator("#releases .cells").all()):
         expected = [q["matches"][version] for q in queries]
         assert strip.locator("i").evaluate_all("(cells) => cells.map(c => c.classList.contains('hit'))") == expected
-        assert page.locator("#progress .scores strong").nth(version).inner_text() == f"{sum(expected)} / 24"
+        assert page.locator("#releases .scores strong").nth(version).inner_text() == f"{sum(expected)} / 24"
     for i, query in enumerate(queries):
         press(page, "#query-choice", "Home" if i == 0 else "ArrowDown")
         assert page.locator("#example-sql").text_content() == query["sql"]
@@ -1263,12 +1321,12 @@ def coverage(page, url):
 
 
 def previous_demos(page, url):
-    visit(page, url, "#fault:enabled")
+    visit(page, url, "#fault")
     assert page.locator("header nav a").evaluate_all(
         "(links) => links.every(a => a.offsetHeight <= 1.5 * parseFloat(getComputedStyle(a).fontSize))")
-    press(page, '.hero a[href="#proof"]')
-    assert page.url == url + "#proof"
-    assert page.locator("#proof").evaluate("(panel) => panel.getBoundingClientRect().top < innerHeight")
+    press(page, '.hero a[href="#why"]')
+    assert page.url == url + "#why"
+    page.wait_for_function("document.getElementById('why').getBoundingClientRect().top < innerHeight / 2")
     press(page, ".bits summary")
     assert page.locator("#digits").is_visible()
     for name, result, good, broken in (("bit", '[-129, "Titan"]', "−1", "−129"), ("cursor", "[128, 0]", "42", "0")):
@@ -1281,6 +1339,7 @@ def previous_demos(page, url):
         press(page, "#fault")
         assert page.inner_text("#status") == "Checked reader"
         assert page.inner_text("#decoded") == good
+    visit(page, url + "blob.html", "#readbytes")
     for field, count in (("all", "4,206,692"), ("title", "8,292"), ("tail", "16,484")):
         press(page, f"[data-field={field}]")
         assert page.inner_text("#readbytes") == count
@@ -1302,6 +1361,8 @@ def main():
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             moons(page, url)
+            middle(page, url)
+            progress(page, url)
             release_replay(page, url)
             transfer(page, url)
             flight(page, url)
@@ -1309,8 +1370,9 @@ def main():
             previous_demos(page, url)
             coverage(page, url)
             assert not errors, errors
-            print(f"{width}px · moons, releases, transfer, rollback, flight log, WAL, decoder, page reads and coverage passed", flush=True)
+            print(f"{width}px · moons, overflow, progress, releases, transfer, rollback, flight log, WAL, decoder, page reads and coverage passed", flush=True)
             page.close()
+        still(browser, url)
         browser.close()
 
 

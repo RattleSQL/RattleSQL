@@ -1,0 +1,70 @@
+{
+  "release": "v0.2.1",
+  "updated": "2026-12-28",
+  "today": "The latest release answers queries on SQLite files that nothing else has open. Writing, crash recovery and sharing exist as prototypes that only touch throwaway files.",
+  "rows": [
+    {
+      "name": "Open SQLite files",
+      "detail": "Read a database SQLite made",
+      "works": [1, "Closed UTF-8 files"],
+      "tested": [2, "All eight page sizes"],
+      "proved": [1, "Number decoding, page layout"]
+    },
+    {
+      "name": "Find rows quickly",
+      "detail": "Jump to a row without reading the whole file",
+      "works": [2, "By ID or index"],
+      "tested": [2, "Up to a million rows"],
+      "proved": [1, "Picking the middle"]
+    },
+    {
+      "name": "Answer SQL",
+      "detail": "Joins, grouping, dates, JSON",
+      "works": [1, "Much of SELECT"],
+      "tested": [1, "Hundreds of queries"],
+      "proved": [0, "Not yet"]
+    },
+    {
+      "name": "Save changes",
+      "detail": "Create tables, add, edit and delete rows",
+      "works": [1, "Prototype"],
+      "tested": [1, "Reopened in SQLite"],
+      "proved": [0, "Not yet"]
+    },
+    {
+      "name": "Survive a crash",
+      "detail": "All of a change is saved, or none of it",
+      "works": [1, "Prototype"],
+      "tested": [1, "Killed at every step"],
+      "proved": [1, "What to back up"]
+    },
+    {
+      "name": "Share a file",
+      "detail": "Several programs using one database",
+      "works": [1, "Prototype"],
+      "tested": [1, "Locks and busy files"],
+      "proved": [0, "Not yet"]
+    },
+    {
+      "name": "Write-ahead log",
+      "detail": "Keep reading while someone else writes",
+      "works": [1, "Prototype"],
+      "tested": [1, "Offline replays"],
+      "proved": [1, "Where a record ends"]
+    },
+    {
+      "name": "Use it from your code",
+      "detail": "C, Python and Node.js",
+      "works": [1, "Preview"],
+      "tested": [1, "Checked against SQLite"],
+      "proved": [0, "Not yet"]
+    },
+    {
+      "name": "Everything else SQLite does",
+      "detail": "The full SQL dialect, API and extensions",
+      "works": [0, "Not yet"],
+      "tested": [0, "Not yet"],
+      "proved": [0, "Not yet"]
+    }
+  ]
+}

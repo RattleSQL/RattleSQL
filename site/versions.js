@@ -4,7 +4,7 @@
   const sql = document.getElementById('example-sql');
   const rows = document.getElementById('example-rows');
   const outcomes = document.querySelectorAll('#outcomes strong');
-  const strips = document.querySelectorAll('#progress .cells');
+  const strips = document.querySelectorAll('#releases .cells');
   function mount({queries}) {
     choice.replaceChildren(...queries.map(({name}) => new Option(name, name)));
     choice.value = 'Date arithmetic';

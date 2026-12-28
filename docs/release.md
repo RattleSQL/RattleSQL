@@ -23,7 +23,7 @@ The CLI prints `RattleSQL 0.2.1`. Try the following in the unpacked SDK director
 # ["2024-02-29"]
 ```
 
-v0.2.0 refused this query. [Compare all 24 examples](https://rattlesql.dev/#progress)
+v0.2.0 refused this query. [Compare all 24 examples](https://rattlesql.dev/coverage.html#releases)
 or see the [SQL guide](https://github.com/RattleSQL/RattleSQL/blob/v0.2.1/docs/cli.md)
 for supported syntax and limits. Try `SELECT name FROM moons ORDER BY id LIMIT -1 OFFSET 2`
 on the same database. SQLite skips two rows and returns Titan and Triton.

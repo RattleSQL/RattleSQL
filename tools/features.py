@@ -233,7 +233,7 @@ def readme(original, results):
     detail = "Open on main · " + ", ".join(missing) if missing else "One sample database. Reads only."
     return (original.split(start)[0] + start + "\n"
             f"Matches on [24 fixed reads](docs/features.md) · **{counts}** through {PATCH}. "
-            "[Explore the queries](https://rattlesql.dev/#progress)\n\n"
+            "[Explore the queries](https://rattlesql.dev/coverage.html#releases)\n\n"
             f"![{alt}](.github/reads.svg)\n\n{detail}\n" + end + original.split(end)[1])
 
 

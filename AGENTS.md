@@ -66,6 +66,10 @@ Before adding anything, decide what it replaces. A new milestone alone is no rea
 - [GitHub](.github/AGENTS.md) covers shared assets and workflows. The same project owns rattlesql.dev.
   This guide covers `site/` because Pages publishes that entire directory. Preserve the existing brand, domain,
   font license and Open Graph preview. Check both narrow and wide layouts, keyboard controls and live links.
+  The home page states the goal and links to the latest release, so its copy stays the same between releases.
+  Record what changed in [progress.json](site/progress.json) instead. It feeds the only status table. Mark a cell
+  2 for yes, 1 for partly or a prototype, 0 for not yet, and tie every level to a test or contract in docs.
+  Keep scene.js decorative. The page has to work with its still image, without WebGL and with reduced motion.
   Confirm Pages deployment for site changes. See [browser checks](CONTRIBUTING.md#website). DNS and social settings need no changes for ordinary releases.
 - This file governs root build files and `proofs/`. Only AnTT files belong in Rattle's `proofs/` and `lemmas/`
   trees. Keep their instructions in the owning crate's guide. Root `proofs/Lib.antt` supplies the executable's

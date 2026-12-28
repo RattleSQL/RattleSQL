@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>RattleSQL · Building a drop-in replacement for SQLite</title>
-  <meta name="description" content="Our long-term goal is a drop-in replacement for SQLite. Try RattleSQL v0.2.1 on a closed SQLite snapshot and see how a proof catches a one-bit error.">
+  <title>RattleSQL, the formally verified drop-in replacement for SQLite</title>
+  <meta name="description" content="Keep your files, your SQL and your app. RattleSQL is a database engine whose rules are checked by mathematical proof. See the bug that explains why.">
   <meta name="theme-color" content="#000621">
   <link rel="canonical" href="https://rattlesql.dev/">
   <meta property="og:url" content="https://rattlesql.dev/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="RattleSQL">
-  <meta property="og:description" content="Our goal is a drop-in replacement for SQLite. Query a snapshot today, compare 24 reads and flip a bit to see a proof catch a bug.">
+  <meta property="og:description" content="The formally verified drop-in replacement for SQLite. Break a one-line program that fooled everyone for nine years, then see how a proof catches it.">
   <meta property="og:image" content="https://rattlesql.dev/social.jpg">
   <meta property="og:image:alt" content="RattleSQL. A stack of database disks with Saturn’s rings and a small orange moon.">
   <meta name="twitter:card" content="summary_large_image">
@@ -18,67 +18,115 @@
   <link rel="apple-touch-icon" href="icon.png">
   <link rel="preload" as="font" type="font/woff2" href="space-grotesk.woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="home.css">
+  <script src="scene.js" defer></script>
+  <script src="middle.js" defer></script>
+  <script src="lab.js" defer></script>
+  <script src="crash.js" defer></script>
+  <script src="progress.js" defer></script>
 </head>
-<body>
+<body class="home">
   <header class="wrap">
     <a class="brand" href="./"><img src="icon.png" width="44" height="44" alt="">RattleSQL</a>
     <nav aria-label="Main">
-      <a href="#demo">Try it</a>
-      <a href="#crash">Crash test</a>
-      <a href="https://github.com/RattleSQL/RattleSQL">GitHub <span aria-hidden="true">↗</span></a>
+      <a href="#why">Why</a>
+      <a href="#progress">Progress</a>
+      <a href="https://github.com/RattleSQL/RattleSQL">GitHub</a>
     </nav>
   </header>
   <main>
-    <section class="hero wrap">
-      <div>
-        <p class="kicker"><a href="#progress"><span></span> v0.2.1 &nbsp; / &nbsp; Read-only preview ↓</a></p>
-        <h1>Building a drop-in<br>replacement for<br><span>SQLite.</span></h1>
-        <p>Our goal is to let you switch drivers and keep your SQL and files. Today RattleSQL can query a closed snapshot of your database without calling SQLite.</p>
+    <section class="hero wrap" data-scene="hero">
+      <div class="pitch">
+        <h1>The formally verified <b>drop-in</b> replacement for <span>SQLite.</span></h1>
+        <p>Keep your files, your SQL and your app. Swap the engine underneath for one whose rules are checked by mathematical proof, so they hold even for the inputs nobody thought to test.</p>
         <div class="actions">
-          <a class="button" href="https://github.com/RattleSQL/RattleSQL/releases/tag/v0.2.1">Linux v0.2.1 <span aria-hidden="true">↗</span></a>
-          <a href="#proof">Flip one bit <span aria-hidden="true">↓</span></a>
+          <a class="button" href="#why">Show me why</a>
+          <a href="https://github.com/RattleSQL/RattleSQL/releases/latest">Get the preview</a>
         </div>
+        <p class="status"><a href="#progress"><span></span> In development. See what works today</a></p>
       </div>
-      <img class="planet" src="saturn.webp" width="1080" height="1080" fetchpriority="high" alt="A stack of database disks forms Saturn, with Titan in orbit.">
+      <div class="art"><noscript><img class="planet" src="saturn.webp" width="1080" height="1080" alt="A stack of database disks forms Saturn, with Titan in orbit."></noscript></div>
     </section>
 
-    <section class="paper" id="progress" aria-labelledby="progress-title">
-      <div class="wrap spread">
-        <div>
-          <p class="label">What’s new · v0.2.1</p>
-          <h2 id="progress-title">Nine more queries match SQLite.</h2>
-          <p>We ran the same 24 queries on one sample database. A filled square means the values, types and row order matched SQLite. An empty square means the reader refused that query.</p>
-          <div class="scores" aria-label="Matches out of 24 reads">
-            <div><span>v0.1.0</span><div class="cells" aria-hidden="true"></div><strong>1 / 24</strong></div>
-            <div><span>v0.2.0</span><div class="cells" aria-hidden="true"></div><strong>15 / 24</strong></div>
-            <div><span>v0.2.1</span><div class="cells" aria-hidden="true"></div><strong>24 / 24</strong></div>
+    <section id="why" class="wrap lab" data-scene="why" aria-labelledby="why-title">
+      <h2 id="why-title">The bug that hid for nine years<span>.</span></h2>
+      <p class="lead">To find a word in a dictionary, you open it in the middle, then keep halving the part that’s left. Computers search the same way. One line picks the middle.</p>
+      <pre class="line"><code id="line">middle = (low + high) / 2</code></pre>
+      <p class="lead">It looks fine. Java shipped it in its standard library, and it was wrong for <a href="https://research.google/blog/extra-extra-read-all-about-it-nearly-all-binary-searches-and-mergesorts-are-broken/">about nine years</a> before it broke somebody’s program. Can you find a list that breaks it?</p>
+
+      <div class="bench middle">
+        <div class="story">
+          <label for="length">Entries in the list</label>
+          <output id="list-size" for="length">1,000</output>
+          <input type="range" id="length" min="0" max="1000" step="1" value="240" disabled>
+          <div class="tests" role="group" aria-label="Test a list size">
+            <button type="button" data-length="10" disabled>10</button>
+            <button type="button" data-length="1000" disabled>1 thousand</button>
+            <button type="button" data-length="1000000" disabled>1 million</button>
+            <button type="button" data-length="1000000000" disabled>1 billion</button>
+            <button type="button" data-length="1200000000" disabled>1.2 billion</button>
           </div>
-          <p><a href="coverage.html#engines">Explore 450 application queries&nbsp;→</a></p>
+          <button type="button" id="fix" disabled>Use the fixed line</button>
+          <noscript>This demo needs JavaScript. Lists longer than about 1.07 billion entries break the line above.</noscript>
         </div>
-        <div class="replay">
-          <div class="pick">
-            <label for="query-choice">Pick a query</label>
-            <select id="query-choice" disabled><option>Date arithmetic</option></select>
+        <div class="instrument">
+          <div class="lab-top"><span>First entry</span><span>Last entry</span></div>
+          <div id="ranges" aria-hidden="true"></div>
+          <div class="answer" aria-live="polite" aria-atomic="true">
+            <output id="verdict">Found in 10 steps</output>
+            <div id="sum"></div>
+            <p id="because"></p>
           </div>
-          <pre id="example-sql">SELECT date('2024-02-28','+1 day')</pre>
-          <div id="comparison" aria-live="polite" aria-atomic="true">
-            <small>SQLite result</small>
-            <samp id="example-rows">["2024-02-29"]</samp>
-            <div id="outcomes">
-              <span>v0.1.0<strong>Refused</strong></span>
-              <span>v0.2.0<strong>Refused</strong></span>
-              <span>v0.2.1<strong class="pass">Match</strong></span>
-            </div>
-          </div>
-          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/features.md#reproduce-in-sqlite">Reproduce the 24 reads ↗</a>
         </div>
       </div>
+      <p class="moral">Every test up to a billion entries passes. A test tells you the code worked <em>that time</em>. For the database holding your data, you’d want to know it works <em>every time</em>.</p>
     </section>
-    <script src="versions.js" defer></script>
-    <section id="proof" class="wrap lab" aria-labelledby="lab-title">
-      <p class="label">Formal verification · Row IDs</p>
+
+    <div id="how" class="scrolly wrap">
+      <section class="step" data-scene="ask">
+        <div>
+          <h2>How do you check every input?</h2>
+          <p>Trying them one by one would take far longer than the age of the universe. You can reason about all of them at once instead.</p>
+          <p>You already do this. An even number plus an even number is even. You’re sure of that, and you never added up every pair.</p>
+          <p>Writing software that way is called <strong>formal verification</strong>. It takes three steps.</p>
+        </div>
+      </section>
+      <section class="step" data-scene="rule">
+        <div>
+          <b class="count">1</b>
+          <h2>Say what must be true.</h2>
+          <p>RattleSQL picks a middle too, whenever it looks up a row. This is one of the rules that line has to obey.</p>
+          <blockquote>If there’s anything left to search, the middle is inside it.</blockquote>
+          <pre><code>low &lt; high → (low ≤ result) × (result &lt; high)</code></pre>
+          <p class="aside">The same rule in code. Read × as “and”.</p>
+        </div>
+      </section>
+      <section class="step" data-scene="code">
+        <div>
+          <b class="count">2</b>
+          <h2>Write the code.</h2>
+          <p>It looks like ordinary code. The rules are checked before it ever runs, so they cost nothing while it does.</p>
+          <pre><code>if low &lt; high {
+    low + (high - low) / 2
+} else {
+    low
+}</code></pre>
+        </div>
+      </section>
+      <section class="step" data-scene="check">
+        <div>
+          <b class="count done">3</b>
+          <h2>Let the compiler check the reasoning.</h2>
+          <p><a href="https://github.com/anthropics/rattle">Rattle</a>, Anthropic’s programming language, wants a proof that the code obeys the rule. Break the rule and the build fails. On a 64-bit machine, one proof covers this many pairs of numbers.</p>
+          <p class="huge">340,282,366,920,938,463,463,<wbr>374,607,431,768,211,456</p>
+          <p class="aside">A proof is only as good as the rule you wrote, and you still have to trust the checker. <a href="https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md">What Rattle assumes</a></p>
+        </div>
+      </section>
+    </div>
+
+    <section id="proof" class="wrap lab" data-scene="proof" aria-labelledby="lab-title">
       <h2 id="lab-title">Can one bit invent a row<span>?</span></h2>
-      <p class="lead">A test checks one example. Our proof covers every way SQLite can store a row ID. The <a href="https://github.com/anthropics/rattle">Rattle</a> compiler checks that the reader gets the number right and stops at the right byte. Try a change that breaks this rule.</p>
+      <p class="lead">Now break RattleSQL itself. SQLite squeezes each row’s ID into one to nine bytes. Misread a single bit and the database can hand you a row that was never there. Our proof covers every way an ID can be stored.</p>
       <div class="lab-modes" aria-label="Choose a counterexample" role="group">
         <button type="button" data-case="bit" aria-pressed="true">Drop a bit</button>
         <button type="button" data-case="cursor" aria-pressed="false">Misplace the cursor</button>
@@ -112,19 +160,118 @@ WHERE id = -129</pre>
         </div>
       </div>
       <div class="lab-bottom">
-        <p>This replay shows what happens when we run the faulty code with checking disabled. Reproduce both failures with <code>make counterexample</code>.</p>
-        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/varint.md">How the proof works <span aria-hidden="true">↗</span></a>
+        <p>We ran the broken code for real with checking switched off. With checking on, it never compiles. Reproduce both with <code>make counterexample</code>.</p>
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/varint.md">How the proof works</a>
       </div>
     </section>
-    <script src="lab.js" defer></script>
+
+    <section id="crash" class="wrap lab" data-scene="crash" aria-labelledby="crash-title">
+      <h2 id="crash-title">Pull the plug halfway through a payment<span>.</span></h2>
+      <p class="lead">Titan sends 40 credits to Europa. They start with 70 and 30, so there should always be 100. Kill the program at any step, reopen the file and count the money.</p>
+      <div class="lab-modes" role="group" aria-label="Crash experiment">
+        <button type="button" data-kills="one" aria-pressed="true">One crash</button>
+        <button type="button" data-kills="two" aria-pressed="false">Crash during recovery</button>
+      </div>
+      <div class="bench transfer">
+        <div class="story">
+          <div id="single-steps">
+            <div class="lab-top">
+              <label for="cut">Stop after this step</label>
+              <span id="step-number">08 / 12</span>
+            </div>
+            <h3 id="cut-name">Debit Titan</h3>
+            <input type="range" id="cut" min="0" max="11" step="1" value="7" disabled aria-describedby="cut-name">
+            <div class="presets" role="group" aria-label="Jump to a step">
+              <button type="button" data-cut="debit">Debit</button>
+              <button type="button" data-cut="credit">Credit</button>
+              <button type="button" data-cut="synced">Sync</button>
+              <button type="button" data-cut="commit">Commit</button>
+            </div>
+            <p id="cut-note">Titan’s page has changed. Europa’s page still holds the old balance.</p>
+          </div>
+          <div id="double-steps" hidden>
+            <div class="lab-top">SQLite writes, RattleSQL recovers</div>
+            <ol>
+              <li>Kill SQLite before commit</li>
+              <li>Kill RattleSQL during rollback</li>
+              <li>Restart recovery</li>
+            </ol>
+          </div>
+          <button id="kill" type="button" disabled>Kill &amp; reopen →</button>
+        </div>
+        <div class="instrument" aria-live="polite" aria-atomic="true">
+          <div class="lab-top"><span id="file-view">File alone</span><span id="journal">Hot journal</span></div>
+          <div class="credits"><output id="total">60</output> credits</div>
+          <div class="meter" aria-hidden="true"><span></span><span></span></div>
+          <div class="accounts"><span>Titan <strong id="titan">30</strong></span><span>Europa <strong id="europa">30</strong></span></div>
+          <div class="answer">
+            <h3 id="outcome">40 credits missing</h3>
+            <p id="recovery">A copy without the journal passes SQLite’s integrity check. The balances still add up to just 60.</p>
+            <div class="driver-result">
+              <a href="https://github.com/RattleSQL/RattleSQL/blob/main/bindings/README.md#crash-recovery-during-an-upgrade">Python and Node</a>
+              <span id="driver-result">File refused while the journal is present.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="lab-bottom">
+        <p id="replay-note">Replay of 12 real process kills. Run <code>make crash-demo</code> locally.</p>
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md">How the prototype recovers</a>
+      </div>
+      <details id="reader-exit">
+        <summary>What if a reader dies?</summary>
+        <p>Two SQLite processes each read 91 entries from the same index.
+          We kill one of them and retry a RattleSQL write.</p>
+        <dl>
+          <dt>Other scan still running</dt><dd>Database busy. The index stays at 185 entries.</dd>
+          <dt>Other scan finished</dt><dd>The writer can add entry 186 and split the index.</dd>
+        </dl>
+        <p>On Linux the surviving reader keeps its own lock.
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#when-a-reader-dies">Reproduce</a>
+          on disposable files with <code>make cursor-demo</code>.</p>
+      </details>
+    </section>
+
+    <section class="paper horizon" id="progress" aria-labelledby="progress-title">
+      <div class="wrap">
+        <div class="gates-top">
+          <h2 id="progress-title">How close is it to replacing SQLite?</h2>
+          <div>
+            <p id="today">SQLite does a lot. This table tracks each part of it.</p>
+            <p id="as-of"></p>
+          </div>
+        </div>
+        <table id="gates" hidden>
+          <caption class="sr">Progress towards replacing SQLite</caption>
+          <thead>
+            <tr>
+              <th scope="col">What SQLite does</th>
+              <th scope="col">Works<small>You can try it</small></th>
+              <th scope="col">Matches SQLite<small>Compared on real files</small></th>
+              <th scope="col">Proved<small>Holds for every input</small></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <noscript><p>The progress table needs JavaScript. The roadmap has the same steps in words.</p></noscript>
+        <div class="gates-end">
+          <ul class="key" aria-label="Key">
+            <li class="full"><i aria-hidden="true"></i>Yes</li>
+            <li class="part"><i aria-hidden="true"></i>Partly</li>
+            <li class="none"><i aria-hidden="true"></i>Not yet</li>
+          </ul>
+          <a href="coverage.html">Every query we compare</a>
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/PLAN.md#sqlite-replacement-gates">Roadmap</a>
+        </div>
+      </div>
+    </section>
 
     <section class="paper" id="demo">
       <div class="wrap spread">
         <div>
-          <p class="label">Inside a SQLite file</p>
-          <h2>Where did Titan’s ID go?</h2>
-          <p>Titan’s ID is 128. In the stored record, its <code>id</code> field is null.</p>
-          <p>SQLite stores an <code>INTEGER PRIMARY KEY</code> separately as the rowid. Switch to the SQL result to see RattleSQL put it back.</p>
+          <h2>Ask it for a moon.</h2>
+          <p>SQLite made this file. RattleSQL reads it on its own, with no SQLite inside.</p>
+          <p>Look at the raw row first. Titan’s ID is 128, yet its <code>id</code> field is empty, because SQLite keeps that number somewhere else to save space. Switch to SQL and RattleSQL puts it back.</p>
         </div>
         <fieldset>
           <legend>Output from the moons demo</legend>
@@ -162,12 +309,12 @@ WHERE id = -129</pre>
           </div>
         </fieldset>
         <div id="run">
-          <h3>Try v0.2.1 on your machine</h3>
-          <p>Download the <a href="https://github.com/RattleSQL/RattleSQL/releases/download/v0.2.1/rattlesql-sdk-preview-linux-x86_64.tar.gz">archive</a> and its <a href="https://github.com/RattleSQL/RattleSQL/releases/download/v0.2.1/rattlesql-sdk-preview-linux-x86_64.tar.gz.sha256">checksum</a> to try this database with the CLI or the experimental C, Python and Node.js drivers.</p>
-          <p>Linux x86-64 with AVX2. Drivers require glibc 2.34+. Use trusted, closed <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.2.1/docs/cli.md#make-a-snapshot">snapshots</a> in rollback mode.</p>
-          <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.2.1/examples/preview.md">Examples ↗</a>
-          · <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.2.1/docs/cli.md">SQL ↗</a>
-          · <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/release.md#checks-for-v021">Checks ↗</a>
+          <h3>Try it on your machine</h3>
+          <p>Get the latest <a href="https://github.com/RattleSQL/RattleSQL/releases/latest/download/rattlesql-sdk-preview-linux-x86_64.tar.gz">archive</a> and its <a href="https://github.com/RattleSQL/RattleSQL/releases/latest/download/rattlesql-sdk-preview-linux-x86_64.tar.gz.sha256">checksum</a>. It has the command-line tool, this database and drivers for C, Python and Node.js.</p>
+          <p>You need Linux on x86-64 with AVX2, and glibc 2.34 or newer for the drivers. For your own data, always work on a <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#make-a-snapshot">copy made with SQLite’s backup</a>.</p>
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/examples/preview.md">Examples</a>
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md">SQL guide</a>
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/release.md">Release checks</a>
         </div>
         <pre class="install"><code>sdk=rattlesql-sdk-preview-linux-x86_64
 sha256sum -c "$sdk.tar.gz.sha256"
@@ -178,120 +325,46 @@ cd "$sdk"
       </div>
     </section>
 
-    <section id="crash" class="wrap lab" aria-labelledby="crash-title">
-      <p class="label">Crash recovery · Prototype</p>
-      <h2 id="crash-title">Kill the writer<span>.</span></h2>
-      <p class="lead">Titan sends 40 credits to Europa. They start with 70 and 30. Kill the writer halfway through, or go further and interrupt recovery too.</p>
-      <div class="lab-modes" role="group" aria-label="Crash experiment">
-        <button type="button" data-kills="one" aria-pressed="true">One crash</button>
-        <button type="button" data-kills="two" aria-pressed="false">Crash during recovery</button>
+    <section id="more" class="wrap" data-scene="more" aria-labelledby="more-title">
+      <h2 id="more-title">More ways to break a database<span>.</span></h2>
+      <div class="cards">
+        <a href="flight.html">
+          <svg viewBox="0 0 120 60" aria-hidden="true"><rect x="4" y="12" width="24" height="36" rx="4"/><rect x="33" y="12" width="24" height="36" rx="4"/><rect x="62" y="12" width="24" height="36" rx="4"/><rect class="gone" x="91" y="12" width="24" height="36" rx="4"/></svg>
+          <h3>The missing page</h3>
+          <p>A crash eats the end of a flight log. SQLite checks the file and says it’s fine.</p>
+        </a>
+        <a href="wal.html">
+          <svg viewBox="0 0 120 60" aria-hidden="true"><rect x="4" y="24" width="102" height="12" rx="6"/><rect class="hot" x="110" y="18" width="6" height="24" rx="3"/></svg>
+          <h3>The last byte</h3>
+          <p>Someone deleted a row. Change one comparison and it comes back.</p>
+        </a>
+        <a href="blob.html">
+          <svg viewBox="0 0 120 60" aria-hidden="true"><rect class="hot" x="4" y="12" width="10" height="36" rx="3"/><rect class="gone" x="19" y="12" width="82" height="36" rx="4"/><rect class="hot" x="106" y="12" width="10" height="36" rx="3"/></svg>
+          <h3>Skip four megabytes</h3>
+          <p>The text you want sits behind a huge file. How much of it do you have to read?</p>
+        </a>
+        <a href="coverage.html">
+          <svg viewBox="0 0 120 60" aria-hidden="true"><circle cx="16" cy="20" r="6"/><circle cx="38" cy="20" r="6"/><circle cx="60" cy="20" r="6"/><circle cx="82" cy="20" r="6"/><circle cx="104" cy="20" r="6"/><circle cx="16" cy="42" r="6"/><circle cx="38" cy="42" r="6"/><circle class="hot" cx="60" cy="42" r="6"/><circle cx="82" cy="42" r="6"/><circle cx="104" cy="42" r="6"/></svg>
+          <h3>Question a record shop</h3>
+          <p>Run hundreds of queries on a music catalogue and compare the answers with SQLite.</p>
+        </a>
       </div>
-      <div class="bench transfer">
-        <div class="story">
-          <div id="single-steps">
-            <div class="lab-top">
-              <label for="cut">Stop after this step</label>
-              <span id="step-number">08 / 12</span>
-            </div>
-            <h3 id="cut-name">Debit Titan</h3>
-            <input type="range" id="cut" min="0" max="11" step="1" value="7" disabled aria-describedby="cut-name">
-            <div class="presets" role="group" aria-label="Jump to a step">
-              <button type="button" data-cut="debit">Debit</button>
-              <button type="button" data-cut="credit">Credit</button>
-              <button type="button" data-cut="synced">Sync</button>
-              <button type="button" data-cut="commit">Commit</button>
-            </div>
-            <p id="cut-note">Titan’s page has changed. Europa’s page still holds the old balance.</p>
-          </div>
-          <div id="double-steps" hidden>
-            <div class="lab-top">SQLite writes · RattleSQL recovers</div>
-            <ol>
-              <li>Kill SQLite before commit</li>
-              <li>Kill RattleSQL during rollback</li>
-              <li>Restart recovery</li>
-            </ol>
-          </div>
-          <button id="kill" type="button" disabled>Kill &amp; reopen →</button>
-        </div>
-        <div class="instrument" aria-live="polite" aria-atomic="true">
-          <div class="lab-top"><span id="file-view">File alone</span><span id="journal">Hot journal</span></div>
-          <div class="credits"><output id="total">60</output> credits</div>
-          <div class="meter" aria-hidden="true"><span></span><span></span></div>
-          <div class="accounts"><span>Titan <strong id="titan">30</strong></span><span>Europa <strong id="europa">30</strong></span></div>
-          <div class="answer">
-            <h3 id="outcome">40 credits missing</h3>
-            <p id="recovery">A copy without the journal passes SQLite’s integrity check. The balances still add up to just 60.</p>
-            <div class="driver-result">
-              <a href="https://github.com/RattleSQL/RattleSQL/blob/main/bindings/README.md#crash-recovery-during-an-upgrade">Python and Node</a>
-              <span id="driver-result">File refused while the journal is present.</span>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="lab-bottom">
-        <p id="replay-note">Replay of 12 real process kills. Run <code>make crash-demo</code> locally.</p>
-        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#replay-offline">Replay offline <span aria-hidden="true">↗</span></a>
-        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#one-query-two-answers">One query, two answers <span aria-hidden="true">↗</span></a>
-        <a href="flight.html">The missing page →</a>
-        <a href="wal.html">The last byte →</a>
-        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#100-seeds">51,200 restarts <span aria-hidden="true">↗</span></a>
-      </div>
-      <p>What happens when a new note splits an index?
-        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#indexed-notes">See 73 stops during edits and recovery</a>.</p>
-      <details id="reader-exit">
-        <summary>What if a reader dies?</summary>
-        <p>Two SQLite processes each read 91 entries from the same index.
-          We kill one of them and retry a RattleSQL write.</p>
-        <dl>
-          <dt>Other scan still running</dt><dd>Database busy. The index stays at 185 entries.</dd>
-          <dt>Other scan finished</dt><dd>The writer can add entry 186 and split the index.</dd>
-        </dl>
-        <p>On Linux the surviving reader keeps its own lock.
-          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#when-a-reader-dies">Reproduce</a>
-          on disposable files with <code>make cursor-demo</code>.</p>
-      </details>
     </section>
-    <script src="crash.js" defer></script>
-    <section class="paper" id="reads" aria-labelledby="reads-title">
-      <div class="spread wrap">
-        <div>
-          <p class="label">File reads · Development build</p>
-          <h2 id="reads-title">Skip a 4 MiB BLOB.</h2>
-          <p>A title and a short text field sit on either side of a 4 MiB BLOB. Select a field to see how many bytes the query reads.</p>
-          <p>The title fits on the first page. To reach the last field, RattleSQL reads just the four-byte link on each intermediate page.</p>
-          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#skipping-a-4-mib-blob">Measurements <span aria-hidden="true">↗</span></a>
-        </div>
-        <div class="trace">
-          <div class="choices" role="group" aria-label="Select fields">
-            <button type="button" data-field="all" aria-pressed="true">Full row</button>
-            <button type="button" data-field="title" aria-pressed="false">Title</button>
-            <button type="button" data-field="tail" aria-pressed="false">Tail</button>
-          </div>
-          <code>SELECT <b id="field">*</b> FROM events</code>
-          <div id="readout" data-mode="all" aria-live="polite" aria-atomic="true">
-            <output id="readbytes">4,206,692</output> bytes read
-            <svg viewBox="0 0 512 128" aria-hidden="true" focusable="false">
-              <defs>
-                <pattern id="pages" width="8" height="8" patternUnits="userSpaceOnUse">
-                  <rect x="1" y="1" width="6" height="6" rx="1"/>
-                  <circle cx="4" cy="4" r="1.6"/>
-                </pattern>
-              </defs>
-              <rect width="512" height="128" fill="url(#pages)"/>
-            </svg>
-            <small id="via">1,024 intermediate pages · read in full</small>
-            <p id="cost">100-byte header + 1,027 full pages</p>
-          </div>
-          <small>Linux strace · 4 KiB pages · includes schema</small>
+
+    <section id="end" class="wrap" data-scene="end">
+      <div>
+        <h2>Think you can fool it?</h2>
+        <p>Find a file where RattleSQL and SQLite disagree. That’s the most useful thing you could send us.</p>
+        <div class="actions">
+          <a class="button" href="https://github.com/RattleSQL/RattleSQL">Read the source</a>
+          <a href="https://github.com/RattleSQL/RattleSQL/issues">Report a mismatch</a>
         </div>
       </div>
     </section>
-    <script src="reads.js" defer></script>
   </main>
   <footer class="wrap">
     <span>RattleSQL is an independent project.</span>
     <a href="coverage.html">SQL coverage</a>
-    <a href="https://github.com/RattleSQL/RattleSQL/blob/main/PLAN.md#sqlite-replacement-gates">Roadmap</a>
     <a href="https://github.com/RattleSQL/RattleSQL/blob/main/LICENSE">MIT license</a>
     <a href="https://github.com/RattleSQL/RattleSQL/blob/main/CONTRIBUTING.md">Contribute</a>
   </footer>

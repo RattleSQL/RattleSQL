@@ -8,6 +8,7 @@
   <link rel="canonical" href="https://rattlesql.dev/coverage.html">
   <link rel="icon" href="icon.png">
   <link rel="stylesheet" href="style.css">
+  <script src="versions.js" defer></script>
   <style>
     h1 { white-space: normal; }
     .scores { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 5%; }
@@ -432,10 +433,36 @@
     <p class="lead">A match means SQLite and RattleSQL returned the same rows, types and duplicates.
       A refusal returns an error before the first row. A wrong answer fails the check.
       The three applications run through the CLI, Python and Node.js.</p>
+    <section id="releases" aria-labelledby="releases-title">
+      <h2 id="releases-title">Release by release</h2>
+      <p>Each release runs the same 24 queries on one sample database. A filled square means the values, types and row order matched SQLite. An empty square means the reader refused the query.</p>
+      <div class="scores" aria-label="Matches out of 24 reads">
+        <div><span>v0.1.0</span><div class="cells" aria-hidden="true"></div><strong>1 / 24</strong></div>
+        <div><span>v0.2.0</span><div class="cells" aria-hidden="true"></div><strong>15 / 24</strong></div>
+        <div><span>v0.2.1</span><div class="cells" aria-hidden="true"></div><strong>24 / 24</strong></div>
+      </div>
+      <div class="replay">
+      <div class="pick">
+        <label for="query-choice">Pick a query</label>
+        <select id="query-choice" disabled><option>Date arithmetic</option></select>
+      </div>
+      <pre id="example-sql">SELECT date('2024-02-28','+1 day')</pre>
+      <div id="comparison" aria-live="polite" aria-atomic="true">
+        <small>SQLite result</small>
+        <samp id="example-rows">["2024-02-29"]</samp>
+        <div id="outcomes">
+          <span>v0.1.0<strong>Refused</strong></span>
+          <span>v0.2.0<strong>Refused</strong></span>
+          <span>v0.2.1<strong class="pass">Match</strong></span>
+        </div>
+      </div>
+      <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/features.md#reproduce-in-sqlite">Reproduce the 24 reads ↗</a>
+    </div>
+    </section>
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
       <p>On <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/features.md">24 fixed reads</a>,
-        v0.1.0 matched SQLite once, v0.2.0 matched 15 times and <a href="./#progress">v0.2.1 matched all 24</a>.
+        v0.1.0 matched SQLite once, v0.2.0 matched 15 times and <a href="#releases">v0.2.1 matched all 24</a>.
         The last gap was <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#recursive-integer-series">an integer series</a>.</p>
       <p>RattleSQL matched SQLite on <strong>450 parameterized queries</strong>.
         Turso 0.8.4 matched 448. The two differences involve

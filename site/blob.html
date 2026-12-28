@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Skip four megabytes · RattleSQL</title>
+  <meta name="description" content="A short text field sits behind a 4 MiB file. See how many bytes RattleSQL reads to reach it.">
+  <meta name="theme-color" content="#000621">
+  <link rel="canonical" href="https://rattlesql.dev/blob.html">
+  <meta property="og:url" content="https://rattlesql.dev/blob.html">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Skip four megabytes · RattleSQL">
+  <meta property="og:description" content="How much of a 4 MiB file do you have to read to get the text behind it?">
+  <meta property="og:image" content="https://rattlesql.dev/social.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="icon.png">
+  <link rel="preload" as="font" type="font/woff2" href="space-grotesk.woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script src="reads.js" defer></script>
+</head>
+<body>
+  <header class="wrap">
+    <a class="brand" href="./"><img src="icon.png" width="44" height="44" alt="">RattleSQL</a>
+    <nav aria-label="Main">
+      <a href="./#progress">Progress</a>
+      <a href="https://github.com/RattleSQL/RattleSQL">GitHub <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+  <main class="wrap lab">
+    <p class="label">File reads</p>
+    <h1>Skip four megabytes<span>.</span></h1>
+    <p class="lead">Each row here holds a title, a 4 MiB file and a short text field, in that order. Pick what you want and see how many bytes the query reads.</p>
+    <div class="trace">
+          <div class="choices" role="group" aria-label="Select fields">
+            <button type="button" data-field="all" aria-pressed="true">Full row</button>
+            <button type="button" data-field="title" aria-pressed="false">Title</button>
+            <button type="button" data-field="tail" aria-pressed="false">Tail</button>
+          </div>
+          <code>SELECT <b id="field">*</b> FROM events</code>
+          <div id="readout" data-mode="all" aria-live="polite" aria-atomic="true">
+            <output id="readbytes">4,206,692</output> bytes read
+            <svg viewBox="0 0 512 128" aria-hidden="true" focusable="false">
+              <defs>
+                <pattern id="pages" width="8" height="8" patternUnits="userSpaceOnUse">
+                  <rect x="1" y="1" width="6" height="6" rx="1"/>
+                  <circle cx="4" cy="4" r="1.6"/>
+                </pattern>
+              </defs>
+              <rect width="512" height="128" fill="url(#pages)"/>
+            </svg>
+            <small id="via">1,024 intermediate pages, read in full</small>
+            <p id="cost">100-byte header + 1,027 full pages</p>
+          </div>
+          <small>Measured with Linux strace on 4 KiB pages, schema included</small>
+        </div>
+    <div class="lab-bottom">
+      <p>SQLite splits a big value across a chain of pages. Each page starts with a four-byte link to the next one. To reach the field at the end, RattleSQL reads only those links.</p>
+      <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/measurements.md#skipping-a-4-mib-blob">Measurements</a>
+    </div>
+  </main>
+  <footer class="wrap">
+    <span>RattleSQL is an independent project.</span>
+    <a href="flight.html">The missing page</a>
+    <a href="wal.html">The last byte</a>
+  </footer>
+</body>
+</html>
