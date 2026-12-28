@@ -1,0 +1,10 @@
+{
+  "name": "RattleSqlDisk",
+  "src": ".",
+  "mounts": {
+    "RattleDisk": "../../.local/disk/rattle/rattle/logic/linux/disk",
+    "native": "../../.local/disk/rattle/antt/lib/native",
+    "std": "../../.local/disk/rattle/antt/lib"
+  },
+  "native-extensions": ["nat"]
+}

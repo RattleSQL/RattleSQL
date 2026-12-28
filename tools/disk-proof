@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Check the commit proof in transactions/disk on Linux x86-64 or an Apple silicon Mac.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+# The checker and the disk model come from the same Rattle Foundation release.
+version=v0.1.0-preview.4
+revision=9e57822798fe1ee3dd8db771fc9cd88ac631c053
+repo=https://github.com/rattle-foundation/rattle
+case "$(uname -sm)" in
+    "Linux x86_64") name=antt-x86_64-linux archive_sha=58c3b0c221d93696d17c6ba6f247399ae1dd7b561efd3242cf2f4f0254533e54 ;;
+    "Darwin arm64") name=antt-aarch64-macos archive_sha=1db16eb34c256f8da6d3f44d253f7f85192b7220d67733f1c32eefaae4791b56 ;;
+    *) echo 'The proof checker needs Linux x86-64 or an Apple silicon Mac.' >&2; exit 1 ;;
+esac
+sum() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+
+mkdir -p .local/disk
+if ! [[ -f .local/disk/$name.tar.gz ]]; then
+    curl --fail --location --retry 3 --proto '=https' \
+        "$repo/releases/download/$version/$name.tar.gz" -o ".local/disk/$name.part"
+    mv ".local/disk/$name.part" ".local/disk/$name.tar.gz"
+fi
+if [[ "$(sum ".local/disk/$name.tar.gz")" != "$archive_sha" ]]; then
+    echo "Unexpected SHA-256 for .local/disk/$name.tar.gz" >&2
+    exit 1
+fi
+tar -xzf ".local/disk/$name.tar.gz" -C .local/disk
+model=.local/disk/rattle
+if [[ "$(git -C "$model" rev-parse HEAD 2>/dev/null || true)" != "$revision" ]]; then
+    rm -rf "$model"
+    git init -q --object-format=sha1 "$model"
+    git -C "$model" fetch -q --no-tags --depth=1 --filter=blob:none "$repo.git" "$revision"
+    git -C "$model" sparse-checkout set --no-cone /antt/lib/ '/antt/third_party/*/lib/' /rattle/antt/ /rattle/logic/linux/disk/
+    git -C "$model" checkout -q "$revision"
+fi
+if [[ -n "$(git -C "$model" status --porcelain)" ]]; then
+    echo "$model has local changes. Remove it and run again." >&2
+    exit 1
+fi
+# Check everything from the sources. A hole or an unlisted axiom makes this fail.
+".local/disk/$name/antt" check --no-cache transactions/disk 2>&1 | { grep -v '/\.local/disk/' || true; }

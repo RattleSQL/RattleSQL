@@ -1,0 +1,667 @@
+-- One SQLite rollback-journal commit, as `persist` in transactions/src/main.rt asks for it.
+--
+-- This is a transcript, written by hand. `transactions/faults.py` checks the same calls with strace.
+-- The disk and what a crash may leave of it are the Rattle Foundation's (docs/CRASH.md, A1 to A7).
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌
+from RattleDisk.Disk use
+    Action, AfterCrash, AtEveryPoint, Bytes, Crash, Disk, File, Folder, Kept, Name, Names,
+    SomeVersion, Survives, act, changed, content, create, file_at, names_of, overwrite, read,
+    resize, run, same, settled, sync_file, sync_folder, truncate, unlink, write
+from RattleDisk.Lemmas use one_after_another, run_both, same_itself, settled_survives
+from RattleDisk.Replace use file_there, folder_there
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from native.List use drop_of_length-le, ext_get_or, get_or, length, replicate
+from native.Nat use le_antisymm
+from std.Bool use false
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The program
+
+-- What a commit does to the database file. A smaller database ends with a `cut`.
+pub data Edit : Type 0 where
+  put : (at : ℕ) → Bytes → Edit
+  cut : (size : ℕ) → Edit
+
+abbrev pub asked : (file : ℕ) → Edit → Action
+asked file (put at bytes) = write file at bytes
+asked file (cut size) = truncate file size
+
+abbrev pub edited : Bytes → Edit → Bytes
+edited old (put at bytes) = overwrite old at bytes
+edited old (cut size) = resize old size
+
+abbrev pub asked_all : (file : ℕ) → List Edit → List Action
+asked_all file [] = []
+asked_all file (edit ∷ rest) = asked file edit ∷ asked_all file rest
+
+abbrev pub edited_all : Bytes → List Edit → Bytes
+edited_all old [] = old
+edited_all old (edit ∷ rest) = edited_all (edited old edit) rest
+
+-- The journal is `first ∷ rest`. Its first byte is written last, after the rest is synced.
+abbrev pub commit :
+    (folder db log : ℕ) (journal : Name) (first : ℕ) (rest : Bytes) → List Edit → List Action
+commit folder db log journal first rest edits =
+    create folder journal
+      ∷ write log 1 rest
+      ∷ sync_file log
+      ∷ write log 0 [ first ]
+      ∷ sync_file log
+      ∷ sync_folder folder
+      ∷ asked_all db edits
+    ++ [ sync_file db, unlink folder journal, sync_folder folder ]
+
+-- ---- What it keeps
+
+-- The database is synced, and there is no journal.
+pub record Start (folder db : ℕ) (name journal : Name) (old : Bytes) (disk : Disk) : Type 0 where
+  pub names : Names
+  pub settled_names : disk.folders folder ≡ record { synced = names; later = [] }
+  pub here : names name ≡ some db
+  pub no_journal : names journal ≡ none
+  pub has : disk.files db ≡ settled old
+  pub used : db < disk.next
+
+-- What is there when the system starts again.
+pub record Safe (folder : ℕ) (name journal : Name) (old new log : Bytes) (after : Disk)
+    : Type 0 where
+  pub left : Bytes
+  pub reads : read after folder name ≡ some left
+  -- 1. A database that is neither the old one nor the new one has its whole journal beside it.
+  pub torn_has_journal : (left ≡ old) ⊎ ((left ≡ new) ⊎ (read after folder journal ≡ some log))
+  -- 2. A journal that SQLite would replay is whole.
+  pub hot_is_whole :
+      (found : Bytes) → read after folder journal ≡ some found → get_or found 0 0 ≢ 0 → found ≡ log
+
+-- ---- Places in a disk
+
+-- The two files and the folder that a commit touches.
+record At (folder db log next : ℕ) (d l : File) (f : Folder) (disk : Disk) : Type 0 where
+  at_db : disk.files db ≡ d
+  at_log : disk.files log ≡ l
+  at_folder : disk.folders folder ≡ f
+  at_next : disk.next ≡ next
+
+abbrev written : File → (at : ℕ) → Bytes → File
+written file at bytes = changed file (overwrite (content file) at bytes)
+
+abbrev touched : File → Edit → File
+touched file edit = changed file (edited (content file) edit)
+
+abbrev touched_all : File → List Edit → File
+touched_all file [] = file
+touched_all file (edit ∷ rest) = touched_all (touched file edit) rest
+
+content_of_all : (file : File) (edits : List Edit)
+    → content (touched_all file edits) ≡ edited_all (content file) edits
+content_of_all file [] = refl
+content_of_all file (edit ∷ rest) = content_of_all (touched file edit) rest
+
+mod _ (folder db log : ℕ) (apart : eqb db log ≡ false) (apart_too : eqb log db ≡ false) where
+  write_log : {next : ℕ} {d l : File} {f : Folder} {disk : Disk} (at : ℕ) (bytes : Bytes)
+      → At folder db log next d l f disk
+      → At folder db log next d (written l at bytes) f (act disk (write log at bytes))
+  write_log {disk} at bytes it = record {
+    at_db = rw apart_too it.at_db;
+    at_log = file_there disk log _ ∙ ap (λ file. written file at bytes) it.at_log;
+    at_folder = it.at_folder;
+    at_next = it.at_next;
+  }
+
+  sync_log : {next : ℕ} {d l : File} {f : Folder} {disk : Disk}
+      → At folder db log next d l f disk
+      → At folder db log next d (settled (content l)) f (act disk (sync_file log))
+  sync_log {disk} it = record {
+    at_db = rw apart_too it.at_db;
+    at_log = file_there disk log _ ∙ ap (λ file. settled (content file)) it.at_log;
+    at_folder = it.at_folder;
+    at_next = it.at_next;
+  }
+
+  edit_db : {next : ℕ} {d l : File} {f : Folder} {disk : Disk} (edit : Edit)
+      → At folder db log next d l f disk
+      → At folder db log next (touched d edit) l f (act disk (asked db edit))
+  edit_db {disk} (put at bytes) it = record {
+    at_db = file_there disk db _ ∙ ap (λ file. written file at bytes) it.at_db;
+    at_log = rw apart it.at_log;
+    at_folder = it.at_folder;
+    at_next = it.at_next;
+  }
+  edit_db {disk} (cut size) it = record {
+    at_db = file_there disk db _ ∙ ap (λ file. changed file (resize (content file) size)) it.at_db;
+    at_log = rw apart it.at_log;
+    at_folder = it.at_folder;
+    at_next = it.at_next;
+  }
+
+  sync_db : {next : ℕ} {d l : File} {f : Folder} {disk : Disk}
+      → At folder db log next d l f disk
+      → At folder db log next (settled (content d)) l f (act disk (sync_file db))
+  sync_db {disk} it = record {
+    at_db = file_there disk db _ ∙ ap (λ file. settled (content file)) it.at_db;
+    at_log = rw apart it.at_log;
+    at_folder = it.at_folder;
+    at_next = it.at_next;
+  }
+
+  sync_names : {next : ℕ} {d l : File} {f : Folder} {disk : Disk}
+      → At folder db log next d l f disk
+      → At folder db log next d l
+          (record { synced = names_of f; later = [] })
+          (act disk (sync_folder folder))
+  sync_names {disk} it = record {
+    at_db = it.at_db;
+    at_log = it.at_log;
+    at_folder =
+        folder_there disk folder _
+        ∙ ap (λ f. record { synced = names_of f; later = [] }) it.at_folder;
+    at_next = it.at_next;
+  }
+
+  drop_name : {next : ℕ} {d l : File} {f : Folder} {disk : Disk} (journal : Name)
+      → At folder db log next d l f disk
+      → At folder db log next d l
+          (record f { later = [ (journal, none) ] ∷ f.later })
+          (act disk (unlink folder journal))
+  drop_name {disk} journal it = record {
+    at_db = it.at_db;
+    at_log = it.at_log;
+    at_folder =
+        folder_there disk folder _
+        ∙ ap (λ f. record f { later = [ (journal, none) ] ∷ f.later }) it.at_folder;
+    at_next = it.at_next;
+  }
+
+-- ---- After a crash
+
+reads_some : {disk after : Disk} (folder : ℕ) (name : Name) (n : ℕ) (crash : Crash disk after)
+    → crash.names folder name ≡ some n
+    → read after folder name ≡ some (crash.left_of n)
+reads_some folder name n crash e =
+    rw (crash.folders folder, e) (ap (λ file. some (content file)) (crash.files n))
+
+reads_none : {disk after : Disk} (folder : ℕ) (name : Name) (crash : Crash disk after)
+    → crash.names folder name ≡ none
+    → read after folder name ≡ none
+reads_none folder name crash e = rw (crash.folders folder, e) refl
+
+none_isnt_some : {A : Type 0} {x : A} → Path (Option A) none (some x) → ⊥
+none_isnt_some e = subst (λ it. elim it [ none ↦ Unit {0} | some _ ↦ ⊥ ]) e tt
+
+-- What a crash leaves of the journal is whole if its first byte is there.
+abbrev HotIsWhole : Bytes → File → Type 0
+HotIsWhole log file = (left : Bytes) → Survives file left → get_or left 0 0 ≢ 0 → left ≡ log
+
+mod _ (folder db log : ℕ) (name journal : Name) (old new full : Bytes) where
+  abbrev Good : Disk → Type 0
+  Good = Safe folder name journal old new full
+
+  -- The database is synced, and the journal can be missing.
+  abbrev Loose : File → Folder → Type 0
+  Loose l f =
+      (left : Names)
+      → Kept f.synced f.later left
+      → (left name ≡ some db)
+        × ((left journal ≡ none) ⊎ ((left journal ≡ some log) × HotIsWhole full l))
+
+  quiet : {next : ℕ} {value : Bytes} {l : File} {f : Folder} (disk : Disk)
+      → (value ≡ old) ⊎ (value ≡ new)
+      → At folder db log next (settled value) l f disk
+      → Loose l f
+      → AfterCrash Good disk
+  quiet {value} {l} {f} disk which it loose after crash =
+      let names = loose (crash.names folder) (
+        subst (λ f. Kept f.synced f.later (crash.names folder)) it.at_folder (crash.kept folder)) in
+      let same_bytes : crash.left_of db ≡ value =
+        settled_survives
+          (subst (λ file. Survives file (crash.left_of db)) it.at_db (crash.survives db)) in
+      record {
+        left = value;
+        reads = reads_some folder name db crash names.0 ∙ ap some same_bytes;
+        torn_has_journal = elim which [ inl e ↦ inl e | inr e ↦ inr (inl e) ];
+        hot_is_whole = hot names.1;
+      }
+    where
+      hot :
+          (crash.names folder journal ≡ none)
+            ⊎ ((crash.names folder journal ≡ some log) × HotIsWhole full l)
+          → (found : Bytes) → read after folder journal ≡ some found
+          → get_or found 0 0 ≢ 0
+          → found ≡ full
+      hot (inl e) found there first =
+          absurd (none_isnt_some (sym (reads_none folder journal crash e) ∙ there))
+      hot (inr (e, whole)) found there first =
+          let is_left : crash.left_of log ≡ found =
+            some-injective _ _ (sym (reads_some folder journal log crash e) ∙ there) in
+          sym is_left
+          ∙ whole (crash.left_of log)
+              (subst (λ file. Survives file (crash.left_of log)) it.at_log (crash.survives log))
+              λ zeros. first (sym (ap (λ bytes. get_or bytes 0 0) is_left) ∙ zeros)
+
+  -- The whole journal and its name are synced. The database can be anything.
+  armed : {next : ℕ} {d : File} {names : Names} (disk : Disk)
+      → At folder db log next d (settled full) (record { synced = names; later = [] }) disk
+      → names name ≡ some db
+      → names journal ≡ some log
+      → AfterCrash Good disk
+  armed {names} disk it here there after crash =
+      let kept : crash.names folder ≡ names =
+        subst (λ f. Kept f.synced f.later (crash.names folder)) it.at_folder (crash.kept folder) in
+      let whole : crash.left_of log ≡ full =
+        settled_survives
+          (subst (λ file. Survives file (crash.left_of log)) it.at_log (crash.survives log)) in
+      let reads_log : read after folder journal ≡ some full =
+        reads_some folder journal log crash (ap (λ names. names journal) kept ∙ there)
+        ∙ ap some whole in
+      record {
+        left = crash.left_of db;
+        reads = reads_some folder name db crash (ap (λ names. names name) kept ∙ here);
+        torn_has_journal = inr (inr reads_log);
+        hot_is_whole = λ found e _. some-injective _ _ (sym e ∙ reads_log);
+      }
+
+-- ---- The journal, byte by byte
+
+-- While no version of it has a first byte, a crash leaves none.
+cold : (log : Bytes) (file : File)
+    → ((left : Bytes)
+        → Survives file left
+        → 0 < length left
+        → SomeVersion (λ version. get_or left 0 0 ≡ get_or version 0 0) file
+        → get_or left 0 0 ≡ 0)
+    → HotIsWhole log file
+cold log file nothing [] survives first = absurd (first refl)
+cold log file nothing (byte ∷ more) survives first =
+    absurd (first (nothing (byte ∷ more) survives omega (survives.bytes 0 omega)))
+
+created_is_cold : (log : Bytes) → HotIsWhole log (settled [])
+created_is_cold log = cold log (settled []) λ left survives _ it. it
+
+body_is : (rest : Bytes) → 0 < length rest → overwrite [] 1 rest ≡ 0 ∷ rest
+unfolding replicate
+body_is [] it = absurd (omega it)
+body_is (byte ∷ more) it =
+    ap (λ bytes. 0 ∷ byte ∷ (more ++ bytes))
+      (drop_of_length-le {A = ℕ} [] {i = 1 + length (byte ∷ more)} omega)
+    ∙ ap (λ bytes. 0 ∷ byte ∷ bytes) (append-nil more)
+
+body_is_cold : (log rest : Bytes) → 0 < length rest → HotIsWhole log (written (settled []) 1 rest)
+body_is_cold log rest it = cold log (written (settled []) 1 rest) λ left survives _ version.
+    elim version [ inl e ↦ e ∙ ap (λ bytes. get_or bytes 0 0) (body_is rest it) | inr e ↦ e ]
+
+synced_body_is_cold : (log rest : Bytes) → HotIsWhole log (settled (0 ∷ rest))
+synced_body_is_cold log rest = cold log (settled (0 ∷ rest)) λ left survives _ it. it
+
+published_is : (first : ℕ) (rest : Bytes) → overwrite (0 ∷ rest) 0 [ first ] ≡ first ∷ rest
+unfolding replicate
+published_is first rest = rw nothing refl
+  where
+    nothing : 0 - length (0 ∷ rest) ≡ 0
+    nothing = omega
+
+-- One byte can't be torn. So the journal is cold, or it is whole.
+published_is_whole : (first : ℕ) (rest : Bytes)
+    → HotIsWhole (first ∷ rest) (written (settled (0 ∷ rest)) 0 [ first ])
+published_is_whole first rest left survives nonzero =
+    ext_get_or 0 left (first ∷ rest) size (each left survives nonzero)
+  where
+    longer : length (overwrite (0 ∷ rest) 0 [ first ]) ≡ suc (length rest)
+    longer = ap length (published_is first rest)
+
+    size : length left ≡ length (first ∷ rest)
+    size =
+        le_antisymm (elim survives.no_longer [ inl it ↦ omega (it, longer) | inr it ↦ it ])
+          (elim survives.no_shorter [ inl it ↦ omega (it, longer) | inr it ↦ it ])
+
+    each : (left : Bytes)
+        → Survives (written (settled (0 ∷ rest)) 0 [ first ]) left
+        → get_or left 0 0 ≢ 0
+        → (i : ℕ) → i < length left
+        → get_or left i 0 ≡ get_or (first ∷ rest) i 0
+    each left survives nonzero i lt = elim (survives.bytes i lt) [
+      | inl e ↦ e ∙ ap (λ bytes. get_or bytes i 0) (published_is first rest)
+      | inr e ↦ old_byte left nonzero i e
+    ]
+      where
+        old_byte : (left : Bytes)
+            → get_or left 0 0 ≢ 0
+            → (i : ℕ) → get_or left i 0 ≡ get_or (0 ∷ rest) i 0
+            → get_or left i 0 ≡ get_or (first ∷ rest) i 0
+        old_byte left nonzero zero e = absurd (nonzero e)
+        old_byte left nonzero (suc i) e = e
+
+settled_is_whole : (log : Bytes) → HotIsWhole log (settled log)
+settled_is_whole log left survives _ = settled_survives survives
+
+-- ---- The whole commit
+
+-- A new journal, where there was none.
+create_log : (folder db : ℕ) (journal : Name) {names : Names} {d : File} (disk : Disk)
+    → eqb disk.next db ≡ false
+    → disk.folders folder ≡ record { synced = names; later = [] }
+    → names journal ≡ none
+    → disk.files db ≡ d
+    → At folder db disk.next
+        (suc disk.next)
+        d
+        (settled [])
+        (record { synced = names; later = [ [ (journal, some disk.next) ] ] })
+        (act disk (create folder journal))
+create_log folder db journal {names} {d} disk apart_too settled_names no_journal has =
+    rw absent (record {
+      at_db = rw apart_too has;
+      at_log = rw ((eqb-eq-true_iff disk.next disk.next).1 refl) refl;
+      at_folder =
+          folder_there disk folder _
+          ∙ ap (λ f. record f { later = [ (journal, some disk.next) ] ∷ f.later }) settled_names;
+      at_next = refl;
+    })
+  where
+    absent : file_at disk folder journal ≡ none
+    absent = ap (λ f. names_of f journal) settled_names ∙ no_journal
+
+mod _ (folder db : ℕ) (name journal : Name) (old : Bytes) (first : ℕ) (rest : Bytes)
+    (edits : List Edit) (journal_isnt_name : same journal name ≡ false) (hot : first ≢ 0)
+    (body : 0 < length rest) where
+  abbrev new : Bytes
+  new = edited_all old edits
+
+  abbrev log_bytes : Bytes
+  log_bytes = first ∷ rest
+
+  abbrev Kind : Disk → Type 0
+  Kind = AfterCrash (Safe folder name journal old new log_bytes)
+
+  -- While the database is written, its journal stays whole.
+  during : {names : Names} (log next : ℕ) (d : File) (todo : List Edit) (disk : Disk)
+      → eqb db log ≡ false
+      → eqb log db ≡ false
+      → names name ≡ some db
+      → names journal ≡ some log
+      → At folder db log next d (settled log_bytes) (record { synced = names; later = [] }) disk
+      → AtEveryPoint Kind disk (asked_all db todo)
+        × At folder db log next
+            (touched_all d todo)
+            (settled log_bytes)
+            (record { synced = names; later = [] })
+            (run disk (asked_all db todo))
+  during log next d [] disk apart apart_too here there it =
+      (armed folder db log name journal old new log_bytes disk it here there, it)
+  during log next d (edit ∷ todo) disk apart apart_too here there it =
+      let later =
+        during log next (touched d edit) todo (act disk (asked db edit)) apart apart_too here there
+          (edit_db folder db log apart apart_too edit it) in
+      ((armed folder db log name journal old new log_bytes disk it here there, later.0), later.1)
+
+  -- Wherever the power is cut, the database is whole or its whole journal is there.
+  pub commit_is_safe : (disk : Disk)
+      → Start folder db name journal old disk
+      → AtEveryPoint Kind disk (commit folder db disk.next journal first rest edits)
+        × Start folder db name journal new
+            (run disk (commit folder db disk.next journal first rest edits))
+  commit_is_safe disk start = ((q0, (q1, (q2, (q3, (q4, (q5,
+        one_after_another Kind d6 (asked_all db edits) _ wrote.0
+          (armed folder db log name journal old new log_bytes d7 wrote.1 here2 there2, (q8, (q9,
+            q10))))))))),
+      subst (Start folder db name journal new)
+        (sym (
+          run_both d6 (asked_all db edits)
+            [ sync_file db, unlink folder journal, sync_folder folder ]))
+        ended)
+    where
+      names : Names
+      names = start.names
+
+      log : ℕ
+      log = disk.next
+
+      apart : eqb db log ≡ false
+      apart = (eqb-eq-false_iff db log).1 λ e. absurd (omega (start.used, e))
+
+      apart_too : eqb log db ≡ false
+      apart_too = (eqb-eq-false_iff log db).1 λ e. absurd (omega (start.used, e))
+
+      f1 : Folder
+      f1 = record { synced = names; later = [ [ (journal, some log) ] ] }
+
+      names2 : Names
+      names2 = names_of f1
+
+      here2 : names2 name ≡ some db
+      here2 = rw journal_isnt_name start.here
+
+      there2 : names2 journal ≡ some log
+      there2 = rw (same_itself journal) refl
+
+      f2 : Folder
+      f2 = record { synced = names2; later = [] }
+
+      f3 : Folder
+      f3 = record { synced = names2; later = [ [ (journal, none) ] ] }
+
+      -- The name of a new journal can be lost until the folder is synced.
+      naming : {l : File}
+          → HotIsWhole log_bytes l
+          → Loose folder db log name journal old new log_bytes l f1
+      naming whole left kept = elim kept.2 [
+        | inl e ↦ (rw (e, journal_isnt_name) (ap (λ it. it name) kept.1 ∙ start.here),
+            inr (rw (e, same_itself journal) refl, whole))
+        | inr e ↦ (ap (λ it. it name) (e ∙ kept.1) ∙ start.here,
+            inl (ap (λ it. it journal) (e ∙ kept.1) ∙ start.no_journal))
+      ]
+
+      early : {l : File} (at : Disk)
+          → HotIsWhole log_bytes l
+          → At folder db log (suc log) (settled old) l f1 at
+          → Kind at
+      early at whole it =
+          quiet folder db log name journal old new log_bytes at (inl refl) it (naming whole)
+
+      d1 : Disk
+      d1 = act disk (create folder journal)
+
+      a1 : At folder db log (suc log) (settled old) (settled []) f1 d1
+      a1 =
+          create_log folder db journal disk apart_too start.settled_names start.no_journal start.has
+
+      d2 : Disk
+      d2 = act d1 (write log 1 rest)
+
+      a2 : At folder db log (suc log) (settled old) (written (settled []) 1 rest) f1 d2
+      a2 = write_log folder db log apart apart_too 1 rest a1
+
+      d3 : Disk
+      d3 = act d2 (sync_file log)
+
+      a3 : At folder db log (suc log) (settled old) (settled (0 ∷ rest)) f1 d3
+      a3 =
+          subst (λ bytes. At folder db log (suc log) (settled old) (settled bytes) f1 d3)
+            (body_is rest body) (sync_log folder db log apart apart_too a2)
+
+      d4 : Disk
+      d4 = act d3 (write log 0 [ first ])
+
+      a4 : At folder db log (suc log) (settled old) (written (settled (0 ∷ rest)) 0 [ first ]) f1 d4
+      a4 = write_log folder db log apart apart_too 0 [ first ] a3
+
+      d5 : Disk
+      d5 = act d4 (sync_file log)
+
+      a5 : At folder db log (suc log) (settled old) (settled log_bytes) f1 d5
+      a5 =
+          subst (λ bytes. At folder db log (suc log) (settled old) (settled bytes) f1 d5)
+            (published_is first rest) (sync_log folder db log apart apart_too a4)
+
+      d6 : Disk
+      d6 = act d5 (sync_folder folder)
+
+      a6 : At folder db log (suc log) (settled old) (settled log_bytes) f2 d6
+      a6 = sync_names folder db log apart apart_too a5
+
+      q0 : Kind disk
+      q0 =
+          quiet folder db log name journal old new log_bytes
+            {f = record { synced = names; later = [] }} disk (inl refl)
+            (record {
+              at_db = start.has;
+              at_log = refl;
+              at_folder = start.settled_names;
+              at_next = refl;
+            })
+            λ left kept. (ap (λ it. it name) kept ∙ start.here,
+              inl (ap (λ it. it journal) kept ∙ start.no_journal))
+
+      q1 : Kind d1
+      q1 = early d1 (created_is_cold log_bytes) a1
+
+      q2 : Kind d2
+      q2 = early d2 (body_is_cold log_bytes rest body) a2
+
+      q3 : Kind d3
+      q3 = early d3 (synced_body_is_cold log_bytes rest) a3
+
+      q4 : Kind d4
+      q4 = early d4 (published_is_whole first rest) a4
+
+      q5 : Kind d5
+      q5 = early d5 (settled_is_whole log_bytes) a5
+
+      wrote :
+          AtEveryPoint Kind d6 (asked_all db edits)
+          × At folder db log
+              (suc log)
+              (touched_all (settled old) edits)
+              (settled log_bytes)
+              f2
+              (run d6 (asked_all db edits))
+      wrote = during log (suc log) (settled old) edits d6 apart apart_too here2 there2 a6
+
+      d7 : Disk
+      d7 = run d6 (asked_all db edits)
+
+      d8 : Disk
+      d8 = act d7 (sync_file db)
+
+      a8 : At folder db log (suc log) (settled new) (settled log_bytes) f2 d8
+      a8 =
+          subst (λ bytes. At folder db log (suc log) (settled bytes) (settled log_bytes) f2 d8)
+            (content_of_all (settled old) edits) (sync_db folder db log apart apart_too wrote.1)
+
+      d9 : Disk
+      d9 = act d8 (unlink folder journal)
+
+      a9 : At folder db log (suc log) (settled new) (settled log_bytes) f3 d9
+      a9 = drop_name folder db log apart apart_too journal a8
+
+      d10 : Disk
+      d10 = act d9 (sync_folder folder)
+
+      a10 :
+          At folder db log
+            (suc log)
+            (settled new)
+            (settled log_bytes)
+            (record { synced = names_of f3; later = [] })
+            d10
+      a10 = sync_names folder db log apart apart_too a9
+
+      here3 : names_of f3 name ≡ some db
+      here3 = rw journal_isnt_name start.here
+
+      gone : names_of f3 journal ≡ none
+      gone = rw (same_itself journal) refl
+
+      q8 : Kind d8
+      q8 = quiet folder db log name journal old new log_bytes d8 (inr refl) a8 λ left kept.
+          (ap (λ it. it name) kept ∙ here2,
+            inr (ap (λ it. it journal) kept ∙ there2, settled_is_whole log_bytes))
+
+      -- Until the last sync the journal may come back. It is whole then.
+      q9 : Kind d9
+      q9 = quiet folder db log name journal old new log_bytes d9 (inr refl) a9 λ left kept.
+          elim kept.2 [
+            | inl e ↦ (rw (e, journal_isnt_name) (ap (λ it. it name) kept.1 ∙ here2),
+                inl (rw (e, same_itself journal) refl))
+            | inr e ↦ (ap (λ it. it name) (e ∙ kept.1) ∙ here2,
+                inr (ap (λ it. it journal) (e ∙ kept.1) ∙ there2, settled_is_whole log_bytes))
+          ]
+
+      q10 : Kind d10
+      q10 =
+          quiet folder db log name journal old new log_bytes d10 (inr refl) a10
+            λ left kept. (ap (λ it. it name) kept ∙ here3, inl (ap (λ it. it journal) kept ∙ gone))
+
+      ended : Start folder db name journal new d10
+      ended = record {
+        names = names_of f3;
+        settled_names = a10.at_folder;
+        here = here3;
+        no_journal = gone;
+        has = a10.at_db;
+        used = omega (start.used, a10.at_next);
+      }
+
+-- Between commits nothing is at stake. A commit ends in such a state, so it survives any later crash.
+pub start_lasts : {folder db : ℕ} {name journal : Name} {bytes : Bytes} (disk : Disk)
+    → Start folder db name journal bytes disk
+    → AfterCrash
+        (λ after. (read after folder name ≡ some bytes) × (read after folder journal ≡ none))
+        disk
+start_lasts {folder} {db} {name} {journal} {bytes} disk start after crash =
+    let kept : crash.names folder ≡ start.names =
+      subst (λ f. Kept f.synced f.later (crash.names folder)) start.settled_names
+        (crash.kept folder) in
+    let same_bytes : crash.left_of db ≡ bytes =
+      settled_survives
+        (subst (λ file. Survives file (crash.left_of db)) start.has (crash.survives db)) in
+    (reads_some folder name db crash (ap (λ it. it name) kept ∙ start.here) ∙ ap some same_bytes,
+      reads_none folder journal crash (ap (λ it. it journal) kept ∙ start.no_journal))
+
+-- ---- What an application sees
+
+-- What a reader finds once a hot journal has been replayed. That replay gives back `old` is
+-- a premise here. It is tested, and not proved.
+abbrev pub reopened : (old left : Bytes) → Option Bytes → Bytes
+reopened old left none = left
+reopened old left (some []) = left
+reopened old left (some (zero ∷ _)) = left
+reopened old left (some (suc _ ∷ _)) = old
+
+-- After a crash at any point an application sees the old database or the new one.
+pub safe_is_old_or_new :
+    {folder : ℕ} {name journal : Name} {old new rest : Bytes} {first : ℕ} {after : Disk}
+    (safe : Safe folder name journal old new (suc first ∷ rest) after)
+    → (reopened old safe.left (read after folder journal) ≡ old)
+      ⊎ (reopened old safe.left (read after folder journal) ≡ new)
+safe_is_old_or_new {folder} {journal} {old} {new} {rest} {first} {after} safe =
+    go (read after folder journal) safe.torn_has_journal
+  where
+    cold_isnt_hot :
+        {A : Type 0} (log : Option Bytes)
+        → (log ≡ some (suc first ∷ rest))
+        → elim log [ none ↦ ⊥ | some bytes ↦ get_or bytes 0 0 ≡ suc first ]
+    cold_isnt_hot log e = rw e refl
+
+    go : (log : Option Bytes)
+        → (safe.left ≡ old) ⊎ ((safe.left ≡ new) ⊎ (log ≡ some (suc first ∷ rest)))
+        → (reopened old safe.left log ≡ old) ⊎ (reopened old safe.left log ≡ new)
+    go (some (suc _ ∷ _)) _ = inl refl
+    go none (inl e) = inl e
+    go none (inr (inl e)) = inr e
+    go none (inr (inr e)) = absurd (none_isnt_some e)
+    go (some []) (inl e) = inl e
+    go (some []) (inr (inl e)) = inr e
+    go (some []) (inr (inr e)) = absurd (zero_isnt_suc (cold_isnt_hot {A = Unit {0}} _ e))
+      where
+        zero_isnt_suc : 0 ≡ suc first → ⊥
+        zero_isnt_suc e = omega e
+    go (some (zero ∷ _)) (inl e) = inl e
+    go (some (zero ∷ _)) (inr (inl e)) = inr e
+    go (some (zero ∷ _)) (inr (inr e)) = absurd (zero_isnt_suc (cold_isnt_hot {A = Unit {0}} _ e))
+      where
+        zero_isnt_suc : 0 ≡ suc first → ⊥
+        zero_isnt_suc e = omega e

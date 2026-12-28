@@ -58,6 +58,10 @@ context:
 compact:
 	@python3 tools/context.py --compact
 
+.PHONY: disk-proof
+disk-proof:
+	@tools/disk-proof
+
 .PHONY: counterexample
 counterexample: proof
 	python3 tools/mutation.py --replay

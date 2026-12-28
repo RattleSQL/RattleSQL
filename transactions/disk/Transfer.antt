@@ -1,0 +1,98 @@
+-- Titan sends Europa 40 credits: 70 and 30 become 30 and 70. One byte stands for each page.
+-- The commit is safe, and leaving out one sync loses the money.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleDisk.Disk use
+    AfterCrash, AtEveryPoint, Bytes, Crash, Disk, Name, SomeVersion, Survives, content, create,
+    names_of, read, run, same, settled, sync_file, sync_folder, unlink, write
+from RattleDisk.Lemmas use all_is_kept, any_version_survives, is_last_version
+from RattleSqlDisk.Commit use Edit, Safe, Start, commit, commit_is_safe, put
+from native.List use get_or, replicate
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use refl, ◌≡◌
+
+abbrev database : Name
+database = [ 1 ]
+
+abbrev journal : Name
+journal = [ 2 ]
+
+abbrev before : Disk
+before = record {
+  files = λ _. settled [ 70, 30 ];
+  folders = λ _. record { synced = λ name. cond (same database name) (some 0) none; later = [] };
+  next = 1;
+}
+
+abbrev transfer : List Edit
+transfer = [ put 0 [ 30 ], put 1 [ 70 ] ]
+
+starts : Start 0 0 database journal [ 70, 30 ] before
+starts = record {
+  names = λ name. cond (same database name) (some 0) none;
+  settled_names = refl;
+  here = refl;
+  no_journal = refl;
+  has = refl;
+  used = omega;
+}
+
+-- The premises can be met, so the theorem says something about this transfer.
+pub the_transfer_is_safe :
+    AtEveryPoint
+      (AfterCrash (Safe 0 database journal [ 70, 30 ] [ 30, 70 ] [ 217, 70, 30 ]))
+      before
+      (commit 0 0 1 journal 217 [ 70, 30 ] transfer)
+unfolding replicate
+the_transfer_is_safe =
+    (commit_is_safe 0 0 database journal [ 70, 30 ] 217 [ 70, 30 ] transfer refl (λ e. omega e)
+      omega before starts).0
+
+-- The same calls without the sync of the database before the journal goes.
+abbrev careless : Disk
+careless = run before [ create 0 journal, write 1 1 [ 70, 30 ], sync_file 1, write 1 0 [ 217 ],
+    sync_file 1, sync_folder 0, write 0 0 [ 30 ], write 0 1 [ 70 ], unlink 0 journal,
+    sync_folder 0 ]
+
+abbrev left : ℕ → Bytes
+left zero = [ 30, 30 ]
+left (suc n) = content (careless.files (suc n))
+
+abbrev lost : Disk
+lost = record {
+  files = λ n. settled (left n);
+  folders = λ n. record { synced = names_of (careless.folders n); later = [] };
+  next = careless.next;
+}
+
+debit_alone : Survives (careless.files 0) [ 30, 30 ]
+unfolding replicate
+debit_alone = record { no_shorter = inl omega; no_longer = inl omega; bytes = λ i _. bytes i }
+  where
+    bytes : (i : ℕ)
+        → SomeVersion (λ version. get_or [ 30, 30 ] i 0 ≡ get_or version i 0) (careless.files 0)
+    bytes zero = inl refl
+    bytes (suc i) = inr (inl refl)
+
+pub it_can_happen : Crash careless lost
+it_can_happen = record {
+  left_of = left;
+  survives = survives;
+  files = λ n. refl;
+  names = λ n. names_of (careless.folders n);
+  kept = λ n. all_is_kept (careless.folders n).synced (careless.folders n).later;
+  folders = λ n. refl;
+  next = refl;
+}
+  where
+    survives : (n : ℕ) → Survives (careless.files n) (left n)
+    survives zero = debit_alone
+    survives (suc n) =
+        any_version_survives (careless.files (suc n)) _ (is_last_version (careless.files (suc n)))
+
+-- Titan has paid, Europa has nothing, and no journal says so. 40 credits are gone.
+pub the_money_is_gone : (read lost 0 database ≡ some [ 30, 30 ]) × (read lost 0 journal ≡ none)
+the_money_is_gone = (refl, refl)

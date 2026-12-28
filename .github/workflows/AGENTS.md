@@ -8,6 +8,7 @@ Keep the workflows independent. Never grant deployment permissions to reader cod
   Check the deployed bytes with `python3 tools/webcheck.py --live`.
 - This public repository uses SHA-256 Git objects. Fetch the exact event commit, including PR merge commits.
   Keep the reader job unprivileged and make CI commands reproducible through [the Makefile](../../Makefile).
+- The disk job checks the commit order proof on every push. It downloads a pinned checker and needs no compiler.
 - Push and PR runs exercise the fast binary, all index plans, fresh writer, crash tests and power model.
   Keep `make check-graph` on these runs. It analyzes every Bazel consumer without building proofs,
   catching visibility errors in packages the fast compiler skips. Add new consumers to that target.

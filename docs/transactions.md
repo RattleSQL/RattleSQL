@@ -71,6 +71,7 @@ The released CLI and the bindings remain read-only.
 | Does an error mean rollback? | [73 syscall failures](#failed-system-calls) and [the lost reply](#the-lost-reply) |
 | Can a valid file lose data? | [Missing page](#the-missing-page) and [short writes](#short-writes) |
 | What does the proof assume? | [Byte model](#what-the-checker-establishes) and [898 simulated power cuts](#power-loss-model) |
+| Is the order of writes and syncs right? | [Proof for any commit](#any-commit-any-power-cut) |
 
 The [full check](https://github.com/RattleSQL/RattleSQL/actions/runs/50586103209)
 ran the proof checks, both counterexamples, crash suite, fault injections
@@ -312,10 +313,45 @@ After that sync only the new database remains.
 | Final directory | An acknowledged transfer can still roll back |
 
 These checks exercise the ordering premise of `crash_byte`. They assume
-honest syncs and no damage to neighboring bytes. They leave the trace proof,
-its correspondence to the executable and general recovery open. For example,
+honest syncs and no damage to neighboring bytes. The next section proves the
+order of the calls. Their correspondence to the executable and general recovery
+stay open. For example,
 Rattle refuses an inactive draft missing byte 1 inside an otherwise complete
 first sector. The test checks that both files remain unchanged.
+
+### Any commit, any power cut
+
+The tests above try one transfer. [This proof](../transactions/disk/Commit.antt)
+covers every commit that our writer can plan, whatever pages it writes and
+whether the file grows or shrinks. Run `make disk-proof`. It needs no compiler.
+
+Cut the power before, between or after the calls. When the system starts again
+
+1. the database is the old one or the new one, or its complete journal is there
+2. a journal that starts with a nonzero byte is complete
+3. once the last call has returned, the new database is there and the journal is gone
+
+The model’s page explains why a cut during a call adds nothing new. After the
+last call the disk again meets the conditions that the next commit starts from. If replaying a complete journal restores the old database, an
+application sees only the old state or the new one.
+
+The proof uses the [disk model](https://github.com/rattle-foundation/rattle/blob/9e57822798fe1ee3dd8db771fc9cd88ac631c053/docs/CRASH.md)
+of the Rattle Foundation. A write can tear at any byte and reach the disk in
+any order, so nothing depends on atomic 4 KiB sectors.
+[Transfer.antt](../transactions/disk/Transfer.antt) checks that the conditions
+can be met. It also proves that without the database sync a crash can leave
+30 and 30 with no journal.
+
+| Covered | Tested or open |
+| --- | --- |
+| The order of nine calls, plus one per page written and one to shorten the file | Whether the program makes exactly these calls. [strace](#failed-system-calls) checks the transfer |
+| Tears and reordering between syncs | Calls that fail, disks that ignore a sync, damaged neighbors |
+| One writer on ext4 or xfs | Other writers and readers, other file systems |
+| A crash during the commit | A second crash during recovery, and replay itself |
+| Any journal contents | Which pages it holds. That is [another rule](#the-missing-page) |
+
+The statement is a draft that we are [discussing](https://github.com/RattleSQL/RattleSQL/issues/4)
+with the model's author.
 
 ### What the checker establishes
 
