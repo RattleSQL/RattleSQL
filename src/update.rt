@@ -36,8 +36,9 @@ fn parse(query: &str) -> Check<Request> {
     Ok(Request { table, column, value, key, id })
 }
 
-// The number of body bytes that SQLite uses for an integer other than 0 and 1.
+// The number of body bytes that SQLite uses. The values 0 and 1 live in the record header.
 fn width(n: i64) -> usize {
+    if n == 0 || n == 1 { return 0; }
     for bytes in [1usize, 2, 3, 4, 6] {
         let limit = 1i64 << (8 * bytes - 1);
         if n >= -limit && n < limit { return bytes; }
@@ -94,14 +95,13 @@ impl Database {
             (Value::Integer(n), 1..=6 | 8 | 9) => {
                 // Affinity would store 7 as 7.0 or '7' here.
                 if col.real || col.text { return Err("an integer would change type in this column"); }
-                if place.width == 0 {
-                    if *n != 0 && *n != 1 { return Err("the new value needs more space"); }
-                    writes.push((place.tag_at, vec![8 + *n as u8]));
+                // A 1 in a one-byte field would read back fine. SQLite would shrink the record.
+                if width(*n) != place.width { return Err("the new value has a different size"); }
+                writes.push(if place.width == 0 {
+                    (place.tag_at, vec![8 + *n as u8])
                 } else {
-                    // Schema formats before 4 store 0 and 1 in a byte too.
-                    if width(*n) != place.width { return Err("the new value has a different size"); }
-                    writes.push((place.body, n.to_be_bytes()[8 - place.width..].to_vec()));
-                }
+                    (place.body, n.to_be_bytes()[8 - place.width..].to_vec())
+                });
             }
             (Value::Text(s), tag) if tag >= 13 && tag % 2 == 1 => {
                 // Text that looks like a number changes under numeric affinity.

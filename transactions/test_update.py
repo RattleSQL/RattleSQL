@@ -19,6 +19,17 @@ CREATE TABLE notes(id INTEGER PRIMARY KEY AUTOINCREMENT, owner INTEGER NOT NULL,
 CREATE INDEX by_owner ON notes(owner, id);
 CREATE VIEW open_notes AS SELECT * FROM notes WHERE NOT done;"""
 TABLES = ("users", "notes")
+# Modelled on common frameworks, with the constraints that this writer has to notice.
+SCRIPTS = [
+    """CREATE TABLE posts(id integer PRIMARY KEY AUTOINCREMENT NOT NULL, title varchar DEFAULT '' NOT NULL,
+        published bool DEFAULT 0 NOT NULL, views bigint DEFAULT 0, posted datetime(6));
+       CREATE INDEX by_posted ON posts(posted);""",
+    """CREATE TABLE people(id INTEGER PRIMARY KEY, email TEXT UNIQUE, name TEXT, karma INT);
+       CREATE TABLE jobs(id INTEGER PRIMARY KEY, queue TEXT, attempts INT, reserved bigint, payload BLOB);""",
+    """CREATE TABLE orders(id INTEGER PRIMARY KEY, state TEXT, total INT, person bigint REFERENCES orders(id));
+       CREATE TABLE log(id INTEGER PRIMARY KEY, line TEXT, level INT, at TIMESTAMP);
+       CREATE INDEX hot ON log(level) WHERE line > 'a';""",
+]
 
 
 def build(path, script=NOTES, rows=0, pragmas=""):
@@ -125,6 +136,52 @@ class Update(unittest.TestCase):
             quoted = text.replace("'", "''")
             self.commit(f"UPDATE notes SET body = '{quoted}' WHERE id = {key}")
 
+    def test_random_updates_on_application_tables(self):
+        """Either every byte matches SQLite, or nothing is touched. No third outcome."""
+        rng = random.Random(11)
+        values = ["0", "1", "2", "-1", "127", "128", "300", "70000", "'a'", "'v1'", "'zz'", "'{}'", "'12'", "''",
+                  "'2026-12-28 21:00:00'"]
+        changed = refused = 0
+        for script in SCRIPTS:
+            self.path.unlink(missing_ok=True)
+            build(self.path, script)
+            with closing(sqlite3.connect(self.path)) as db:
+                tables = [name for name, in db.execute("SELECT name FROM sqlite_schema WHERE type='table'"
+                                                       " AND name NOT LIKE 'sqlite_%'")]
+                columns = {name: [c[1:3] for c in db.execute(f"PRAGMA table_info({name})")] for name in tables}
+                for name, cols in columns.items():
+                    for key in range(1, 41):
+                        row = [key] + [rng.choice((0, 1, 7, 40, 300, 70000)) if kind in ("bool", "bigint", "INT") else
+                                       f"e{key}" if column == "email" else
+                                       rng.choice(("a", "v1", "it", "2026-12-28 20:00:00")) for column, kind in cols[1:]]
+                        db.execute(f"INSERT INTO {name} VALUES ({','.join('?' * len(row))})", row)
+                db.commit()
+            for _ in range(150):
+                name = rng.choice(tables)
+                column = rng.choice(columns[name])[0]
+                key, value = rng.randint(1, 42), rng.choice(values)
+                before = self.path.read_bytes()
+                if rng.random() < .6 and key <= 40:
+                    # Mostly the kind of edit an application makes, near the size that is there.
+                    with closing(sqlite3.connect(self.path)) as db:
+                        old, = db.execute(f"SELECT {column} FROM {name} WHERE rowid = ?", (key,)).fetchone()
+                    value = str(1 - old if old in (0, 1) else old + rng.choice((-1, 1, 3))) if isinstance(old, int) \
+                        else f"'{old[::-1].upper()}'" if isinstance(old, str) else value
+                sql = f"UPDATE {name} SET {column} = {value} WHERE rowid = {key}"
+                if batches.execute(self.root, "commit", ["update", sql]).returncode:
+                    self.assertEqual(self.path.read_bytes(), before, sql)
+                    refused += 1
+                    continue
+                ours = self.path.read_bytes()
+                self.path.write_bytes(before)
+                self.assertEqual(self.sqlite_does(sql), ours, sql)
+                self.path.write_bytes(ours)
+                changed += 1
+            self.assertFalse(self.log.exists())
+            with closing(sqlite3.connect(self.path)) as db:
+                self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+        self.assertGreater(min(changed, refused), 50)
+
     def test_kill_at_every_step(self):
         build(self.path, rows=900)
         sql = "UPDATE notes SET body = 'NOTE 000700 " + "y" * (700 % 120) + "' WHERE id = 701"
@@ -186,7 +243,9 @@ assert db.execute('SELECT done FROM notes WHERE id = 1').fetchall() == first
             ("UPDATE users SET id = 3 WHERE id = -50", "move the row"),
             ("UPDATE notes SET body = 'longer than before' WHERE id = 1", "different size"),
             ("UPDATE notes SET stars = 5 WHERE id = 60", "different size"),
-            ("UPDATE notes SET done = 2 WHERE id = 1", "more space"),
+            ("UPDATE notes SET done = 2 WHERE id = 1", "different size"),
+            ("UPDATE users SET karma = 1 WHERE id = -50", "different size"),
+            ("UPDATE users SET karma = 0 WHERE id = -50", "different size"),
             ("UPDATE notes SET body = 5 WHERE id = 1", "different type"),
             ("UPDATE notes SET stars = 'abc' WHERE id = 60", "different type"),
             ("UPDATE users SET score = 1 WHERE id = -50", "change type"),

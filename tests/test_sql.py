@@ -1429,7 +1429,7 @@ class QueryTests(DatabaseCase):
                      "SELECT id FROM t ORDER BY k NULLS LAST,id")
 
     def test_reject_unsupported(self):
-        self.create("CREATE TABLE t(x); CREATE TABLE u(x DEFAULT 12);")
+        self.create("CREATE TABLE t(x); CREATE TABLE u(x, y AS (x));")
         original = self.file.read_bytes()
         for sql in ("select 1 from", "delete from t", "select y from t", "select * from u",
                     "select * from t; drop table t", "select * from t order by x nulls wrong",
