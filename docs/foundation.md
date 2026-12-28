@@ -10,7 +10,7 @@ Anthropic, and so are we. This page records what each side offered and where it 
 | Offer | State |
 | --- | --- |
 | Run their previews against our tests | [Weekly](../.github/workflows/foundation.yml) on Preview 4 since [#3](https://github.com/RattleSQL/RattleSQL/pull/3). Try it with `make foundation-check` |
-| Broken decoders as standalone cases for [#794](https://github.com/rattle-foundation/rattle/issues/794) | Accepted. Owed by us |
+| Broken decoders as standalone cases for [#794](https://github.com/rattle-foundation/rattle/issues/794) | [Standalone case](../examples/varint/README.md) checked offline with Preview 4. Apache 2.0 permission and submission remain open |
 | A first crash theorem on their disk model | [Proved for any commit](transactions.md#any-commit-any-power-cut). The statement is open for review in [#4](https://github.com/RattleSQL/RattleSQL/issues/4) |
 | A real project to measure proof times for [#14](https://github.com/rattle-foundation/rattle/issues/14) | Open. @PrivacyOnion works on it. Useful numbers are a cold run, a rerun and a one-line edit in wire |
 | Real contracts to test for [#408](https://github.com/rattle-foundation/rattle/issues/408) | Open. Run the two contract checkers from that thread on wire and report what they miss |

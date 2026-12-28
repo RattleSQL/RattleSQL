@@ -1,0 +1,85 @@
+// The continuation bit is payload only in the ninth byte.
+#[total]
+pub fn digit(byte: u8, ninth: bool) -> u8
+    ensures last { ninth ≡ true → result ≡ byte }
+    ensures small { byte < 128 → result ≡ byte }
+    ensures continued { ninth ≡ false → 128 ≤ byte → result + 128 ≡ byte }
+{
+    if ninth || byte < 128 { byte } else { byte - 128 }
+}
+
+// At most 8 ordinary digits precede a step, hence at most 56 prefix bits.
+// State exact arithmetic in that domain, independently of machine shifts.
+#[total]
+pub fn append(prefix: u64, byte: u8, ninth: bool) -> u64
+    ensures last { prefix < 2 ^ 56 → ninth ≡ true → result ≡ prefix * 256 + byte }
+    ensures final7 { prefix < 2 ^ 56 → ninth ≡ false → byte < 128 → result ≡ prefix * 128 + byte }
+    ensures more { prefix < 2 ^ 56 → ninth ≡ false → 128 ≤ byte → result + 128 ≡ prefix * 128 + byte }
+    ensures fits { prefix < 2 ^ 49 → ninth ≡ false → result < 2 ^ 56 }
+{
+    let part = digit(byte, ninth) as u64;
+    let radix = if ninth { 256 } else { 128 };
+    prefix.wrapping_mul(radix).wrapping_add(part)
+}
+
+// Last slot after eight continuation bytes.
+#[total]
+fn ninth(bytes: &[u8], start: usize, prefix: u64) -> (bool, u64, usize)
+    requires { prefix < 2 ^ 56 }
+    ensures decode { specs.Decodes 0 bytes.now start prefix result.0 result.1 result.2 }
+{
+    if start >= bytes.len() { return (false, 0, start); }
+    (true, append(prefix, bytes[start], true), start + 1)
+}
+
+// Unroll the eight ordinary positions at compile time. Each stage discharges
+// the prefix bound needed by its successor. No runtime loop or recursion.
+macro_rules! stage {
+    ($name:ident, $fuel:literal, $bits:literal, $next:ident) => {
+        #[total]
+        fn $name(bytes: &[u8], start: usize, prefix: u64) -> (bool, u64, usize)
+            requires { prefix < 2 ^ $bits }
+            ensures decode { specs.Decodes $fuel bytes.now start prefix result.0 result.1 result.2 }
+        {
+            if start >= bytes.len() { return (false, 0, start); }
+            let b = bytes[start];
+            let value = append(prefix, b, false);
+            if b < 128 { return (true, value, start + 1); }
+            $next(bytes, start + 1, value)
+        }
+    };
+}
+
+stage!(eighth,  1, 49, ninth);
+stage!(seventh, 2, 42, eighth);
+stage!(sixth,   3, 35, seventh);
+stage!(fifth,   4, 28, sixth);
+stage!(fourth,  5, 21, fifth);
+stage!(third,   6, 14, fourth);
+stage!(second,  7,  7, third);
+stage!(first,   8,  0, second);
+
+// The caller supplies an arbitrary starting offset. On failure the value is
+// a placeholder and the cursor stops at EOF, or stays put if already beyond it.
+#[total]
+pub fn varint(bytes: &[u8], pos: &mut usize) -> (bool, u64)
+    ensures decode { specs.Decodes 8 bytes.now pos.old 0 result.0 result.1 pos.new }
+{
+    let (ok, value, next) = first(bytes, *pos, 0);
+    *pos = next;
+    (ok, value)
+}
+
+
+#[unconfined]
+fn main() {
+    let mut pos = 0usize;
+    let (ok, key) = varint(&[255u8; 9], &mut pos);
+    println!("{} {} {}", ok, key, pos);
+    let pair = [129u8, 0, 42];
+    pos = 0;
+    let (ok, first) = varint(&pair, &mut pos);
+    println!("{} {} {}", ok, first, pos);
+    let (ok, second) = varint(&pair, &mut pos);
+    println!("{} {} {}", ok, second, pos);
+}

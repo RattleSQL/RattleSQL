@@ -70,8 +70,12 @@ compact:
 disk-proof:
 	@tools/disk-proof
 
-.PHONY: counterexample
-counterexample: proof
+.PHONY: counterexample varint-case
+varint-case: proof-tools
+	@tools/bazel build //examples/varint
+	python3 examples/varint/check.py tools/bazel
+
+counterexample: proof varint-case
 	python3 tools/mutation.py --replay
 
 .PHONY: corpus

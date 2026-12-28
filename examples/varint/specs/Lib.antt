@@ -1,0 +1,19 @@
+-- SQLite file format §1.6. The slice is a list of naturals. Continuation
+-- bytes contribute seven bits, except the last byte, which contributes eight.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌%◌, ◌<◌, ◌≤◌
+from native.List use get_or, length
+from std.Bool use Bool, true, false
+from std.List use List
+from std.Path use ◌≡◌
+
+-- At the end of a slice the cursor stays put, even for an invalid offset.
+abbrev pub Decodes : ℕ → List ℕ → (start prefix : ℕ) → Bool → (value next : ℕ) → Type 0
+Decodes zero bytes start prefix ok value next =
+    (length bytes ≤ start → (ok ≡ false) × (value ≡ 0) × (next ≡ start))
+    × (start < length bytes → (ok ≡ true) × (value ≡ prefix * 256 + get_or bytes start 0) × (next ≡ start + 1))
+Decodes (suc fuel) bytes start prefix ok value next =
+    let b = get_or bytes start 0 in
+    (length bytes ≤ start → (ok ≡ false) × (value ≡ 0) × (next ≡ start))
+    × (start < length bytes → b < 128 → (ok ≡ true) × (value ≡ prefix * 128 + b) × (next ≡ start + 1))
+    × (start < length bytes → 128 ≤ b →
+        Decodes fuel bytes (start + 1) (prefix * 128 + (b % 128)) ok value next)

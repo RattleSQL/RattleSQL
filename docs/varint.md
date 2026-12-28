@@ -96,7 +96,10 @@ separate from decoding. The theorem makes no claim of equivalence on corrupt fil
 - `make proof-wire` checks the storage crate and the suffix theorem.
 - `make verify` checks the full executable and compares it with SQLite on real files.
 - `make mutation` checks the decoder and other rules, including a one-byte error in [overflow arithmetic](measurements.md#overflow-arithmetic).
-- `make counterexample` replays the two decoder failures. See `.local/mutation-*.log` for diagnostics.
+- `make varint-case` builds a [standalone decoder](../examples/varint/README.md). The usual compiler
+  and Foundation Preview 4 both returned offsets 9, 2 and 3 and rejected the two altered copies on
+  `ninth.decode` and `first.decode`. The second edit affects the shared stage macro.
+- `make counterexample` checks that package and replays the two decoder failures in the full reader. See `.local/mutation-*.log` for diagnostics.
 
 The contracts are subject to [Rattle's trusted base](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md).
 The fast build skips proofs. The proof covers varint decoding. SQL, the caller's interpretation of those
