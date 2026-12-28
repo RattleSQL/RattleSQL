@@ -7,26 +7,32 @@ the results, then repeat with a crash at every persistence boundary. Prove the i
 
 ## Now
 
-**M14 is active.** Budget roughly 60% for storage and transactions, 25% for SQL compatibility
-and 15% for verification and performance. Rebalance when a real application exposes a blocker.
-M15 reads views, recursive series and [graphs](docs/cli.md#following-edges). Defer GLOB seeks.
-[v0.2.0](docs/release.md) ships a read-only CLI and experimental SDK. Keep the [writer](writer/README.md)
-and [transaction harness](docs/transactions.md) confined to disposable files.
+**M14 is active.** Make one application's reads work unchanged and give SQLite a file it can edit.
+Spend roughly 60% on storage and transactions, 25% on application compatibility and 15% on proofs,
+performance and partner tests. Choose SQL work from a failing application query or a wrong answer.
+After each compatibility fix, return to the next storage boundary. Defer more date syntax and GLOB seeks.
+[v0.2.0](docs/release.md) stays read-only. Keep the [writer](writer/README.md) and [crash tests](docs/transactions.md)
+on disposable files. Existing-file and receipt modes remain restricted to the canonical items fixture.
 
-**Next action.** Support Julian day strings with a decimal point under 'auto' in src/time.rt.
-Check the 5373484.5 cutoff, near ties and malformed tokens in tests/test_functions.py and make turso-compare.
-Run make verify bindings-test turso-compare preview-upgrade.
-Keep existing-file and receipt modes restricted to the canonical items fixture.
+**Next action.** Use the [Rattle ORM example](https://github.com/rattle-foundation/rattle/issues/845) to extend
+the fresh writer. Start in `writer/test_script.py` with a nonunique index on `owner_id` in
+`notes(id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, body TEXT NOT NULL)`. Test repeated and negative owners.
+Make the nonnegative check optional in `writer/src/script.rt` and `indexed.rt`. Keep `items` bytes and checks intact.
+Compare ordered scans and index reads before and after a SQLite edit. Run `make writer-fast-test`,
+then `make writer-test crash-verify` for the shared parser and encoder.
 
 ## SQLite replacement gates
 
 These are proposed release targets. Publish evidence and remaining incompatibilities at each gate.
 Passing a finite query set measures that workload alone. Track silent mismatches separately from refusals.
 
-- v0.3. Match typed GROUP BY results on DESC indexes, including [#1](https://github.com/RattleSQL/RattleSQL/issues/1).
-  Bounded grouped seeks cover mixed ties and reverse pagination. Keep test_descending_group_bounds.
+- v0.3. Run one read path from an external application on a closed SQLite snapshot through the SDK.
+  Pin its schema, unmodified SQL and bindings. Compare values, types, column names, order and empty results.
+  Every query on that path must match. Publish the reproducer, latency, peak memory and limits.
+  Keep ties and reverse scans in test_descending_group_bounds for [#1](https://github.com/RattleSQL/RattleSQL/issues/1).
 - v0.4. Create user-defined tables and maintain multi-page indexes across INSERT, UPDATE and DELETE.
-  Exercise splits, merges, free pages, constraints and overflow. Reopen and edit in SQLite after each batch.
+  Exercise splits, merges, free pages, constraints and overflow. After each batch, reopen, check integrity
+  and edit in SQLite. Reopen in RattleSQL and compare table scans and indexed reads with SQLite.
 - v0.5. Commit or roll back single-writer transactions from Python and Node. Kill the writer at each sync,
   inject I/O failures and check that either complete state survives. Require exclusive ownership and recovery.
 - v0.6. Test concurrent readers, lock contention and live WAL interoperability with SQLite in both roles.
@@ -127,23 +133,13 @@ Manual runs also install the verified v0.2.0 SDK and check both library versions
 
 ## Milestones
 
-The direction includes a reader, a writer and language bindings. The sequence after v0.1, the binding
-languages and the acceptance details are working proposals.
-
 - [x] M0. Read real SQLite files and check storage primitives. [Evidence](docs/measurements.md)
-
 - [x] M1. Check the complete varint decoder and replay two failures. [Proof and demo](docs/varint.md)
-
 - [x] M2. Ship the v0.1.0 read-only CLI for SQLite snapshots. [Release and evidence](docs/release.md)
-
 - [x] M3. Project overflow fields and compact cycle checks. [I/O and memory](docs/measurements.md)
-
 - [x] M4. Seek covering indexes and scan WITHOUT ROWID tables. [Queries and evidence](docs/indexes.md)
-
 - [x] M5. Extract the typed Rattle core and prototype a C API with Python. [Scope and evidence](bindings/README.md)
-
 - [x] M6. Bulk load new SQLite files with overflow and B-tree splits. [Round trips and limits](writer/README.md)
-
 - [x] M7. Commit and recover single-writer fixtures. [Protocol, tests and limits](docs/transactions.md)
 
 - [ ] M8. Stabilize the application API and ship language drivers.
@@ -155,21 +151,23 @@ languages and the acceptance details are working proposals.
     The foreign adapter is unproved. Write APIs still need real transactions and a compatibility policy.
 
 - [x] M9. All 12 single-table requests in the CLI and both drivers. [Page counts](docs/dialect.md#music-catalogue)
-
 - [x] M10. All 16 catalogue requests match SQLite. [Python and TypeScript measurements](docs/music.md)
-
 - [x] M11. [SQL comparison](docs/dialect.md) matches 358/358 pinned statements and all 36 application queries.
-
 - [x] M12. [Fresh SQL scripts](writer/README.md) and [disposable recovery](docs/transactions.md#one-query-two-answers).
-
 - [x] M13. [Offline WAL checkpoints](docs/wal.md) and [mixed readers](docs/transactions.md#holding-a-read-lock).
 
 - [ ] M14. Application transactions and driver stability.
-  - Require recovery, locking (make cursor-demo), durability and mixed-engine evidence before application writes.
+  - Grow the notes index across a page boundary, then shrink it. Compare edits in both engines on disposable copies.
+    Require recovery, locking (`make cursor-demo`), durability and mixed-engine evidence before application writes.
+  - Prioritize SQLAlchemy offset-only reads (`LIMIT ? OFFSET ?` bound to -1 and 2) and Cascabel's numbered
+    parameters (`?1`, `?2`). Test reused slots and resource limits. Track schema discovery separately.
+    Compare `PRAGMA table_info` and `table_xinfo` with SQLite. Test a read-only backend once Rattle's ORM lands.
+  - Check the [crash trace](https://github.com/RattleSQL/RattleSQL/issues/4) against the proposed disk model.
+    Isolate both [varint failures](docs/varint.md) for [#794](https://github.com/rattle-foundation/rattle/issues/794).
   - [Installed drivers](bindings/README.md#stop-and-retry-a-query) survive SQLite recovery, a blocked commit,
     retry, rollback and [WAL mode changes](bindings/README.md#when-is-it-safe-to-retry). ABI policy remains open.
 
-- [ ] M15. Broader SQL on the same snapshots.
+- [ ] M15. Broader SQL on the same snapshots. Keep views, recursive series and [graphs](docs/cli.md#following-edges).
   - [Compound reads](docs/dialect.md#compound-ordering), [join costs](docs/measurements.md#adjacent-ids)
     and [recording sizes](docs/cli.md#comparing-recordings) are covered by make verify catalogue turso-compare.
     Preserve bound pages for mixed sets, arithmetic and all four join modes.
@@ -205,7 +203,7 @@ languages and the acceptance details are working proposals.
     Test both filtered aggregates in test_mod_aggregates. Check 15 remainder queries in make catalogue.
     Leave sin() out. Rattle and SQLite differ at 653 on Linux x86-64 despite matching the five pinned inputs.
   - [Time](docs/dialect.md#time-of-day) matches 5,769 inputs and [dates](docs/dialect.md#calendar-dates) 10,000 shifts.
-    Check both true and unknown WHERE with RIGHT JOIN. The original 358 reads now all match, 355 in order.
+    Check both true and unknown WHERE with RIGHT JOIN. Revisit decimal Julian text with `auto` on application demand.
   - Constant CASE, COALESCE and IFNULL support lazy evaluation. Check `tests/test_constants.py`.
   - [Derived results](docs/dialect.md#filtering-a-query-result) support outer filters, grouping and sorting.
     The first four B titles need 31 decoded rows. The four longest in the same window need all 100.
