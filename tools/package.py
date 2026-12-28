@@ -82,8 +82,8 @@ def cli_files(reference):
     source = f"https://github.com/RattleSQL/RattleSQL/blob/{reference}"
     guide = (ROOT / "docs/cli.md").read_text().replace("](../examples/snapshot.py)", "](examples/snapshot.py)")
     guide = guide.replace("](../", f"]({source}/")
-    for document in ("indexes.md", "varint.md", "measurements.md", "dialect.md"):
-        guide = guide.replace(f"]({document}", f"]({source}/docs/{document}")
+    # Only the backup helper ships alongside the guide. Keep fragments on sibling docs.
+    guide = re.sub(r"\]\(([\w.-]+\.md)(?=[#)])", rf"]({source}/docs/\1", guide)
     return {"rattlesql": BINARY.read_bytes(), "README.md": guide.encode(),
             "examples/snapshot.py": (ROOT / "examples/snapshot.py").read_bytes()}
 
