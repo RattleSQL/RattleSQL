@@ -548,6 +548,35 @@ class Functions(DatabaseCase):
         for args in ("'1.5 days'", "'5373485 days'", "'weekday 1'", "'1 day','-1 day'", "1"):
             self.cli(f"SELECT datetime(s,{args}) FROM t WHERE id<0", error=True)
 
+    def test_date_clock_offsets(self):
+        # Turso time-with-modifier-add-hours plus both sides of UTC midnight.
+        stamps = ["2023-05-18 15:30:45", "2024-03-01 00:30+01:00", "2024-01-28 24:00",
+                  "2024-12-31 23:59:59.999", "0000-01-01", "-0001-12-31 23:59:59",
+                  "9999-12-31 24:00", "-4713-11-24 11:59:59", "23:30", 0, 2440587.5, None, "bad"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(stamps)))
+        self.compare("SELECT date('2024-03-01','-1 second'),date('0000-01-01','-1 minute')",
+                     "SELECT id,date(s,'+2 hours'),date(s,'-90 MINUTES'),date(s,'1 second'),date(s,'0 hours') "
+                     "FROM t ORDER BY id",
+                     "SELECT date(s,'1 hour'),count(*) FROM t GROUP BY date(s,'60 minutes') ORDER BY 1",
+                     "SELECT id FROM t WHERE date(s,'+30 minutes')=date('2024-03-01','1 second') "
+                     "ORDER BY date(s,'-1 hour'),id",
+                     "SELECT id,date(lag(s) OVER (ORDER BY id),'-1 minute') FROM t ORDER BY id",
+                     "SELECT date(max(s),'-1 hour') FROM t WHERE id<4")
+        for mod in ("128970000000 hours", "-7737900000000 minutes", "464270000000000 seconds",
+                    "-9223372036854775808 hours", "1 hr", "1.5 seconds"):
+            self.cli(f"SELECT date(s,'{mod}') FROM t WHERE id<0", error=True)
+        self.cli("SELECT date(s,'+1 hour'),count(*) FROM t GROUP BY date(s,'-1 hour')", error=True)
+        self.cli("SELECT date('-0200-03-01','1 minute')", error=True)
+
+    def test_date_clock_weekday(self):
+        stamps = ["2024-03-03 23:30", "2024-03-04 00:30+01:00", "2024-03-04 23:59:59",
+                  "2024-03-05 00:00", "9999-12-31 23:59:59", "2024-13-01", "bad", "23:30", "2440587.5", None]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)", rows=list(enumerate(stamps)))
+        for delta in ("+1 hour", "-30 minutes", "+1 second", "1 day"):
+            self.compare(f"SELECT id,date(s,'{delta}','weekday 1') FROM t ORDER BY id")
+        self.cli("SELECT date('0000-01-01','-1 second','weekday 1')", error=True)
+        self.cli("SELECT date(s,'1 hour','1 minute') FROM t WHERE id<0", error=True)
+
     def test_datetime_clock_offsets(self):
         stamps = ["2024-03-01 00:30:45+01:00", "2024-02-29 23:30:45Z", "2024-12-31 23:59:59.999",
                   "2024-01-28 24:00", "23:30-01:00", "9999-12-31 24:00", "-4713-11-24 11:59:59",
@@ -571,7 +600,7 @@ class Functions(DatabaseCase):
             self.cli(f"SELECT datetime(s,'{mod}') FROM t WHERE id<0", error=True)
         self.cli("SELECT datetime(s,'1 hour','5 minutes') FROM t WHERE id<0", error=True)
         self.cli("SELECT datetime(s,'1 hour'),count(*) FROM t GROUP BY datetime(s,'1 minute')", error=True)
-        self.cli("SELECT date(s,'1 hour') FROM t WHERE id<0", error=True)
+        self.cli("SELECT date(s,'1.5 hours') FROM t WHERE id<0", error=True)
 
     def test_datetime_negative_century(self):
         self.compare("SELECT datetime('-0200-03-01'),datetime('-0400-03-31'),datetime('-0200-02-28')",
@@ -645,10 +674,22 @@ class Functions(DatabaseCase):
                      "SELECT date(max(date),'-1 day') FROM t")
         for arg in ("date,'auto'", "date,'+1 month'", "date,1", "date,date", "date,'1 day','1 day'"):
             self.cli(f"SELECT date({arg}) FROM t", error=True)
-        for stamp in ("now", "2024-03-01T01:02:03.1234", b"2024-03-01", 2460082):
+        for stamp in ("now", "2024-03-01T01:02:03.1234", b"2024-03-01", "subsec"):
             self.create("CREATE TABLE t(s)", rows=[(stamp,)])
             self.cli("SELECT date(s) FROM t", error=True)
             self.cli("SELECT count(*) FROM (SELECT s FROM t) q WHERE date(s) IS NULL", error=True)
+
+    def test_date_clock_inputs(self):
+        stamps = [-1, 0, 0.5, 2440587, 2440587.49999, 2440587.5, "2440587.5", " 2460082 ",
+                  "23:30-01:00", "24:00", "00:30+01:00", "24:59Z", 5373484.49, 5373484.5,
+                  "2024-01-28 24:00", "2024-01-29 24:00", "-0001-05-15", None, "bad"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(stamps)))
+        self.compare("SELECT id,typeof(s),date(s) FROM t ORDER BY id",
+                     "SELECT date(s),count(*) FROM t GROUP BY date(s) ORDER BY 1",
+                     "SELECT id FROM t WHERE date(s)=date(2440587.5) ORDER BY id",
+                     "SELECT date('24:00'),date(0),date(5373484.5),date(2460082)",
+                     "SELECT date(s,'1 hour',NULL),date(s,NULL,'weekday 1') FROM t ORDER BY id")
+        self.cli("SELECT date(2440587.499999995) FROM t", error=True)
 
     def test_date_timestamp_shifts(self):
         rng = random.Random(42)
@@ -861,7 +902,7 @@ class Functions(DatabaseCase):
             self.compare(f"SELECT id,{fields} FROM t WHERE id>={lo} AND id<{lo+10000} ORDER BY id")
 
     def test_date_errors(self):
-        for args in ("", "'now'", "'2024-01-01 12:00:00.1234'", "2460082", "'2024-01-01','1.5 days'",
+        for args in ("", "'now'", "'2024-01-01 12:00:00.1234'", "'subsecond'", "'2024-01-01','1.5 days'",
                      "'2024-01-01','1 month'", "'2024-01-01','1 day','2 days'", "'2024-01-01','--1 day'"):
             self.cli(f"SELECT date({args})", error=True)
 

@@ -1177,6 +1177,23 @@ Both functions accept REALs only in multiples of 1/64 with absolute value below
 outside that range. For example, SQLite 3.46.1 quotes 0.324475587486 as
 `3.24475587485999972e-01` and 3.53.1 returns `0.324475587486`.
 
+### Billing day
+
+A billing day starts at 04:00 UTC. Which invoices count toward Sunday,
+March 30, 2025, and when is their Monday payment run?
+
+```sql
+SELECT InvoiceId, date(InvoiceDate, '-4 hours') AS day,
+       date(InvoiceDate, '-4 hours', 'weekday 1') AS monday
+FROM Invoice
+WHERE date(InvoiceDate, '-4 hours') = '2025-03-30'
+ORDER BY InvoiceId;
+```
+
+Invoices 350 and 351 arrived at midnight on March 31. Subtracting four
+hours puts them on Sunday's billing day. The next Monday is March 31.
+If the shifted timestamp already falls on Monday, `weekday 1` keeps it.
+
 ### Invoice dates in UTC
 
 On main, `date(column)` accepts text beginning with YYYY-MM-DD. Add a
@@ -1186,6 +1203,11 @@ HH:MM offset. A local March timestamp can belong on a February invoice.
 ```sql
 SELECT date('2024-03-01T00:30+01:00');  -- 2024-02-29
 ```
+
+Without modifiers, `date(column)` also accepts a Julian day or a time
+on January 1, 2000. For example, `date(2440587.5)` gives `1970-01-01`
+and `date('23:30-01:00')` gives `2000-01-02`. Use the
+[`unixepoch` modifier](#unix-seconds) for timestamps in seconds.
 
 The last month in Chinook has seven invoices on six dates. Keep the
 invoice ID to see both purchases on December 4.
@@ -1304,10 +1326,10 @@ Use a [whole-month offset](dialect.md#calendar-dates) after `start of month`
 or a whole-year offset after `start of year`.
 Append `-1 day` to get the preceding close. A whole-day shift can also
 follow `start of month` or precede `weekday N`.
-Standalone modifiers include day shifts, `weekday N`, `start of day`,
-`start of month` and `start of year`.
-Clock reads, numeric Julian dates, BLOBs
-and fractions finer than milliseconds are unsupported. NULL stays NULL.
+Hour, minute and second shifts work alone or before `weekday N` on ISO dates.
+Standalone modifiers also include day shifts, `weekday N`, `start of day`,
+`start of month` and `start of year`. Clock reads, BLOBs and fractions
+finer than milliseconds are unsupported. NULL stays NULL.
 
 ### Settlement month
 

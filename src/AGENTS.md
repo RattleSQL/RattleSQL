@@ -284,14 +284,15 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Keep the day and clock together through offset conversion. At hour 24 only explicit dates can retain
   days 1..28. Compare bare 24:00 with January 28 and 29 in test_strftime_timestamp.
   Compare %R and %T on SQLite 3.46+ in test_time_matrix and keep non-midnight events in clock_reports.
-  Share the UTC instant with date(). Apply whole-day shifts before checking the Julian range.
+  Route bare date() through clock_reading. Check test_date_clock_inputs. Apply whole-day shifts before checking the Julian range.
   Parse column shifts before filter bounds and keep the shift in key identity. Zero days still normalizes hour 24.
   For start of day, month or year preserve written fields until a nonzero zone forces UTC. Check test_date_periods.
   Check the next month before subtracting one day. December 9999 returns NULL in test_current_month_end.
   Match the offset unit to its anchor. Year shifts start in January even for December inputs.
   Reject negative target years where SQLite versions disagree. Check test_month_offsets and test_year_offsets.
   For month offsets subtract the displayed seconds and day minus one before shifting. Check test_month_end.
-  Apply day offsets before weekday selection. Check the intermediate range before advancing.
+  Convert day and subday offsets to seconds before weekday selection. Check the intermediate range
+  before advancing. Keep test_date_clock_weekday for shifts across midnight in either direction.
   Reject negative intermediate years for this chain. SQLite versions disagree in test_date_payment_terms.
   Compute weekday from the normalized UTC day. Include same-day matches. Check test_date_weekday.
   Keep the displayed hour separate for unmodified hour 24. Check test_date_timestamps and test_date_timestamp_shifts.

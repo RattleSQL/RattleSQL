@@ -312,13 +312,18 @@ None of the three queries specifies ORDER BY.
 
 On main, `SELECT date('2024-02-28', '+1 day')` returns `2024-02-29`.
 The same query in 1900 skips to March 1. Use a column, literal or bound
-`YYYY-MM-DD` with an optional integer offset in days. The reader accepts
-`day` and `days` with either sign, up to 5,373,484 days in either direction.
+`YYYY-MM-DD` with an optional whole day, hour, minute or second offset.
+Both singular and plural units accept either sign, with the same
+[limits as datetime()](#time-of-day). An hour, minute or second shift
+also accepts a bare clock reading or Julian day as input. So does `date(value)`.
+The 12 mixed input rows in `make turso-compare` include `date(2440587.5)`,
+which returns `1970-01-01`. Moving back one second crosses midnight.
+`date(2440587.5, '-1 second')` returns `1969-12-31`.
 
 SQLite accepts day numbers 1 through 31 and carries excess days into
 the next month. Month 13 and day 32 return NULL. ISO timestamps use the UTC date.
 Bind modifiers or quote them in SQL. NULL gives NULL. Clock reads,
-fractional day shifts and general month arithmetic remain unsupported.
+fractional shifts and general month arithmetic remain unsupported.
 [10,000 seeded shifts](../tests/test_functions.py) matched SQLite 3.46.1 and 3.53.1,
 including results outside the calendar range, which return NULL.
 
@@ -374,7 +379,12 @@ gives January 1 in SQLite 3.53.1 and January 2 in 3.46.1. RattleSQL
 refuses that shift. Three additional Chinook queries compare five prior
 year starts, five year ends and the final five invoices of 2025.
 
-A whole-day offset can also precede `weekday N`.
+A whole day, hour, minute or second offset can precede
+`weekday N`. This chain accepts ISO timestamps, bare clock readings and Julian
+days. Malformed text such as `bad` gives NULL. A [billing day](cli.md#billing-day) beginning at 04:00 UTC
+uses `-4 hours` before selecting the weekday. Outside the fixed benchmark,
+`make turso-compare` checks two Chinook queries (356 rows) and five rollover
+queries (50 rows) against SQLite through the CLI, Python, Node and pyturso 0.8.4.
 If the intermediate instant falls outside the Julian range, the result is
 NULL. For an in-range intermediate year before 0000, the reader refuses
 the chain. Try `date('1965-01-17','-1849548 days','weekday 6')` in SQLite.
@@ -452,8 +462,8 @@ invoices in 2020-W53. These include 202 distinct weeks and 354 dates.
 
 With [`unixepoch`](cli.md#unix-seconds) as the only modifier, `date()`,
 `time()` and `datetime()` read integer seconds since 1970-01-01 UTC.
-Without it, `date()` expects text while `time()` and `datetime()` treat
-numbers as Julian days. NULL and integers outside −210866760000
+With no modifiers, all three functions treat
+numbers as Julian days. In Unix mode, NULL and integers outside −210866760000
 through 253402300799 return NULL. The reader rejects text, REAL and BLOB
 inputs in Unix mode, including numeric strings.
 

@@ -335,6 +335,15 @@ def clock_reports(app, env, node, wheel, music, path):
     if check(app, env, node, wheel, "Settlements", music, settlements) != 356:
         raise ValueError("changed settlement dates")
 
+    billing_days = [
+        ("daily", "SELECT date(InvoiceDate,?) AS day,count(*) AS n FROM Invoice GROUP BY 1 ORDER BY 1", ["-4 hours"]),
+        ("monday", "SELECT InvoiceId,date(InvoiceDate,?) AS day,date(InvoiceDate,?,?) AS monday FROM Invoice "
+         "WHERE date(InvoiceDate,?)=? ORDER BY InvoiceId",
+         ["-4 hours", "-4 hours", "weekday 1", "-4 hours", "2025-03-30"]),
+    ]
+    if check(app, env, node, wheel, "Billing days", music, billing_days) != 356:
+        raise ValueError("changed billing day results")
+
     stamps = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "23:30-01:00",
               "24:00", "24:59:59Z", "00:30:15", "2024-02-29", None, "bad"]
     with closing(sqlite3.connect(path)) as db:
@@ -343,6 +352,10 @@ def clock_reports(app, env, node, wheel, music, path):
         boundaries = ["2025-01-23T13:14:30.567", "2024-03-01 00:30:45+01:00", "2020-12-31 23:59:59",
                       "2021-01-03 24:00", "2024-12-30 00:30+01:00", "2024-01-28 24:30",
                       "2024-02-29 23:59:59", "2024-02-29", None, "bad"]
+        days = [0, 0.5, 2440587, 2440587.5, "2440587.5", "23:30-01:00", "24:00", "00:30+01:00",
+                5373484.49, 5373484.5, None, "bad"]
+        db.execute("CREATE TABLE readings(id INTEGER PRIMARY KEY,stamp)")
+        db.executemany("INSERT INTO readings(stamp) VALUES(?)", [(s,) for s in days])
         db.execute("CREATE TABLE rollovers(id INTEGER PRIMARY KEY,stamp TEXT)")
         db.executemany("INSERT INTO rollovers(stamp) VALUES(?)", [(s,) for s in boundaries])
         db.execute("CREATE TABLE epochs(id INTEGER PRIMARY KEY,stamp INTEGER)")
@@ -427,6 +440,16 @@ def clock_reports(app, env, node, wheel, music, path):
         raise ValueError("changed Unix clock labels")
     fields = ("%Y", "%m", "%Y-%m", "%d", "%Y-%m-%d", "%w", "%u", "%j", "%Y-%j", "%W", "%U",
               "%G", "%g", "%V", "%G-W%V", "%G-W%V-%u")
+    readings = [("day", "SELECT id,date(stamp) AS day FROM readings ORDER BY id", [])]
+    if check(app, env, node, wheel, "Date inputs", path, readings) != 12:
+        raise ValueError("changed date inputs")
+    day_shifts = [(delta, "SELECT id,date(stamp,?) AS day FROM rollovers ORDER BY id", [delta])
+                  for delta in ("+1 hour", "-90 minutes", "+1 second", "0 hours")]
+    day_shifts.append(("monday", "SELECT id,date(stamp,?,?) AS monday FROM rollovers ORDER BY id",
+                       ["+1 hour", "weekday 1"]))
+    if check(app, env, node, wheel, "Date shifts", path, day_shifts) != 50:
+        raise ValueError("changed date shift results")
+
     rollovers = [(f"{fmt} {delta}", "SELECT id,strftime(?,stamp,?) AS label FROM rollovers ORDER BY id", [fmt, delta])
                  for fmt in fields for delta in ("+90 minutes", "-1 second", "+0 days")]
     if check(app, env, node, wheel, "Calendar shifts", path, rollovers) != 480:

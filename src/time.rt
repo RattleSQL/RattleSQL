@@ -99,7 +99,7 @@ fn clock_reading(cell: &Cell<'_>, format: Clock, shift: Option<i64>) -> Check<Op
                 // SQLite versions disagree on rounding .9995 with offsets.
                 if input.fine { return Err("time supports up to millisecond precision"); }
                 if input.negative_century && matches!(result, Some((_, _, written)) if offset.is_some() || !written || !input.early_day)
-                    && matches!(format, Clock::EpochSeconds | Clock::IntegerEpoch | Clock::DateTime | Clock::DateMinute | Clock::DateSecond | Clock::IsoSecond) {
+                    && matches!(format, Clock::EpochSeconds | Clock::IntegerEpoch | Clock::Date | Clock::DateTime | Clock::DateMinute | Clock::DateSecond | Clock::IsoSecond) {
                     return Err("SQLite versions disagree on this negative century date");
                 }
                 result.and_then(|(instant, seconds, _)| {
@@ -310,7 +310,7 @@ pub enum Shift {
     Null,
     Days(i64),
     Weekday(i64),
-    DaysThenWeekday(i64, i64),
+    SecondsThenWeekday(i64, i64),
     MonthThenDays(i64),
     MonthOffset(i64, bool),
     YearOffset(i64, bool),
@@ -327,7 +327,7 @@ pub fn shift(modifier: Value) -> Check<Shift> {
             if m.eq_ignore_ascii_case("start of day") { return Ok(Shift::StartDay); }
             if m.eq_ignore_ascii_case("start of month") { return Ok(Shift::StartMonth); }
             if m.eq_ignore_ascii_case("start of year") { return Ok(Shift::StartYear); }
-            let error = "expected unixepoch, a day offset, weekday N or start of day, month or year";
+            let error = "expected unixepoch, an integer offset, weekday N or start of day, month or year";
             let (count, unit) = m.split_once(' ').ok_or(error)?;
             if count.eq_ignore_ascii_case("weekday") {
                 let target = unit.parse::<i64>().map_err(|_| "expected weekday 0 through 6")?;
@@ -335,7 +335,7 @@ pub fn shift(modifier: Value) -> Check<Shift> {
                 return Ok(Shift::Weekday(target));
             }
             if !unit.eq_ignore_ascii_case("day") && !unit.eq_ignore_ascii_case("days") {
-                return Err(error);
+                return Ok(Shift::ShiftedClock(Clock::Date, whole_seconds(&m)?));
             }
             Ok(Shift::Days(offset_count(count, DAY_LIMIT).ok_or(error)?))
         }
@@ -390,9 +390,12 @@ pub fn chain(first: Shift, second: Value) -> Check<Shift> {
         return period_offset(first, second);
     }
     match (first, shift(second)?) {
-        (Shift::Days(days), Shift::Weekday(target)) => Ok(Shift::DaysThenWeekday(days, target)),
+        (Shift::Days(days), Shift::Weekday(target)) => Ok(Shift::SecondsThenWeekday(days * DAY, target)),
+        (Shift::ShiftedClock(Clock::Date, delta), Shift::Weekday(target)) =>
+            Ok(Shift::SecondsThenWeekday(delta, target)),
         (Shift::StartMonth, Shift::Days(days)) => Ok(Shift::MonthThenDays(days)),
         (Shift::Null, Shift::Weekday(_) | Shift::Days(_)) |
+        (Shift::ShiftedClock(Clock::Date, _), Shift::Null) |
         (Shift::Days(_) | Shift::StartMonth | Shift::StartYear | Shift::Null, Shift::Null) => Ok(Shift::Null),
         _ => Err("unsupported date modifier sequence"),
     }
@@ -415,6 +418,7 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
             _ => Err("expected Unix timestamp format"),
         };
     }
+    if modifier == Shift::Unmodified { return clock_label(value, Clock::Date, None, room); }
     if let Shift::ClockLabel(format) = modifier { return clock_label(value, format, None, room); }
     if let Shift::ShiftedClock(format, delta) = modifier { return clock_label(value, format, Some(delta), room); }
     // Even zero seconds normalizes the written date and hour 24. Week
@@ -422,6 +426,15 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
     if let Shift::ShiftedCalendar(field, delta) = modifier {
         let Some((jd, clock)) = clock_reading(value, Clock::DateTime, Some(delta))? else { return Ok(Value::Null); };
         return render_calendar(field, jd, clock, room);
+    }
+    if let Shift::SecondsThenWeekday(delta, target) = modifier {
+        let Some((jd, clock)) = clock_reading(value, Clock::Date, Some(delta))? else { return Ok(Value::Null); };
+        // SQLite 3.46 and 3.53 can choose different weeks after a shift
+        // into a negative year. JD 1721060 is 0000-01-01 at noon.
+        if jd < 1721060 { return Err("weekday after an offset requires year 0000 or later"); }
+        let day = jd + weekday_distance(jd, target);
+        if day * DAY + clock - DAY / 2 >= END_MS / 1000 { return Ok(Value::Null); }
+        return render_clock(Clock::Date, day, clock, room);
     }
     let Cell::Text(text) = value else { return Err("date needs YYYY-MM-DD text"); };
     let s = text.split('\0').next().unwrap_or("");
@@ -444,10 +457,10 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
         }));
     }
     let offset = match modifier {
-        Shift::Days(n) | Shift::DaysThenWeekday(n, _) => n,
+        Shift::Days(n) => n * DAY,
         _ => 0,
     };
-    let mut shifted = instant + offset * DAY;
+    let mut shifted = instant + offset;
     if matches!(modifier, Shift::MonthThenDays(_) | Shift::MonthOffset(_, _) | Shift::YearOffset(_, _)) {
         // Without zone conversion, SQLite keeps the written day even
         // for hour 24 and excess days in February. Reset to midnight
@@ -479,23 +492,15 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
         }
     }
     if !(0..END_MS / 1000).contains(&shifted) { return Ok(Value::Null); }
-    // SQLite 3.46 and 3.53 can choose different weeks after a shift
-    // into a negative year. JD 1721060 is 0000-01-01 at noon.
-    if matches!(modifier, Shift::DaysThenWeekday(_, _)) && shifted < 1721060 * DAY - DAY / 2 {
-        return Err("weekday after a day offset requires year 0000 or later");
-    }
-    if let Shift::Weekday(target) | Shift::DaysThenWeekday(_, target) = modifier {
-        // SQLite requires a valid intermediate date. Julian days start
-        // at noon and day zero is Monday, SQLite weekday 1.
-        let today = ((shifted + DAY / 2) / DAY + 1) % 7;
-        shifted += (target + 7 - today) % 7 * DAY;
+    if let Shift::Weekday(target) = modifier {
+        shifted += weekday_distance((shifted + DAY / 2) / DAY, target) * DAY;
         if shifted >= END_MS / 1000 { return Ok(Value::Null); }
     }
     // SQLite keeps the written YMD for unmodified days 1..28 unless
     // a nonzero zone forced conversion. Only hour 24 can change that date.
     // Later days and explicit modifiers (even zero days) normalize it.
     if seconds >= DAY && &bytes[8..10] <= b"28"
-        && matches!(modifier, Shift::Unmodified | Shift::Calendar(Calendar::Date | Calendar::Day)) {
+        && matches!(modifier, Shift::Calendar(Calendar::Date | Calendar::Day)) {
         let text = if modifier == Shift::Calendar(Calendar::Day) { &s[8..10] } else { &s[..10] };
         crate::function::charge(room, text.len())?;
         return Ok(Value::Text(text.to_string()));
@@ -509,6 +514,11 @@ pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Va
     let sign = if year < 0 { "-" } else { "" };
     crate::function::charge(room, 10 + sign.len())?;
     Ok(Value::Text(format!("{}{:04}-{:02}-{:02}", sign, year.abs(), month, day)))
+}
+
+// Julian day zero is Monday, SQLite weekday 1.
+fn weekday_distance(jd: i64, target: i64) -> i64 {
+    (target + 7 - (jd + 1) % 7) % 7
 }
 
 fn disputed_century(march_year: i64) -> bool {

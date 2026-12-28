@@ -113,8 +113,8 @@ at import with `ERR_DLOPEN_FAILED`.
 
 The local installation test passed on Node 22.14 and 24.22. It checks the
 same SQLite fixture as Python and C, both signed integer limits, empty
-values, overflow, cancellation and callback failures. It checks 1,881 parameter
-cases against SQLite 3.46 or later, 889 rejected queries and 113 data errors before comparing
+values, overflow, cancellation and callback failures. It checks 1,889 parameter
+cases against SQLite 3.46 or later, 894 rejected queries and 114 data errors before comparing
 all 12 transfer crash outcomes after independent SQLite and RattleSQL
 recovery. The [queue test](../../docs/transactions.md#tied-priorities) also
 checks a page of tied jobs across a split, including the entry in the index root.
