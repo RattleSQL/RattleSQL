@@ -34,6 +34,7 @@ function checkRefusal(file, closed, statement, params) {
 if ((probe === 'released' || probe === 'current') && args[0] === 'retry') {
   const signal = Buffer.alloc(1);
   let saved;
+  const notes = new Map();
   while (fs.readSync(0, signal, 0, 1, null)) {
     assert.equal(signal.toString(), '+');
     const [file, stage, refusal, cases] = JSON.parse(fs.readFileSync(args[1], 'utf8'));
@@ -41,6 +42,10 @@ if ((probe === 'released' || probe === 'current') && args[0] === 'retry') {
       for (const test of cases) checkRefusal(file, refusal === 'wal-header', test.sql, test.params.map(unpack));
     } else {
       checkProbes(query, visit, file, cases);
+    }
+    if (!refusal && stage.startsWith('notes-')) {
+      notes.set(stage, [fs.readFileSync(file), cases]);
+      for (const [image, tests] of notes.values()) checkProbes(queryImage, visitImage, image, tests);
     }
     if (stage === 'restored') saved = [fs.readFileSync(file), cases];
     if (stage === 'converted') {

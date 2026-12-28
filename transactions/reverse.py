@@ -73,26 +73,29 @@ NOTE_STAGES = ("flushed", "committed")
 ADD_LABEL = "ALTER TABLE notes ADD COLUMN label TEXT DEFAULT '雪''s'"
 
 
-def notes_worker(size):
+def notes_worker(size, drop):
     crash.require(0 < size <= 64 * 4096 and size % 4096 == 0, "unexpected notes fixture size")
     data = sys.stdin.buffer.read(size)
     crash.require(len(data) == size, "missing notes fixture")
     with transaction(data) as (sql, flush):
-        sql(ADD_LABEL.encode())
-        sql(f"UPDATE notes SET label=NULL WHERE owner_id={1 << 62}".encode())
+        if drop:
+            sql(b"ALTER TABLE notes DROP COLUMN label")
+        else:
+            sql(ADD_LABEL.encode())
+            sql(f"UPDATE notes SET label=NULL WHERE owner_id={1 << 62}".encode())
         flush()
         checkpoint("flushed")
         sql(b"COMMIT")
         checkpoint("committed")
 
 
-def stop(folder, cut, *, notes=None):
+def stop(folder, cut, *, notes=None, drop=False):
     if notes is None:
         seed = subprocess.check_output([crash.WRITER, "seed"], timeout=10)
         args, stages = ["--worker"], STAGES
     else:
         seed = notes
-        args, stages = ["--notes", str(len(seed))], NOTE_STAGES
+        args, stages = ["--drop" if drop else "--notes", str(len(seed))], NOTE_STAGES
     with subprocess.Popen([sys.executable, str(Path(__file__).resolve()), *args],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           cwd=folder) as process:
@@ -192,7 +195,7 @@ def main():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--worker"]:
         worker()
-    elif len(sys.argv) == 3 and sys.argv[1] == "--notes":
-        notes_worker(int(sys.argv[2]))
+    elif len(sys.argv) == 3 and sys.argv[1] in ("--notes", "--drop"):
+        notes_worker(int(sys.argv[2]), sys.argv[1] == "--drop")
     else:
         main()

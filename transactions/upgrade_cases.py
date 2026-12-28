@@ -295,6 +295,116 @@ def transition_music(path, baseline, check):
     check("converted")
 
 
+def notes_retry(probe):
+    """Keep a single driver alive through a hot journal, recovery and schema changes."""
+    from batches import complete
+
+    low, high, owner = -(1 << 63), (1 << 63) - 1, 1 << 62
+    body = "雪" * 6000
+    initial = f"""CREATE TABLE notes(id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, body TEXT NOT NULL);
+        CREATE INDEX by_owner ON notes(owner_id);
+        INSERT INTO notes VALUES({low},7,'first'),(1,{owner},'draft'),({high},7,'last');"""
+    rows = [(low, 7, "first"), (1, owner, body), (high, 7, "last")]
+    columns = [(0, "id", "INTEGER", 0, None, 1), (1, "owner_id", "INTEGER", 1, None, 0),
+               (2, "body", "TEXT", 1, None, 0)]
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        complete(root, "commit", ["sql", initial, f"UPDATE notes SET body='{body}' WHERE id=1;"])
+        seed = (root / "transfer.db").read_bytes()
+        for cut in reverse.NOTE_STAGES:
+            folder = root / cut
+            folder.mkdir()
+            reverse.stop(folder, cut, notes=seed)
+
+        def check(folder, stage, migrated=False, hot=False, *, records=rows):
+            path = folder / "transfer.db"
+            before = images(folder)
+            fields = columns + [(3, "label", "TEXT", 0, "'雪''s'", 0)] if migrated else columns
+            values = [(*row, None if row[0] == 1 else "雪's") for row in records] if migrated else records
+            # The released engine can read the original table but cannot
+            # decode the new DEFAULT. Keep that refusal separate from OPEN.
+            cases = [
+                ("PRAGMA table_info(notes)", [], fields, False),
+                ("PRAGMA table_xinfo(notes)", [], [(*field, 0) for field in fields], False),
+                ("SELECT * FROM notes ORDER BY id", [], values, not migrated),
+                ("SELECT id,body FROM notes WHERE owner_id=? ORDER BY id", [7],
+                 [(low, "first"), (high, "last")], not migrated),
+                ("SELECT id,label FROM notes ORDER BY id", [],
+                 [(low, "雪's"), (1, None), (high, "雪's")] if migrated else None, False),
+            ]
+            if not hot:
+                crash.require(list(before) == [path], "unexpected notes sidecar")
+                with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+                    crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "damaged notes")
+                    for sql, params, expected, _ in cases:
+                        try:
+                            actual = db.execute(sql, params).fetchall()
+                        except sqlite3.OperationalError as error:
+                            if expected is not None or str(error) != "no such column: label":
+                                raise
+                        else:
+                            crash.require(actual == expected, (stage, sql, "unexpected SQLite rows"))
+            probe(path, stage, hot, cases)
+            crash.require(images(folder) == before, (stage, "notes or journal changed"))
+
+        def recover(folder, original, hot_stage, clean_stage, *, dropping=False, records=rows):
+            path = folder / "transfer.db"
+            journal = folder / "transfer.db-journal"
+            crash.require(journal.read_bytes()[:8] == bytes.fromhex("d9d505f920a163d7"), "expected hot journal")
+            partial = path.read_bytes()
+            crash.require(partial[4096:] != original[4096:], "no notes pages flushed")
+            if dropping:
+                # SQLite alone sees the isolated file without its journal.
+                # The old schema interprets a missing field as its default.
+                crash.require(partial[:4096] == original[:4096], "schema page already changed")
+                control = root / "detached.db"
+                control.write_bytes(partial)
+                with closing(sqlite3.connect(control.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+                    crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "bad drop control")
+                    labels = db.execute("SELECT id,label FROM notes ORDER BY id").fetchall()
+                    crash.require(labels == [(key, "雪's") for key in (low, 1, high)], "unexpected detached labels")
+            check(folder, hot_stage, hot=True, migrated=dropping, records=records)
+            with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, timeout=0)) as db:
+                crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "damaged notes")
+            crash.require(path.read_bytes() == original, "notes recovery changed original bytes")
+            check(folder, clean_stage, migrated=dropping, records=records)
+
+        folder = root / "flushed"
+        path = folder / "transfer.db"
+        inode = path.stat().st_ino
+        recover(folder, seed, "notes-hot", "notes-recovered")
+        with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute(reverse.ADD_LABEL)
+                db.execute("UPDATE notes SET label=NULL WHERE owner_id=?", (owner,))
+        check(folder, "notes-added", migrated=True)
+        with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db:
+            db.execute("ALTER TABLE notes DROP COLUMN label")
+        check(folder, "notes-dropped")
+        crash.require(path.stat().st_ino == inode, "notes retry replaced the file")
+        check(root / "committed", "notes-committed", migrated=True)
+
+        # Compact a separate copy so the interrupted DROP rewrites a leaf
+        # without also moving overflow pages or changing the freelist.
+        compact = root / "compact.db"
+        shutil.copyfile(root / "committed" / "transfer.db", compact)
+        with closing(sqlite3.connect(compact, isolation_level=None)) as db:
+            db.execute("UPDATE notes SET body='middle' WHERE id=1")
+            db.execute("VACUUM")
+            crash.require(db.execute("SELECT label FROM notes WHERE id=1").fetchone() == (None,),
+                          "expected stored NULL before DROP")
+        short = [rows[0], (1, owner, "middle"), rows[2]]
+        original = compact.read_bytes()
+        for cut in reverse.NOTE_STAGES:
+            target = root / ("drop-" + cut)
+            target.mkdir()
+            reverse.stop(target, cut, notes=original, drop=True)
+        recover(root / "drop-flushed", original, "notes-drop-hot", "notes-drop-recovered",
+                dropping=True, records=short)
+        check(root / "drop-committed", "notes-drop-committed", records=short)
+
+
 def driver_retry(seed, probe):
     """Keep the reader alive while SQLite changes one disposable file in place."""
     with TemporaryDirectory() as tmp:

@@ -207,7 +207,82 @@ static void transfer(const char *path, const char *sql, int hot) {
     }
 }
 
+/* Prefix text with its byte count so quotes, NULs and newlines survive.
+ * Emit separate header/row markers to detect missing or extra callbacks. */
+static int32_t note_fields(uintptr_t user, const rsql_field *fields, size_t count) {
+    struct state *s = (struct state *)user;
+    assert(!s->errors && s->headers == 1);
+    for (size_t i = 0; i < count; i++) {
+        const rsql_field *f = &fields[i];
+        if (f->tag == RSQL_NULL) putchar('N');
+        else if (f->tag == RSQL_INTEGER) printf("I%lld;", (long long)f->integer);
+        else {
+            assert(f->tag == RSQL_TEXT);
+            printf("T%zu:", f->len);
+            if (f->len) assert(fwrite(f->data, 1, f->len, stdout) == f->len);
+        }
+    }
+    putchar('\n');
+    return 0;
+}
+
+static int32_t note_header(uintptr_t user, const rsql_field *fields, size_t count) {
+    struct state *s = (struct state *)user;
+    assert(!s->headers && !s->rows);
+    s->headers++;
+    putchar('H');
+    return note_fields(user, fields, count);
+}
+
+static int32_t note_row(uintptr_t user, const rsql_field *fields, size_t count) {
+    struct state *s = (struct state *)user;
+    s->rows++;
+    putchar('R');
+    return note_fields(user, fields, count);
+}
+
+static void notes(uint32_t kind, const uint8_t *data, size_t length, const char *sql,
+                  const char *mode, int bound) {
+    struct state s = {0};
+    const rsql_parameter owner = {RSQL_INTEGER, 7, 0, 0};
+    int32_t result = rattlesql_select_v1(kind, data, length, (const uint8_t *)sql, strlen(sql),
+        bound ? &owner : NULL, bound, NULL, 0, (uintptr_t)&s, note_header, note_row, diagnostic, 0, NULL);
+    if (!strcmp(mode, "ok")) {
+        assert(result == RSQL_OK && s.headers == 1 && !s.errors);
+    } else {
+        assert(!strcmp(mode, "hot") || !strcmp(mode, "reject"));
+        assert(result == RSQL_ERROR && s.errors == 1 && !s.headers && !s.rows);
+        assert(s.code == (!strcmp(mode, "hot") ? RSQL_OPEN : RSQL_SQL));
+    }
+}
+
+static uint8_t *read_image(const char *path, size_t *length) {
+    FILE *file = fopen(path, "rb");
+    assert(file && fseek(file, 0, SEEK_END) == 0);
+    long size = ftell(file);
+    assert(size > 0);
+    rewind(file);
+    uint8_t *image = malloc((size_t)size);
+    assert(image && fread(image, 1, (size_t)size, file) == (size_t)size);
+    assert(fclose(file) == 0);
+    *length = (size_t)size;
+    return image;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 6 && !strcmp(argv[1], "--notes")) {
+        const char *mode = argv[2], *path = argv[3], *sql = argv[4];
+        assert(!strcmp(argv[5], "0") || !strcmp(argv[5], "1"));
+        int bound = argv[5][0] == '1';
+        notes(RSQL_PATH, (const uint8_t *)path, strlen(path), sql, mode, bound);
+        if (strcmp(mode, "hot")) {
+            size_t size;
+            uint8_t *image = read_image(path, &size);
+            notes(RSQL_IMAGE, image, size, sql, mode, bound);
+            free(image);
+        }
+        return 0;
+    }
     if (argc == 4) {
         int hot = !strcmp(argv[1], "--hot");
         assert(hot || !strcmp(argv[1], "--recovered"));
@@ -217,14 +292,8 @@ int main(int argc, char **argv) {
     assert(argc == 2);
     exercise(RSQL_PATH, rattlesql_query_v0, (const uint8_t *)argv[1], strlen(argv[1]));
 
-    FILE *file = fopen(argv[1], "rb");
-    assert(file && fseek(file, 0, SEEK_END) == 0);
-    long size = ftell(file);
-    assert(size > 0);
-    rewind(file);
-    uint8_t *image = malloc((size_t)size);
-    assert(image && fread(image, 1, (size_t)size, file) == (size_t)size);
-    assert(fclose(file) == 0);
+    size_t size;
+    uint8_t *image = read_image(argv[1], &size);
     exercise(RSQL_IMAGE, rattlesql_query_image_v0, image, (size_t)size);
     free(image);
     const uint8_t sql[] = "SELECT * FROM t";

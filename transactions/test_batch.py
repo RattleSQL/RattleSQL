@@ -10,6 +10,7 @@ import unittest
 import crash
 import reverse
 import sql_crash
+import upgrade_cases
 from batches import START, edit, compare, complete, encode, execute, interrupt, reference
 
 
@@ -309,6 +310,27 @@ class Batches(unittest.TestCase):
         complete(self.root, "rollback", ["sql", initial, sql_crash.EDITS])
         old, _ = sql_crash.reference(initial, sql_crash.EDITS)
         self.reject_canonical(self.root, old)
+
+    def test_notes_driver_retry(self):
+        stages = []
+
+        def probe(path, stage, hot, cases):
+            stages.append(stage)
+            self.assertEqual(hot, stage.endswith("-hot"))
+            for sql, params, expected, _ in cases:
+                run = subprocess.run([crash.READER, path, sql, *map(str, params)],
+                                     capture_output=True, timeout=10)
+                if hot or expected is None:
+                    self.assertEqual((run.returncode, run.stdout), (1, b""))
+                    self.assertIn(b"journal or WAL" if hot else b"unknown column", run.stderr)
+                else:
+                    self.assertEqual((run.returncode, run.stderr), (0, b""))
+                    self.assertEqual([tuple(json.loads(line)) for line in run.stdout.splitlines()], expected)
+
+        upgrade_cases.notes_retry(probe)
+        self.assertEqual(stages, ["notes-hot", "notes-recovered", "notes-added",
+                                  "notes-dropped", "notes-committed", "notes-drop-hot",
+                                  "notes-drop-recovered", "notes-drop-committed"])
 
     def test_notes_resize(self):
         # The promoted pair belongs to a negative owner. Move it across zero

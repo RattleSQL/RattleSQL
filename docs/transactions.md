@@ -411,6 +411,17 @@ At 12 stops after commit, the journal was gone and both readers saw the
 fourth column. This run used system SQLite 3.46.1 for the interrupted writer
 and Python SQLite 3.53.1 for recovery. These process kills do not test power loss.
 
+The [driver test](../bindings/README.md#can-a-missing-journal-turn-null-into-text)
+uses three notes. Adding the column rewrites an 18,000-byte note. For
+the drop, SQLite shortens the note and vacuums a separate copy first.
+That isolates the leaf rewrite from overflow and freelist changes. After
+a flush, the schema page still matches the committed file, but the leaf
+has lost a stored NULL. A detached SQLite control passes `integrity_check`
+and returns the default instead. With the journal present, SQLite restores
+the exact previous bytes after both interrupted operations. Run
+`make crash-verify` for the checked CLI and `make preview-upgrade` for
+the C, Python and Node combinations.
+
 ### A job queue with a named index
 
 The [jobs example](../writer/README.md#create-a-unique-index) uses a unique priority.

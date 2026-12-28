@@ -175,6 +175,7 @@ assert str(library) in Path("/proc/self/maps").read_text()
 if len(probe) == 3 and probe[1] == "retry":
     engine, _, manifest = probe
     saved = None
+    notes = {}
     while sys.stdin.buffer.read(1) == b"+":
         path, stage, refusal, cases = json.loads(Path(manifest).read_text())
         for case in cases:
@@ -182,6 +183,13 @@ if len(probe) == 3 and probe[1] == "retry":
                 check_refusal(path, refusal, case["sql"], list(map(unpack, case["params"])))
             else:
                 check_probe(case, rattlesql.query, rattlesql.visit, path, engine)
+        if not refusal and stage.startswith("notes-"):
+            # Revisit the pre- and post-ALTER images after the live schema
+            # has changed. Each image must keep its own columns and values.
+            notes[stage] = Path(path).read_bytes(), cases
+            for image, tests in notes.values():
+                for case in tests:
+                    check_probe(case, rattlesql.query_image, rattlesql.visit_image, image, engine)
         if stage == "restored":
             saved = Path(path).read_bytes(), cases
         if stage == "converted":

@@ -28,6 +28,8 @@ separate Bazel package and never change a checked target's proof mode to satisfy
   sources only after SQLite retries the edit and closes the database. Run test_pending_writer.
   In make preview-upgrade, keep the installed driver alive across driver_retry stages on one inode.
   Acknowledge each stage only after both path APIs finish. A fresh process can hide stale results.
+  For notes_retry retain only closed images. Recheck earlier headers and typed rows after the column
+  disappears. Even a detached file that passes integrity_check can return the wrong label.
   For queue restarts, fork each undo stop from the same synced pair. Check path-only RSQL_OPEN
   before replay and both sources afterwards. Run test_shared_priority_split and make bindings-node.
 - Classify failures where they occur. Preserve the distinction between a bad literal and the same

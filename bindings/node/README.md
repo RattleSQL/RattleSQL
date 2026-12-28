@@ -108,7 +108,10 @@ Run `make preview-upgrade` to test the [published SDK](../README.md#upgrading-th
 against the current library. The test installs both drivers offline, substitutes
 the other engine in a new process and checks 16 Chinook queries, 65,537
 events and eight text ranges. Tied titles exercise both signed 64-bit
-limits as `bigint` through buffered and streaming reads.
+limits as `bigint` through buffered and streaming reads. The same process
+also checks [eight notes migration stages](../README.md#can-a-missing-journal-turn-null-into-text).
+It replays saved images after adding and dropping a column. Only closed
+snapshots are safe to pass to `queryImage`.
 
 For a [local upgrade](../README.md#local-upgrades), use the integer-only
 package built at 585941e. The test loads its compiled bridge with the new

@@ -411,7 +411,36 @@ def c_transfers(folder, runtime, exercise):
     exercise(refuse, read)
 
 
-def c_upgrade(app, release, old_lib, library, env, transfers):
+def c_notes(folder, runtime, exercise, released):
+    def field(value):
+        if value is None:
+            return b"N"
+        if type(value) is int:
+            return f"I{value};".encode()
+        raw = value.encode()
+        return f"T{len(raw)}:".encode() + raw
+
+    def probe(path, stage, hot, queries):
+        for sql, params, rows, shared in queries:
+            if params not in ([], [7]):
+                raise ValueError("unexpected notes binding")
+            mode = "hot" if hot else "reject" if rows is None or released and not shared else "ok"
+            expected = b""
+            if mode == "ok":
+                with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+                    cursor = db.execute(sql, params)
+                    header = [col[0] for col in cursor.description]
+                    expected = b"H" + b"".join(map(field, header)) + b"\n"
+                    expected += b"".join(b"R" + b"".join(map(field, row)) + b"\n" for row in cursor)
+            result = subprocess.check_output(["./check", "--notes", mode, path, sql, str(len(params))],
+                                             cwd=folder, env=runtime, timeout=10)
+            if result != expected * 2:  # path, then the same closed snapshot as bytes
+                raise ValueError(f"C consumer disagrees at {stage} on {sql}")
+
+    exercise(probe)
+
+
+def c_upgrade(app, release, old_lib, library, env, transfers, notes):
     # Copy the source away from its local quoted include. Each executable
     # must keep the layout it compiled with when we swap shared libraries.
     source = ROOT / "bindings"
@@ -434,6 +463,7 @@ def c_upgrade(app, release, old_lib, library, env, transfers):
                 raise ValueError(f"unexpected library for {name} header: {mapping}")
             subprocess.run(["./check", fixture], cwd=folder, env=runtime, check=True, timeout=10)
             c_transfers(folder, runtime, transfers)
+            c_notes(folder, runtime, notes, target == old_lib)
             if corpus.fingerprint(fixture) != before:
                 raise ValueError("C consumer changed the snapshot")
     print("C11 · two headers × two libraries · v0 and v1 calls on paths and images passed")
@@ -445,15 +475,32 @@ def check_retry(app, command, env, fixtures, baseline, committed, second):
     manifest = app / "retry.json"
     with subprocess.Popen([*command, "retry", manifest], cwd=app, env=env,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as driver:
-        def inspect(path, stage, refusal):
-            cases = {"retry": committed, "rollback": committed, "converted": second}.get(stage, baseline)
-            if not refusal and catalogue_cases(path) != cases:
-                raise ValueError(f"SQLite disagrees with the reference at {stage}")
+        def send(path, stage, refusal, cases):
             manifest.write_text(json.dumps([str(path), stage, refusal, cases]))
             fixtures.crash.resume(driver)
             fixtures.crash.step(driver, stage)
 
+        def inspect(path, stage, refusal):
+            cases = {"retry": committed, "rollback": committed, "converted": second}.get(stage, baseline)
+            if not refusal and catalogue_cases(path) != cases:
+                raise ValueError(f"SQLite disagrees with the reference at {stage}")
+            send(path, stage, refusal, cases)
+
+        def notes(path, stage, hot, queries):
+            if hot:
+                # Never open SQLite or supply a detached image until the
+                # driver has rejected the live pair and SQLite has recovered.
+                cases = [dict(sql=sql, params=list(map(tagged, params))) for sql, params, _, _ in queries]
+                send(path, stage, "hot", cases)
+                return
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+                cases = [sqlite_case(db, sql, params, expected, shared=shared) if expected is not None
+                         else dict(sql=sql, params=list(map(tagged, params)), sql_error=True)
+                         for sql, params, expected, shared in queries]
+            send(path, stage, None, cases)
+
         try:
+            fixtures.notes_retry(notes)
             fixtures.driver_retry(app / "catalogue", inspect)
             driver.stdin.close()
             if driver.wait(timeout=10) or driver.stdout.read():
@@ -730,7 +777,7 @@ def verify(app, previous):
         install(folder, py_version, js_version, released)
         result = (f"SQLite {sqlite3.sqlite_version}, four driver/library combinations, "
                   "16 Chinook queries across 71 snapshots including 44 WAL reuse views, "
-                  "four WAL refusals, same-process retry, WAL transitions and schema swaps, "
+                  "four WAL refusals, same-process retry, WAL transitions, schema swaps and eight notes stages, "
                   f"65,537 events, eight text ranges, 15 transfer stops (SQLite writer {producer})")
     else:
         py_version, js_version = OLD_PYTHON, OLD_NODE
@@ -754,7 +801,7 @@ def verify(app, previous):
     # substituting the new C library. Then upgrade both packages in place.
     library = LIB.resolve(strict=True)
     if preview:
-        c_upgrade(app, folder, old_lib, library, env, transfers)
+        c_upgrade(app, folder, old_lib, library, env, transfers, upgrade_cases.notes_retry)
     probe = ("current",) if preview else ()
     check(py_version, js_version, str(library), *probe,
           RATTLESQL_LIB=str(library), LD_LIBRARY_PATH=str(library.parent))

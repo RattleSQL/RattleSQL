@@ -292,6 +292,37 @@ Four queries change after the retry. The other twelve must stay identical.
 Each step checks both buffered and streaming calls across all four driver
 and library combinations.
 
+### Can a missing journal turn NULL into text?
+
+Yes. In the [notes experiment](../transactions/upgrade_cases.py), note 1
+has a stored NULL in `label`. SQLite starts dropping that column and
+flushes the rewritten records before commit. The schema page still
+declares the column with the default `'雪''s'`.
+
+| What SQLite opens | Integrity check | `SELECT label FROM notes WHERE id=1` |
+| --- | --- | --- |
+| A private copy of the database alone | ok | `雪's` |
+| The original with its journal, after recovery | ok | NULL |
+| A separate committed drop | ok | No such column |
+
+Keep the journal beside the database. A byte image taken during a write
+cannot tell a driver that recovery is pending. Only SQLite opens the
+detached control in this test.
+
+`make preview-upgrade` checks eight stages with the published v0.2.0 SDK
+and local builds. Each Python and Node process stays alive across recovery,
+a retry that adds the column, its removal and independent crash controls.
+It checks saved images again after later changes. C tests both headers
+against both libraries in fresh processes. On both interrupted paths all
+pairings must return `RSQL_OPEN` before any callback for columns or rows.
+
+On closed copies, the current library reads both schema queries and the
+three notes, including the signed 64-bit rowid limits. The released library
+reads the original table and the table after the drop. It returns `RSQL_SQL`
+for the schema queries and for reads requiring the new default. The
+[storage checks](../docs/transactions.md#indexed-notes) compare the
+recovered bytes before either driver retries.
+
 ### When is it safe to retry?
 
 The same Python and Node processes stay open while SQLite switches the

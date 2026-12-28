@@ -806,6 +806,9 @@ WHERE time('not a time');</pre>
       <p>What type is the album title? SQLite and RattleSQL on main report <code>NVARCHAR(160)</code>.
         Turso 0.8.4 reports <code>NVARCHAR</code>.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#inspect-table-columns">Compare all 11 tables</a></p>
+      <p>Can a missing journal turn NULL into text? A detached copy passed SQLite’s integrity check
+        and returned a default value.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/bindings/README.md#can-a-missing-journal-turn-null-into-text">See the interrupted column drop</a></p>
       <p>How many tracks are on each album? Counting all 347 albums takes
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/indexes.md#counting-tracks-per-album">10 index pages</a>
         or 58 table pages. Both scans read all 3,503 entries.</p>

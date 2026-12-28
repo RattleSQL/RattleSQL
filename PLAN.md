@@ -14,10 +14,10 @@ After each compatibility fix, return to the next storage boundary. Defer more da
 [v0.2.1](docs/release.md) stays read-only. Keep the [writer](writer/README.md) and [crash tests](docs/transactions.md)
 on disposable files. Existing-file and receipt modes remain restricted to the canonical items fixture.
 
-**Next action.** Exercise the installed Python and Node drivers across interrupted SQLite notes migrations.
-Reuse transactions/reverse.py on private copies in transactions/upgrade_cases.py. Check path refusal before
-SQLite recovery and metadata and typed values on paths and images after rollback or commit. Run make
-preview-upgrade crash-verify. Keep existing-file writes limited to canonical items.
+**Next action.** Compare the transfer in transactions/src/main.rt with the issue #4 trace. Check the
+sync boundaries in transactions/power.py and the premise of crash_byte in wire/src/lib.rt. Record a
+missing-database-sync counterexample separately from the 4 KiB sector model. Run make power-test
+crash-verify. Keep existing-file writes limited to canonical items.
 
 ## SQLite replacement gates
 
@@ -165,6 +165,7 @@ Manual runs also install the verified v0.2.0 SDK and check both library versions
     Isolate both [varint failures](docs/varint.md) for [#794](https://github.com/rattle-foundation/rattle/issues/794).
   - [Installed drivers](bindings/README.md#stop-and-retry-a-query) survive SQLite recovery, a blocked commit,
     retry, rollback and [WAL mode changes](bindings/README.md#when-is-it-safe-to-retry). ABI policy remains open.
+    [Migrations](bindings/README.md#can-a-missing-journal-turn-null-into-text) cover eight stages in C, Python and Node.
 
 - [ ] M15. Broader SQL on the same snapshots. Keep views, recursive series and [graphs](docs/cli.md#following-edges).
   - [Compound reads](docs/dialect.md#compound-ordering), [join costs](docs/measurements.md#adjacent-ids)
