@@ -390,6 +390,28 @@ class Functions(DatabaseCase):
             self.cli(f"SELECT strftime('%s',{arg})", error=True)
         self.cli("SELECT strftime('%s',s),count(*) FROM t GROUP BY strftime('%S',s)", error=True)
 
+    def test_julian_modifier(self):
+        # Pinned Turso date/time Julian modifiers and Unix epoch conversion.
+        stamps = [2460292.5, 2460400.5, 2440587.5, " 2440587.5 ", "+24405875e-1", "1.", ".5", 0,
+                  "2459717.08070103", "1969-12-31", "12:00", "12.0x", "1e", "", None, -1, 5373484.5,
+                  5373484.49, 2440588, "2024-02-30", 9223372036854775807]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,s)", rows=list(enumerate(stamps)))
+        for fn in ("date(", "time(", "datetime(", "unixepoch(", "julianday(", "strftime('%Y-%m-%d',",
+                   "strftime('%H:%M:%f',", "strftime('%s',", "strftime('%j',"):
+            self.compare(f"SELECT id,{fn}s,'JULIANDAY'),{fn}s,'julianday','+1 hour'),"
+                         f"{fn}s,'julianday','-1 day') FROM t ORDER BY id")
+            for mods in ("'+1 day','julianday'", "'julianday','unixepoch'", "'julianday','julianday'"):
+                self.cli(f"SELECT {fn}s,{mods}) FROM t WHERE id<0", error=True)
+        self.compare("SELECT datetime(s,'julianday','subsec'),unixepoch(s,'julianday','subsecond') FROM t ORDER BY id",
+                     "SELECT date(s,'julianday') AS day,count(*) FROM t GROUP BY 1 ORDER BY 1",
+                     "SELECT id FROM t WHERE julianday(s,'julianday')=2440587.5 ORDER BY id",
+                     "SELECT id,time(lag(s) OVER (ORDER BY id),'julianday') FROM t ORDER BY id",
+                     "SELECT date(2460400.5,'julianday'),unixepoch('2440587.5','julianday'),"
+                     "strftime('%Y',0,'julianday',NULL)")
+        self.cli("SELECT date(s),count(*) FROM t GROUP BY date(s,'julianday')", error=True)
+        for arg in ("'now'", "'subsec'", "x'31'", "2440587.500000006"):
+            self.cli(f"SELECT julianday({arg},'julianday')", error=True)
+
     def test_julianday(self):
         # Pinned Turso julianday-negative-timezone, -z-suffix and -string-with-modifier.
         stamps = ["2023-05-18 15:30:45-05:00", "2023-05-18 15:30:45Z", "2023-05-18 12:00:00",
@@ -613,6 +635,7 @@ class Functions(DatabaseCase):
         # SQLite 3.46 gives day 015 and week 02, 3.53 gives 016 and 03.
         for fmt in ("%j", "%Y-%j", "%W", "%U", "%V", "%G-W%V", "%G-W%V-%u"):
             self.cli(f"SELECT strftime('{fmt}',-156805121932,'unixepoch')", error=True)
+            self.cli(f"SELECT strftime('{fmt}',625713,'julianday')", error=True)
         self.compare("SELECT strftime('%Y-%m-%d',-156805121932,'unixepoch'),strftime('%w',-156805121932,'unixepoch')")
 
     def test_shifted_unix_dates(self):

@@ -33,7 +33,7 @@ const DAY_LIMIT: i64 = 5_373_485;
 fn precision(base: Shift, text: &str) -> Option<Shift> {
     if !text.eq_ignore_ascii_case("subsec") && !text.eq_ignore_ascii_case("subsecond") { return None; }
     let format = match base {
-        Shift::ClockLabel(f) | Shift::ShiftedClock(f, _) | Shift::UnixEpoch(f, _) => f,
+        Shift::ClockLabel(f) | Shift::ShiftedClock(f, _) | Shift::InputClock(_, f, _) => f,
         _ => return None,
     };
     let label = match format {
@@ -46,20 +46,31 @@ fn precision(base: Shift, text: &str) -> Option<Shift> {
     match base {
         Shift::ClockLabel(_) => Some(Shift::ClockLabel(label)),
         Shift::ShiftedClock(_, delta) => Some(Shift::ShiftedClock(label, delta)),
-        Shift::UnixEpoch(_, delta) => Some(Shift::UnixEpoch(label, delta)),
+        Shift::InputClock(input, _, delta) => Some(Shift::InputClock(input, label, delta)),
         _ => None,
     }
 }
 
+#[derive(PartialEq, Clone, Copy)]
+pub enum TimeBase { Unix, Julian }
+
+// Like Turso's raw numeric input check, only the first modifier can
+// select an input base. Preserve it in the key even for a zero shift.
+fn time_base(text: &str) -> Option<TimeBase> {
+    if text.eq_ignore_ascii_case("unixepoch") { Some(TimeBase::Unix) }
+    else if text.eq_ignore_ascii_case("julianday") { Some(TimeBase::Julian) }
+    else { None }
+}
+
 pub fn clock_offset(base: Shift, modifier: Value) -> Check<Shift> {
-    let error = "expected unixepoch or an integer day, hour, minute or second offset";
+    let error = "expected julianday, unixepoch or an integer day, hour, minute or second offset";
     if matches!(modifier, Value::Null) { return Ok(Shift::Null); }
     let Value::Text(text) = modifier else { return Err(error); };
     if let Some(label) = precision(base, &text) { return Ok(label); }
-    if text.eq_ignore_ascii_case("unixepoch") {
+    if let Some(input) = time_base(&text) {
         return match base {
-            Shift::ClockLabel(format) => Ok(Shift::UnixEpoch(format, 0)),
-            Shift::Calendar(field) => Ok(Shift::UnixCalendar(field, 0)),
+            Shift::ClockLabel(format) => Ok(Shift::InputClock(input, format, 0)),
+            Shift::Calendar(field) => Ok(Shift::InputCalendar(input, field, 0)),
             Shift::Null => Ok(Shift::Null),
             _ => Err(error),
         };
@@ -85,7 +96,7 @@ fn whole_seconds(text: &str) -> Check<i64> {
     Ok(n * scale)
 }
 
-// Accept one shift after unixepoch, or pair a precision label with one input modifier.
+// Accept one shift after an input base, or pair a precision label with one input modifier.
 pub fn second_modifier(base: Shift, modifier: Value) -> Check<Shift> {
     let error = "unsupported pair of clock modifiers";
     if let Value::Text(text) = &modifier {
@@ -95,13 +106,13 @@ pub fn second_modifier(base: Shift, modifier: Value) -> Check<Shift> {
             return Ok(Shift::ShiftedClock(format, whole_seconds(text)?));
         }
     }
-    if !matches!(base, Shift::UnixEpoch(_, 0) | Shift::UnixCalendar(_, 0)) { return Err(error); }
+    if !matches!(base, Shift::InputClock(_, _, 0) | Shift::InputCalendar(_, _, 0)) { return Err(error); }
     if matches!(modifier, Value::Null) { return Ok(Shift::Null); }
     let Value::Text(text) = modifier else { return Err(error); };
     let delta = whole_seconds(&text)?;
     match base {
-        Shift::UnixEpoch(format, _) => Ok(Shift::UnixEpoch(format, delta)),
-        Shift::UnixCalendar(field, _) => Ok(Shift::UnixCalendar(field, delta)),
+        Shift::InputClock(input, format, _) => Ok(Shift::InputClock(input, format, delta)),
+        Shift::InputCalendar(input, field, _) => Ok(Shift::InputCalendar(input, field, delta)),
         _ => Err(error),
     }
 }
@@ -119,6 +130,23 @@ fn clock_reading(cell: &Cell<'_>, mode: Reading, shift: Option<i64>) -> Check<Op
 
 type Civil = (i64, i64, i64);
 
+fn julian_number(s: &str) -> Check<Option<f64>> {
+    if ["now", "subsec", "subsecond"].iter().any(|name| s.eq_ignore_ascii_case(name)) {
+        return Err("clock reads are unsupported");
+    }
+    let number = s.trim_matches(|c: char| c.is_ascii_whitespace() || c as u32 == 11);
+    if !number.is_empty() && crate::scalar::decimal(number) == number.len() {
+        return Ok(Some(number.parse::<f64>().map_err(|_| "invalid Julian day")?));
+    }
+    Ok(None)
+}
+
+fn needs_millis(format: Clock) -> bool {
+    matches!(format, Clock::Fraction | Clock::FullFraction |
+        Clock::RealEpoch | Clock::TextEpochMillis | Clock::TimeMillis | Clock::DateTimeMillis |
+        Clock::DateFraction(_, _) | Clock::JulianDay)
+}
+
 fn read_clock(cell: &Cell<'_>, mode: Reading, shift: Option<i64>,
               written: &mut Option<Civil>) -> Check<Option<(i64, i64, i64)>> {
     // An explicit zero normalizes hour 24. Epoch outputs always need the normalized instant.
@@ -127,9 +155,7 @@ fn read_clock(cell: &Cell<'_>, mode: Reading, shift: Option<i64>,
                          Clock::TextEpochMillis | Clock::JulianDay) => Some(shift.unwrap_or(0)),
         _ => shift,
     };
-    let fractional = matches!(mode, Reading::Display(Clock::Fraction | Clock::FullFraction |
-        Clock::RealEpoch | Clock::TextEpochMillis | Clock::TimeMillis | Clock::DateTimeMillis |
-        Clock::DateFraction(_, _) | Clock::JulianDay));
+    let fractional = matches!(mode, Reading::Display(format) if needs_millis(format));
     let reading = match cell {
         Cell::Null => None,
         Cell::Integer(n) => julian(*n as f64, offset, fractional)?,
@@ -137,12 +163,8 @@ fn read_clock(cell: &Cell<'_>, mode: Reading, shift: Option<i64>,
         Cell::Blob(_) => return Err("time needs a date, a clock reading or a Julian day"),
         Cell::Text(text) => {
             let s = text.split('\0').next().unwrap_or("");
-            if ["now", "subsec", "subsecond"].iter().any(|name| s.eq_ignore_ascii_case(name)) {
-                return Err("clock reads are unsupported");
-            }
-            let number = s.trim_matches(|c: char| c.is_ascii_whitespace() || c as u32 == 11);
-            if !number.is_empty() && crate::scalar::decimal(number) == number.len() {
-                julian(number.parse::<f64>().map_err(|_| "invalid Julian day")?, offset, fractional)?
+            if let Some(number) = julian_number(s)? {
+                julian(number, offset, fractional)?
             } else {
                 let mut input = Input::new(s.as_bytes());
                 let result = input.clock(matches!(mode, Reading::Weekday));
@@ -423,10 +445,10 @@ pub enum Calendar {
 pub enum Shift {
     ClockLabel(Clock),
     ShiftedClock(Clock, i64),
-    UnixEpoch(Clock, i64),
+    InputClock(TimeBase, Clock, i64),
     Calendar(Calendar),
     ShiftedCalendar(Calendar, i64),
-    UnixCalendar(Calendar, i64),
+    InputCalendar(TimeBase, Calendar, i64),
     Unmodified,
     Null,
     Days(i64),
@@ -444,11 +466,11 @@ pub fn shift(modifier: Value) -> Check<Shift> {
     match modifier {
         Value::Null => Ok(Shift::Null),
         Value::Text(m) => {
-            if m.eq_ignore_ascii_case("unixepoch") { return Ok(Shift::UnixEpoch(Clock::Date, 0)); }
+            if let Some(input) = time_base(&m) { return Ok(Shift::InputClock(input, Clock::Date, 0)); }
             if m.eq_ignore_ascii_case("start of day") { return Ok(Shift::StartDay); }
             if m.eq_ignore_ascii_case("start of month") { return Ok(Shift::StartMonth); }
             if m.eq_ignore_ascii_case("start of year") { return Ok(Shift::StartYear); }
-            let error = "expected unixepoch, an integer offset, weekday N or start of day, month or year";
+            let error = "expected julianday, unixepoch, an integer offset, weekday N or start of day, month or year";
             let (count, unit) = m.split_once(' ').ok_or(error)?;
             if count.eq_ignore_ascii_case("weekday") {
                 let target = unit.parse::<i64>().map_err(|_| "expected weekday 0 through 6")?;
@@ -506,7 +528,7 @@ pub fn period_end(prefix: Shift, third: Value) -> Check<Shift> {
 }
 
 pub fn chain(first: Shift, second: Value) -> Check<Shift> {
-    if matches!(first, Shift::UnixEpoch(Clock::Date, _)) { return second_modifier(first, second); }
+    if matches!(first, Shift::InputClock(_, Clock::Date, _)) { return second_modifier(first, second); }
     if matches!(&second, Value::Text(m) if period_unit(m).is_some()) {
         return period_offset(first, second);
     }
@@ -526,17 +548,37 @@ pub fn chain(first: Shift, second: Value) -> Check<Shift> {
 // can bring a timestamp just beyond year 9999 back into range.
 pub fn calendar(value: &Cell<'_>, modifier: Shift, room: &mut usize) -> Check<Value> {
     if matches!(value, Cell::Null) || matches!(modifier, Shift::Null) { return Ok(Value::Null); }
-    if let Shift::UnixEpoch(_, delta) | Shift::UnixCalendar(_, delta) = modifier {
-        let Cell::Integer(seconds) = value else { return Err("unixepoch requires integer seconds"); };
-        // Julian days start at noon. Check the input before adding the epoch
-        // so even i64 extremes return NULL without overflow or float rounding.
-        if !(-EPOCH..END_MS / 1000 - EPOCH).contains(seconds) { return Ok(Value::Null); }
-        // Invalid Unix input cannot be rescued by a later shift.
-        let Some((jd, clock, millis)) = shifted_clock(*seconds + EPOCH, delta, 0) else { return Ok(Value::Null); };
+    if let Shift::InputClock(input, _, delta) | Shift::InputCalendar(input, _, delta) = modifier {
+        let reading = match input {
+            TimeBase::Unix => {
+                let Cell::Integer(seconds) = value else { return Err("unixepoch requires integer seconds"); };
+                // Reject both i64 extremes before adding the epoch, even with a later shift.
+                if !(-EPOCH..END_MS / 1000 - EPOCH).contains(seconds) { return Ok(Value::Null); }
+                shifted_clock(*seconds + EPOCH, delta, 0)
+            }
+            TimeBase::Julian => {
+                // Explicit Julian input never falls back to parsing an ISO date or bare time.
+                let number = match value {
+                    Cell::Integer(n) => *n as f64,
+                    Cell::Real(n) => *n,
+                    Cell::Text(s) => {
+                        let Some(n) = julian_number(s.split('\0').next().unwrap_or(""))? else {
+                            return Ok(Value::Null);
+                        };
+                        n
+                    }
+                    Cell::Null => return Ok(Value::Null),
+                    Cell::Blob(_) => return Err("julianday requires numeric input"),
+                };
+                let fractional = matches!(modifier, Shift::InputClock(_, f, _) if needs_millis(f));
+                julian(number, Some(delta), fractional)?
+            }
+        };
+        let Some((jd, clock, millis)) = reading else { return Ok(Value::Null); };
         return match modifier {
-            Shift::UnixEpoch(format, _) => render_clock(format, jd, clock, millis, None, room),
-            Shift::UnixCalendar(field, _) => render_calendar(field, jd, clock, room),
-            _ => Err("expected Unix timestamp format"),
+            Shift::InputClock(_, format, _) => render_clock(format, jd, clock, millis, None, room),
+            Shift::InputCalendar(_, field, _) => render_calendar(field, jd, clock, room),
+            _ => Err("expected numeric timestamp format"),
         };
     }
     if modifier == Shift::Unmodified { return clock_label(value, Clock::Date, None, room); }

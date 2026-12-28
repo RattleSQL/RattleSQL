@@ -354,6 +354,17 @@ def clock_reports(app, env, node, wheel, music, path):
     if check(app, env, node, wheel, "Billing days", music, billing_days) != 356:
         raise ValueError("changed billing day results")
 
+    imports = [
+        ("midnight", "SELECT InvoiceId,InvoiceDate FROM Invoice WHERE datetime(InvoiceDate)=datetime(?,?) "
+         "ORDER BY InvoiceId", ["2460765.5", "julianday"]),
+        ("noon", "SELECT InvoiceId,InvoiceDate FROM Invoice WHERE date(InvoiceDate)=date(?,?,?) "
+         "ORDER BY InvoiceId", [2460766, "julianday", "-12 hours"]),
+        ("month", "SELECT InvoiceId,InvoiceDate FROM Invoice WHERE strftime(?,InvoiceDate)=strftime(?,?,?) "
+         "ORDER BY InvoiceId", ["%Y-%m", "%Y-%m", 2460766, "julianday"]),
+    ]
+    if check(app, env, node, wheel, "Julian imports", music, imports) != 11:
+        raise ValueError("changed Julian invoice imports")
+
     invoice_instants = [
         ("noon", "SELECT InvoiceId,julianday(InvoiceDate) AS issued,julianday(InvoiceDate,?) AS noon "
          "FROM Invoice WHERE julianday(InvoiceDate)=julianday(?,?) ORDER BY InvoiceId",
@@ -457,6 +468,14 @@ def clock_reports(app, env, node, wheel, music, path):
         db.execute("CREATE TABLE historical(id INTEGER PRIMARY KEY,stamp TEXT)")
         db.execute("INSERT INTO historical VALUES(1,'-0001-06-15 12:30:45')")
         db.commit()
+    explicit = [
+        ("numeric", "SELECT id,julianday(stamp,?) AS jd,unixepoch(stamp,?,?) AS seconds FROM readings ORDER BY id",
+         ["julianday", "julianday", "subsec"]),
+        ("clock", "SELECT id,time(stamp,?) AS clock,datetime(stamp,?,?) AS issued FROM ticks ORDER BY id",
+         ["julianday", "julianday", "subsecond"]),
+    ]
+    if check(app, env, node, wheel, "Explicit Julian", path, explicit) != 25:
+        raise ValueError("changed explicit Julian dates")
     julian_cases = [
         ("ticks", "SELECT id,julianday(stamp) AS jd,julianday(stamp,?) AS prior FROM ticks ORDER BY id",
          ["-1 second"]),
@@ -676,6 +695,20 @@ def shifted_limits(app, env, node, wheel, path):
             if actual != [name, columns, [["2000-01", "00:00", "946684800"]]]:
                 raise ValueError(f"review pinned Turso shift boundary {name}: {actual}")
             print(f"Shift {name} · SQLite and RattleSQL {expected['rows']} · pyturso {VERSION} {actual[2]}")
+
+        # Keep the entire report out of the matching totals. One hour takes
+        # day 5373484.49 past the last instant in year 9999.
+        query = ("SELECT id,date(stamp,?) AS day,strftime(?,stamp,?,?) AS shifted "
+                 "FROM readings ORDER BY id")
+        params = ["julianday", "%Y-%m-%d", "julianday", "+1 hour"]
+        expected, _ = catalogue.measure(app, env, node, db, path, image, query, params)
+        actual, = replay(wheel, image, [("julian", query, params)])
+        if not expected or len(expected["rows"]) != 12 or expected["rows"][8] != [9, "9999-12-31", None]:
+            raise ValueError(f"review SQLite Julian limit: {expected}")
+        pinned = list(expected["rows"])
+        pinned[8] = [9, "9999-12-31", "2000-01-01"]
+        verify("julian", {**expected, "rows": pinned}, actual)
+        print(f"Julian limit · SQLite and RattleSQL NULL · pyturso {VERSION} 2000-01-01")
 
         # A leading weekday on a bare time uses the written hour in SQLite.
         query = "SELECT date(stamp,?) AS friday FROM readings WHERE id=?"

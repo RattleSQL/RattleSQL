@@ -264,6 +264,9 @@ for the [Turso continuation table](../third_party/turso/README.md#parser-experim
   Parse numeric time functions through scalar::numeric_clock. Keep the output in Key::NumericTime
   for grouping. For julianday, normalize hour 24 and divide integer milliseconds from noon once.
   Check test_julianday for REAL output at noon and the adjacent milliseconds.
+  Keep the explicit input base in grouping keys. With 'julianday', parse complete numeric strings
+  and return NULL for date text instead of attempting the usual date fallback. Run test_julian_modifier
+  and keep the year 9999 overflow separate from matches in tools/turso_compare.py.
   Keep Unix seconds distinct from Julian days. Check the integer range before adding the epoch.
   Exercise both i64 extremes in test_unixepoch_modifier and reject noninteger storage classes.
   Use clock_offset for time, datetime, unixepoch and strftime. Bound counts before scaling.

@@ -226,6 +226,9 @@ def preview_probes(app, db):
     record("SELECT date(?,?) AS day,date(?,?) AS period,date(?,?) AS early",
            ["00:30+01:00", "start of day", 2460766, "start of month", 0, "start of day"],
            [("2000-01-01", "2025-03-01", None)])
+    record("SELECT datetime(?,?) AS midnight,date(?,?) AS missing,unixepoch(?,?) AS seconds",
+           ["2440587.5", "julianday", "1970-01-01", "julianday", "2440587.5", "julianday"],
+           [("1970-01-01 00:00:00", None, 0)])
     record("SELECT julianday(?) AS noon,julianday(?,?) AS midnight,julianday(?) AS missing",
            ["1970-01-01 12:00", 0, "unixepoch", "bad"], [(2440588.0, 2440587.5, None)])
     record("SELECT unixepoch(?,?) AS seconds,strftime(?,?,?) AS label,unixepoch(?,?,?) AS zero",

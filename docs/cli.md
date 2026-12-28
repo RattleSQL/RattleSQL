@@ -1229,6 +1229,23 @@ ORDER BY InvoiceId;
 [Julian days](dialect.md#julian-day-numbers) start at noon UTC.
 Midnight on March 31 falls halfway through the preceding Julian day.
 
+### Import Julian days
+
+An export stores midnight as the string `'2460765.5'`. To match only numeric
+Julian days, put `'julianday'` first. An ISO date in the same field yields NULL.
+
+```sql
+SELECT InvoiceId, InvoiceDate
+FROM Invoice
+WHERE datetime(InvoiceDate) = datetime('2460765.5', 'julianday')
+ORDER BY InvoiceId;
+```
+
+Invoices 350 and 351 both show `2025-03-31 00:00:00`. If the export
+records noon instead, `date(2460766, 'julianday', '-12 hours')` gives the
+same date. Check the [input limits](dialect.md#explicit-julian-input)
+before applying a shift near the end of year 9999.
+
 ### Invoices in the same period
 
 Julian day 2460766 falls on March 31, 2025. To find the invoices for

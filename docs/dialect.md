@@ -542,13 +542,31 @@ with `'unixepoch'`. One whole day, hour, minute or second shift is optional.
 NULL, malformed timestamps and out-of-range results yield NULL. The reader
 rejects implicit clock reads, BLOBs, disputed negative centuries, precision
 beyond milliseconds and Julian inputs near a [rounding boundary](#fractional-seconds).
-The explicit `'julianday'` and `'auto'` modifiers remain unsupported.
+Use [explicit Julian input](#explicit-julian-input) to exclude date text. `'auto'` remains unsupported.
 
 Outside the fixed sample, `make turso-compare` checks three [Chinook
 reports](cli.md#convert-invoice-timestamps-to-julian-days) (363 rows)
 and four timestamp queries (37 rows) through the CLI, Python, Node and
 pyturso 0.8.4 against SQLite. The [engine tests](../tests/test_functions.py)
 cover the milliseconds around noon, grouping and window results.
+
+### Explicit Julian input
+
+Put `'julianday'` immediately after the input in `date()`, `time()`,
+`datetime()`, `julianday()`, `unixepoch()` or a supported `strftime()`
+format. Integers, REALs and complete decimal strings in the interval
+0 ≤ day < 5373484.5 qualify. Calendar text, bare times and out-of-range
+numbers return NULL. Clock reads, BLOBs and misplaced modifiers are rejected.
+One whole day, hour, minute or second shift may follow. For millisecond
+output, use `'subsec'` instead of a shift where [supported](#subsecond-modifiers).
+
+Outside the fixed sample, `make turso-compare` checks three [Chinook
+imports](cli.md#import-julian-days) (11 rows) and two mixed-input queries
+(25 rows) against SQLite through the CLI, Python, Node and pyturso 0.8.4.
+A separate 12-row report checks the upper limit. Adding one hour to
+5373484.49 exceeds year 9999. SQLite and RattleSQL return NULL for
+`strftime('%Y-%m-%d', 5373484.49, 'julianday', '+1 hour')`. The pinned
+pyturso returns `'2000-01-01'`, so the whole report stays outside the matches.
 
 ### Time of day
 
