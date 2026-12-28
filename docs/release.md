@@ -6,6 +6,9 @@ The standalone CLI runs directly on a closed SQLite snapshot. The experimental
 a sample database and [offline examples](../examples/preview.md). The adapters
 need glibc 2.34 or newer. Their APIs and ABI may change.
 
+For Python alone, run `pip install rattlesql`. [PyPI](https://pypi.org/project/RattleSQL/) has the same library
+and module as the SDK, under the release's version. Only the package name, tag and description differ.
+
 ```sh
 url=https://github.com/RattleSQL/RattleSQL/releases/download/v0.2.2
 name=rattlesql-v0.2.2-linux-x86_64
@@ -56,11 +59,14 @@ tests need SQLite 3.46 and were skipped. The [SDK build](https://github.com/Ratt
 reproduced the CLI archive byte for byte and compared C, Python and Node.js with SQLite. Both used
 [c508059](https://github.com/RattleSQL/RattleSQL/tree/v0.2.2). We then downloaded all four files, installed the
 Python and Node.js drivers offline and read the Django database through each.
+The [PyPI upload](https://github.com/RattleSQL/RattleSQL/actions/runs/52405611810) repacked that wheel. We installed it from
+PyPI on CPython 3.10, 3.13 and 3.14. On 3.13 we ran the README example on live databases with and without a WAL.
 
 | Download | SHA-256 |
 | --- | --- |
 | [CLI](https://github.com/RattleSQL/RattleSQL/releases/download/v0.2.2/rattlesql-v0.2.2-linux-x86_64.tar.gz) | `01021c7eebf40675c5540cab6bbe58ca0472aa66b5fa4843ceb76fc114ec396f` |
 | [SDK preview](https://github.com/RattleSQL/RattleSQL/releases/download/v0.2.2/rattlesql-sdk-preview-linux-x86_64.tar.gz) | `ab643ea3ea99119ac548dd1b326480e7ae1d233383f79de327d7ad2d81af2ebc` |
+| [PyPI wheel](https://pypi.org/project/RattleSQL/0.2.2/#files) | `cc288956858386cd57b709e836ac9d37e6c04c49390b78c22db599f49ffaf39d` |
 
 ## Checks for v0.2.1
 

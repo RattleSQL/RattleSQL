@@ -73,7 +73,7 @@ change its prose. Status comes from [progress.json](site/progress.json) through 
 - [GitHub](.github/AGENTS.md) covers shared assets and workflows. The same project owns rattlesql.dev.
   This guide covers `site/` because Pages publishes that entire directory. Preserve the existing brand, domain,
   font license and Open Graph preview. Check both narrow and wide layouts, keyboard controls and live links.
-  The home page states the goal and links to the latest release, so its copy stays the same between releases.
+  The home page states the goal and installs the latest release, so its copy stays the same between releases.
   Record what changed in [progress.json](site/progress.json), then run `make status`. It feeds the one status
   table on the site and in the README. Mark a cell
   2 for yes, 1 for partly or a prototype, 0 for not yet, and tie every level to a test or contract in docs.

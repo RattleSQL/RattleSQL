@@ -55,7 +55,7 @@
     {
       "name": "Use it from your code",
       "detail": "C, Python and Node.js",
-      "works": [1, "Preview"],
+      "works": [1, "Python on PyPI"],
       "tested": [1, "Checked against SQLite"],
       "proved": [0, "Not yet"]
     },

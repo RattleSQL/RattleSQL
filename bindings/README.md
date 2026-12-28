@@ -26,11 +26,16 @@ hard links are [refused](../docs/release.md#compatibility-with-main).
 The Python module loads `bazel-bin/bindings/librattlesql.so`
 by default. Set `RATTLESQL_LIB` to an absolute path to use a different build.
 
+## Install from PyPI
+
+`pip install rattlesql` installs the Python driver of the latest release. See its [page](pypi.md) for an example and
+the limits. It needs Linux x86-64 with AVX2, glibc 2.34+ and Python 3.10+.
+
 ## Offline preview
 
 The v0.2.2 preview includes the checked CLI, a SQLite backup helper, a
 sample database and all three drivers. The APIs and ABI may change.
-Packages keep their own development versions. No registry is required.
+These packages keep their own development versions and need no registry.
 
 ```sh
 url=https://github.com/RattleSQL/RattleSQL/releases/download/v0.2.2

@@ -30,7 +30,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   The extracted example loads its bundled shared library after relocation.
 - [Python cursors](../bindings/README.md#python-cursors) buffer one result. Use `visit` for streaming.
   `make bindings-test bindings-wheel` checks callbacks, cleanup, 12 crash outcomes and an isolated install.
-  The local wheel passed on CPython 3.10–3.14. No registry release.
+  The local wheel passed on CPython 3.10–3.14. [PyPI](release.md) has the released one.
 - [Node.js and TypeScript](../bindings/node/README.md) use synchronous callbacks. Keep V8 on the Node thread.
   `make bindings-node` tests a local npm install, the same SQLite fixture and the 12 transfer stops.
 - [Local upgrades](../bindings/README.md#local-upgrades) test the last integer-only drivers against the new
@@ -377,4 +377,5 @@ test_descending_group_bounds for [#1](https://github.com/RattleSQL/RattleSQL/iss
   query decodes 133 records in v0.2.1, down from 134.
 - [SDK upgrades](../bindings/README.md#upgrading-the-preview) test the public dev1 and local dev2 drivers
   on 16 Chinook reads across [71 snapshots](../bindings/README.md#two-readers-one-commit). Run make preview-upgrade.
-- Both v0.2.x releases include a separate SDK preview. No registry releases. Track API and ABI changes explicitly.
+- Every v0.2.x release includes a separate SDK preview. Python is on [PyPI](https://pypi.org/project/RattleSQL/) since
+  v0.2.2, and Node.js is on no registry. Track API and ABI changes explicitly.

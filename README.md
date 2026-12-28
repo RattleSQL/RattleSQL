@@ -1,5 +1,9 @@
 # ![RattleSQL](.github/rattlesql.png)
 
+[![PyPI](https://img.shields.io/pypi/v/rattlesql?label=PyPI&color=e8743b)](https://pypi.org/project/RattleSQL/)
+[![Tests](https://img.shields.io/github/actions/workflow/status/RattleSQL/RattleSQL/reader.yml?branch=main&label=tests)](https://github.com/RattleSQL/RattleSQL/actions/workflows/reader.yml)
+[![License](https://img.shields.io/badge/license-MIT_or_Apache_2.0-blue)](#try-it)
+
 **The formally verified drop-in replacement for SQLite.** Keep your files, your SQL and your app.
 Swap the engine for one whose rules are checked by mathematical proof, so they hold even for the
 inputs nobody thought to test.
@@ -52,16 +56,25 @@ As of v0.2.2, 28 December 2026. [See what’s behind each answer](https://rattle
 
 ## Try it
 
-Unpack the SDK from the [latest release](https://github.com/RattleSQL/RattleSQL/releases/latest)
-on Linux x86-64 with AVX2.
+Copy your app’s database, then let RattleSQL read the copy. You need Linux on x86-64 with AVX2.
 
 ```sh
-./rattlesql moons.db 'SELECT * FROM moons WHERE id = 128'
-# [128,"Titan","Saturn"]
+pip install rattlesql
 ```
 
-It includes [C, Python and Node.js drivers](examples/preview.md). Work on a
-[copy](docs/cli.md#make-a-snapshot) of your data.
+```python
+import sqlite3
+import rattlesql
+
+copy = sqlite3.connect("copy.db")
+sqlite3.connect("app.db").backup(copy)
+copy.execute("PRAGMA journal_mode = DELETE")
+copy.close()
+
+print(rattlesql.query("copy.db", "SELECT name FROM sqlite_schema WHERE type = 'table'"))
+```
+
+For the command line, C or Node.js, get the [SDK](https://github.com/RattleSQL/RattleSQL/releases/latest) and its [examples](examples/preview.md).
 
 See the [SQL guide](docs/cli.md), [roadmap](PLAN.md) and [contributing guide](CONTRIBUTING.md).
 SQLite disagrees? [Tell us](https://github.com/RattleSQL/RattleSQL/issues).

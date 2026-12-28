@@ -173,14 +173,14 @@ def moons(page, url):
     visit(page, url + "#demo", ".example.scan")
     release = "https://github.com/RattleSQL/RattleSQL/releases/"
     assert "drop-in replacement for SQLite" in " ".join(page.inner_text("h1").split())
-    # The home page follows the latest release so its copy survives the next one.
-    assert page.locator(f'.hero a[href="{release}latest"]').count() == 1
+    # The home page installs the latest release so its copy survives the next one.
+    assert page.locator('.hero a[href="#run"]').is_visible()
     assert page.locator('.hero a[href="#progress"]').is_visible()
     sdk = "rattlesql-sdk-preview-linux-x86_64"
     archive = f"{release}latest/download/{sdk}.tar.gz"
     assert page.locator("#run p a[href*='/download/']").evaluate_all(
         "(links) => links.map(a => a.href)") == [archive, archive + ".sha256"]
-    assert page.inner_text(".install code").startswith("sdk=" + sdk + "\n")
+    assert page.inner_text(".install code").startswith("$ pip install rattlesql\n")
     assert page.inner_text(".example:visible samp") == '[128, null, "Titan", "Saturn"]'
     press(page, "#raw", "ArrowRight")
     assert page.inner_text(".example:visible samp") == '[128, "Titan", "Saturn"]'

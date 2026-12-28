@@ -41,7 +41,7 @@
         <p>Keep your files, your SQL and your app. Swap the engine underneath for one whose rules are checked by mathematical proof, so they hold even for the inputs nobody thought to test.</p>
         <div class="actions">
           <a class="button" href="#why">Show me why</a>
-          <a href="https://github.com/RattleSQL/RattleSQL/releases/latest">Get the preview</a>
+          <a href="#run">Try it on your data</a>
         </div>
         <p class="status"><a href="#progress"><span></span> In development. See what works today</a></p>
       </div>
@@ -310,18 +310,25 @@ WHERE id = -129</pre>
         </fieldset>
         <div id="run">
           <h3>Try it on your machine</h3>
-          <p>Get the latest <a href="https://github.com/RattleSQL/RattleSQL/releases/latest/download/rattlesql-sdk-preview-linux-x86_64.tar.gz">archive</a> and its <a href="https://github.com/RattleSQL/RattleSQL/releases/latest/download/rattlesql-sdk-preview-linux-x86_64.tar.gz.sha256">checksum</a>. It has the command-line tool, this database and drivers for C, Python and Node.js.</p>
-          <p>You need Linux on x86-64 with AVX2, and glibc 2.34 or newer for the drivers. For your own data, always work on a <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#make-a-snapshot">copy made with SQLite’s backup</a>.</p>
+          <p>Copy a database that one of your apps uses, then let RattleSQL list what’s in it. It only ever reads the copy.</p>
+          <p>For the command line, C or Node.js, get the latest <a href="https://github.com/RattleSQL/RattleSQL/releases/latest/download/rattlesql-sdk-preview-linux-x86_64.tar.gz">archive</a> and its <a href="https://github.com/RattleSQL/RattleSQL/releases/latest/download/rattlesql-sdk-preview-linux-x86_64.tar.gz.sha256">checksum</a>.</p>
+          <p>The <a href="https://pypi.org/project/RattleSQL/">Python package</a> needs Linux on x86-64 with AVX2, glibc 2.34 or newer and Python 3.10 or newer.</p>
           <a href="https://github.com/RattleSQL/RattleSQL/blob/main/examples/preview.md">Examples</a>
           <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md">SQL guide</a>
           <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/release.md">Release checks</a>
         </div>
-        <pre class="install"><code>sdk=rattlesql-sdk-preview-linux-x86_64
-sha256sum -c "$sdk.tar.gz.sha256"
-tar -xzf "$sdk.tar.gz"
-cd "$sdk"
-./rattlesql moons.db \
-  'SELECT * FROM moons WHERE id = 128'</code></pre>
+        <pre class="install"><code><b>$</b> pip install rattlesql
+
+import sqlite3
+import rattlesql
+
+copy = sqlite3.connect("copy.db")
+sqlite3.connect("app.db").backup(copy)
+copy.execute("PRAGMA journal_mode = DELETE")
+copy.close()
+
+print(rattlesql.query("copy.db",
+    "SELECT name FROM sqlite_schema"))</code></pre>
       </div>
     </section>
 

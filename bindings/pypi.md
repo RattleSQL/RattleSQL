@@ -19,7 +19,8 @@ It prints `[('Titan',)]`.
 
 - It needs Linux on x86-64 with AVX2, glibc 2.34 or newer and Python 3.10 or newer.
 - Give it a closed copy of a database you trust. It can't lock a file that an application is using, read a
-  WAL or save changes. Python's `sqlite3.Connection.backup` makes a safe copy of a live database.
+  WAL or save changes. Python's `sqlite3.Connection.backup` makes a safe copy of a live database. If the
+  application uses a WAL, run `PRAGMA journal_mode = DELETE` on the copy too.
 - It refuses SQL that it doesn't support. The [guide](https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md)
   lists what works.
 - The proofs cover parts of the engine. They don't cover this Python adapter or all of SQL.
