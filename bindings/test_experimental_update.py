@@ -10,6 +10,7 @@ from unittest.mock import patch
 import batches
 import experimental
 import sequence
+import test_index_cross
 import rattlesql
 from update_demo import BACK, MOVE, build, check, counter
 
@@ -92,11 +93,38 @@ class ExperimentalUpdate(unittest.TestCase):
         check(self.path, self.reference)
 
     def test_every_stop(self):
+        self.check_stops(12)
+
+    def test_cross_leaf(self):
+        self.path.unlink()
+        test_index_cross.build(self.path, "DESC")
+        self.old = self.path.read_bytes()
+        self.reference.write_bytes(self.old)
+        self.token = counter(self.path)
+        self.check_stops(13)
+
+        # Check that the SDK client's acknowledgement covers the extra
+        # write and a reverse move succeeds on the repacked leaves.
+        self.path.write_bytes(self.old)
+        for sql in (MOVE, BACK):
+            self.assertTrue(self.change(sql))
+            with self.assertRaises(experimental.Stale):
+                self.change(sql)
+            self.token += 1
+            self.assertEqual(counter(self.path), self.token)
+            with closing(sqlite3.connect(self.reference)) as db:
+                db.execute(sql)
+                db.commit()
+            check(self.path, self.reference)
+            self.assertFalse(self.change(sql))
+            self.assertFalse(self.log.exists())
+
+    def check_stops(self, count):
         # The same command, token, schema, reads and parameters as the call.
         args = ["update", str(self.token), MOVE]
         folder = self.path.parent
         steps = batches.complete(folder, "commit", args)
-        self.assertEqual(len(steps), 12)
+        self.assertEqual(len(steps), count)
         committed = self.path.read_bytes()
         self.assertNotEqual(committed, self.old)
         after = folder / "after.db"

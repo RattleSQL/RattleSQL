@@ -1,8 +1,10 @@
 # Bound keys, index scans, rowid probes and streaming groups
 
-- For [one indexed update](update.rt), compare every key and signed rowid with the table before reordering
-  pointers. The covering read can use a UNIQUE index. The editor must refuse it. Test both directions in
-  [test_index_update.py](../transactions/test_index_update.py).
+- For [one indexed update](update.rt), compare every key and signed rowid with the table, including
+  one real entry per root separator. DESC reverses only the column. Keep the root and all other leaves
+  byte-identical when a row crosses a separator. Refuse UNIQUE indexes and promoted rows. Test both
+  directions in [test_index_update.py](../transactions/test_index_update.py) and
+  [test_index_cross.py](../transactions/test_index_cross.py).
 - Keep bound text and BLOB bytes owned by the statement. Compare only within a storage class under
   BINARY collation. Check index collation too. Reuse each spilled probe across both boundaries and
   output without weakening the repeated-page guard. Run `make bindings-test bindings-indexes`.

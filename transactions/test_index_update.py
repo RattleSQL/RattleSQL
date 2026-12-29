@@ -1,6 +1,7 @@
 """Move one integer key in a secondary index belonging to a SQLite table."""
 from contextlib import closing
 import sqlite3
+from struct import unpack_from
 import unittest
 
 import batches
@@ -28,11 +29,14 @@ def build(path, direction="DESC"):
 
 
 def ordered(db, hint):
-    return db.execute(f"SELECT priority,id FROM tasks {hint} ORDER BY priority DESC,id").fetchall()
+    # Order in the direction of the index, including its ascending rowid tie-break.
+    desc = db.execute('PRAGMA index_xinfo("by priority")').fetchone()[3]
+    order = "DESC" if desc else "ASC"
+    return db.execute(f"SELECT priority,id FROM tasks {hint} ORDER BY priority {order},id").fetchall()
 
 
 class IndexUpdate(update.UpdateCase):
-    def check_index(self, before, path, reference, torn=False):
+    def check_scans(self, path, torn=False):
         with closing(sqlite3.connect(path)) as db:
             index = ordered(db, 'INDEXED BY "by priority"')
             table = ordered(db, "NOT INDEXED")
@@ -40,6 +44,11 @@ class IndexUpdate(update.UpdateCase):
             self.assertNotEqual(index, table)
             return
         self.assertEqual(index, table)
+
+    def check_index(self, before, path, reference, torn=False):
+        self.check_scans(path, torn)
+        if torn:
+            return
         copy = self.root / "reference.db"
         copy.write_bytes(reference)
         self.assertEqual(update.typed(path, TABLES), update.typed(copy, TABLES))
@@ -76,6 +85,28 @@ class IndexUpdate(update.UpdateCase):
                 self.assertEqual(self.path.read_bytes(), before)
                 self.assertFalse(self.log.exists())
 
+    def test_adjacent_fragments(self):
+        # SQLite reuses the middle cell twice, first eight to six body
+        # bytes, then six to four. The two fragments touch on both pages.
+        update.build(self.path, DDL + """
+            CREATE INDEX "by priority" ON tasks(priority);
+            INSERT INTO tasks VALUES (1,10,NULL),(2,140737488355328,NULL),(3,12,NULL);
+            DELETE FROM tasks WHERE id=2;
+            INSERT INTO tasks VALUES (2,2147483648,NULL);
+            DELETE FROM tasks WHERE id=2;
+            INSERT INTO tasks VALUES (2,8388608,NULL);
+        """)
+        before = self.path.read_bytes()
+        sql = "UPDATE tasks SET priority=-8388609 WHERE id=2"
+        reference = self.sqlite_does(sql)
+        for base in (4096, 3*4096):
+            self.assertEqual(before[base+7], 4)
+            self.path.write_bytes(before[:base+7] + b"\x03" + before[base+8:])
+            self.refuse(sql, "fragment")
+        self.path.write_bytes(before)
+        batches.complete(self.root, "commit", ["update", sql])
+        self.check_index(before, self.path, reference)
+
     def test_integer_widths(self):
         update.build(self.path, DDL + 'CREATE INDEX "by priority" ON tasks(priority)')
         starts = [0, -128, -32768, -2**23, -2**31, -2**47, -2**63]
@@ -107,7 +138,65 @@ class IndexUpdate(update.UpdateCase):
             self.refuse(SQL, "non-integer")
             db.executemany("INSERT INTO tasks VALUES (?,5,NULL)", ((i,) for i in range(500, 1500)))
             db.commit()
-        self.refuse(SQL, "index leaf")
+        self.refuse(SQL, "non-integer")
+
+    def two_levels(self, direction):
+        self.path.unlink(missing_ok=True)
+        update.build(self.path, DDL)
+        with closing(sqlite3.connect(self.path)) as db:
+            # Fixed-width cells. Each priority has seven negative and seven positive rowids.
+            db.executemany("INSERT INTO tasks VALUES (?,?,NULL)",
+                           ((sign * (2**62 + i), 2 + i // 7) for i in range(392) for sign in (-1, 1)))
+            db.execute(f'CREATE INDEX "by priority" ON tasks(priority {direction})')
+            db.commit()
+            page, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='by priority'").fetchone()
+
+        data = self.path.read_bytes()
+        root = (page - 1) * 4096
+        self.assertEqual((data[root], data[root+3:root+5]), (2, b"\x00\x02"))
+        # The child pointer precedes a one-byte length, three header bytes, priority and rowid.
+        first, second = unpack_from(">HH", data, root + 12)
+        left, lo, lower_id = unpack_from(">I4xBq", data, root + first)
+        middle, hi, upper_id = unpack_from(">I4xBq", data, root + second)
+        right, = unpack_from(">I", data, root + 8)
+        self.assertTrue(lower_id < 0 < upper_id)
+        self.assertTrue(min(lo, hi) < 30 < max(lo, hi))
+        self.assertEqual([data[(n-1)*4096] for n in (left, middle, right)], [10, 10, 10])
+        return root, (lo, lower_id), (hi, upper_id)
+
+    def test_two_level_ties(self):
+        for direction in ("ASC", "DESC"):
+            _, lower, upper = self.two_levels(direction)
+            # Both rows start at priority 30. They remain in the middle leaf only
+            # because the rowid compares above the first separator and below the second.
+            for sign, (priority, promoted) in [(1, lower), (-1, upper)]:
+                with self.subTest(direction=direction, priority=priority):
+                    rowid = sign * (2**62 + 196)
+                    sql = f"UPDATE tasks SET priority={priority} WHERE id={rowid}"
+                    self.interrupt(f"{direction}-{priority}", sql, TABLES, self.check_index,
+                                   recovered=self.check_scans)
+                    self.refuse(f"UPDATE tasks SET priority=30 WHERE id={promoted}", "promoted")
+
+    def test_damaged_branch(self):
+        root, (priority, _), _ = self.two_levels("ASC")
+        sql = f"UPDATE tasks SET priority={priority} WHERE id={2**62 + 196}"
+        data = self.path.read_bytes()
+        first, = unpack_from(">H", data, root + 12)
+        right, = unpack_from(">I", data, root + 8)
+        other = (right - 1) * 4096
+        cell, = unpack_from(">H", data, other + 8)
+        # Both a promoted key and a sibling outside the edit path must agree with the table.
+        for offset, reason in [(root + first + 8, "disagrees"), (other + cell + 4, "disagrees"),
+                               (root + 7, "fragment"), (other + 7, "fragment")]:
+            with self.subTest(offset=offset):
+                self.path.write_bytes(data[:offset] + bytes([data[offset] ^ 1]) + data[offset+1:])
+                self.refuse(sql, reason)
+        # The rightmost child must not alias the root or a previous child.
+        left, = unpack_from(">I", data, root + first)
+        for child in (root // 4096 + 1, left):
+            with self.subTest(child=child):
+                self.path.write_bytes(data[:root+8] + child.to_bytes(4, "big") + data[root+12:])
+                self.refuse(sql, "invalid index child")
 
     def test_damaged_index(self):
         at = (build(self.path) - 1) * 4096

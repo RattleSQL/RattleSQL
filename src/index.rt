@@ -14,15 +14,15 @@ struct Spills {
     room: usize, // remaining bytes on the active path through the tree
 }
 
-struct Page<'a> {
-    bytes: &'a [u8],
-    slots: usize,
-    cells: usize,
-    inner: bool,
+pub(crate) struct Page<'a> {
+    pub(crate) bytes: &'a [u8],
+    pub(crate) slots: usize,
+    pub(crate) cells: usize,
+    pub(crate) inner: bool,
 }
 
 impl<'a> Page<'a> {
-    fn parse(p: &'a [u8], n: u32) -> Check<Self> {
+    pub(crate) fn parse(p: &'a [u8], n: u32) -> Check<Self> {
         let start = wire::btree_start(n);
         let inner = match p[start] {
             2 => true,
@@ -35,7 +35,7 @@ impl<'a> Page<'a> {
         Ok(Page { bytes: p, slots, cells, inner })
     }
 
-    fn child(&self, i: usize) -> Check<u32> {
+    pub(crate) fn child(&self, i: usize) -> Check<u32> {
         if i == self.cells { return Ok(be32(self.bytes, self.slots - 4)); }
         let cell = cell_at(self.bytes, self.slots, self.cells, i)?;
         if cell.len() < 5 { return Err("short interior index cell"); }

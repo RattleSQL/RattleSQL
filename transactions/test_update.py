@@ -123,7 +123,7 @@ class UpdateCase(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), before)
         self.assertFalse(self.log.exists())
 
-    def interrupt(self, label, sql, tables=TABLES, index_check=None):
+    def interrupt(self, label, sql, tables=TABLES, index_check=None, *, recovered=None, index_pages=1):
         old, reference = self.path.read_bytes(), self.sqlite_does(sql)
         whole = batches_copy(self.root, label)
         steps = batches.complete(whole, "commit", ["update", sql])
@@ -137,7 +137,7 @@ class UpdateCase(unittest.TestCase):
             self.check_resize(old, clean, reference, leaf_start(old, b"note 000700 "), TABLES)
         self.assertEqual(steps[:6], ["ready", "locked", "draft", "records", "published", "armed"])
         self.assertEqual(steps[-3:], ["synced", "commit", "durable"])
-        self.assertEqual(len(steps), 12 if index_check else 11)
+        self.assertEqual(len(steps), 11 + (index_pages if index_check else 0))
         states = set()
         for cut in steps:
             with self.subTest(cut=cut):
@@ -163,7 +163,7 @@ class UpdateCase(unittest.TestCase):
                     else:
                         self.assertEqual(replay.returncode, 0, replay.stderr)
                         self.assertTrue(replay.stdout == old, cut)
-                if index_check and cut == steps[7]:
+                if index_check and cut in steps[7:-4]:
                     # Detached bytes between the table and index writes.
                     detached = self.root / "torn.db"
                     detached.write_bytes(image)
@@ -172,6 +172,8 @@ class UpdateCase(unittest.TestCase):
                 data = (folder / "transfer.db").read_bytes()
                 wanted = new if cut in ("commit", "durable") else old
                 self.assertEqual(data, wanted)
+                if recovered:
+                    recovered(folder / "transfer.db")
                 states.add(found == rows(self.path, tables))
         self.assertEqual(states, {True, False})
 

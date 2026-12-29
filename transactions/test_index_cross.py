@@ -1,0 +1,188 @@
+"""Move an existing key across one or more SQLite index separators."""
+from contextlib import closing
+import random
+import sqlite3
+import unittest
+
+import batches
+import experimental
+import test_update as update
+import update_demo
+
+
+def build(path, direction="ASC", *, count=1100, free=True):
+    # CREATE INDEX after loading keeps both outer children after the table.
+    # Leave a tie at the destination and a middle child that must not change.
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""PRAGMA page_size=4096;
+            CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INTEGER NOT NULL, body TEXT);""")
+        db.executemany("INSERT INTO tasks VALUES(?,?,?)", [(1, 7, "first-job"), (2, 3, None)] +
+                       [(i, 4 + i % 3, f"job {i}") for i in range(3, count + 1)])
+        db.execute(f"CREATE INDEX queue ON tasks(priority {direction})")
+        if free:
+            db.execute("DELETE FROM tasks WHERE id BETWEEN 10 AND 90")
+        db.commit()
+        root, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='queue'").fetchone()
+    image = path.read_bytes()
+    page = image[(root-1)*4096:root*4096]
+    assert page[0] == 2
+    pointer = int.from_bytes(page[12:14], "big")
+    first = int.from_bytes(page[pointer:pointer+4], "big")
+    last = int.from_bytes(page[8:12], "big")
+    return 1, 1 + update.leaf_start(image, b"first-job") // 4096, first, last
+
+
+def scans(path):
+    with closing(sqlite3.connect(path)) as db:
+        return [db.execute(f"SELECT priority,id FROM tasks {hint} ORDER BY priority,id").fetchall()
+                for hint in ("INDEXED BY queue", "NOT INDEXED")]
+
+
+def cells(page):
+    return int.from_bytes(page[3:5], "big")
+
+
+class CrossIndex(update.UpdateCase):
+    def check_move(self, before, path, reference, torn=False):
+        index, table = scans(path)
+        after = path.read_bytes()
+        pages = [1+i//4096 for i in range(0, len(before), 4096) if before[i:i+4096] != after[i:i+4096]]
+        if torn:
+            self.assertNotEqual(index, table)
+            self.assertEqual([v for v, i in table if i == 1], [3])
+            # After the first child write the entry is duplicated or missing.
+            keys = [3, 7] if self.direction == "ASC" else []
+            self.assertEqual([v for v, i in index if i == 1], [7] if len(pages) == 2 else keys)
+            return
+        self.assertEqual(index, table)
+        copy = self.root / "reference.db"
+        copy.write_bytes(reference)
+        self.assertEqual(update.typed(path, ("tasks",)), update.typed(copy, ("tasks",)))
+        self.assertEqual(len(after), len(before))
+        self.assertEqual(tuple(pages), self.pages)
+        for page in self.pages[:2]:
+            span = slice((page-1)*4096, page*4096)
+            self.assertEqual(after[span], reference[span])
+        deltas = (1, -1) if self.direction == "ASC" else (-1, 1)
+        for page, delta in zip(self.pages[2:], deltas):
+            span = slice((page-1)*4096, page*4096)
+            leaf = after[span]
+            self.assertEqual(leaf[:3], b"\x0a\0\0")
+            self.assertEqual(leaf[7], 0)
+            self.assertEqual(cells(leaf), cells(before[span]) + delta)
+
+    def recovered(self, path):
+        index, table = scans(path)
+        self.assertEqual(index, table)
+
+    def test_interrupt(self):
+        for self.direction in ("ASC", "DESC"):
+            with self.subTest(direction=self.direction):
+                self.path.unlink(missing_ok=True)
+                self.pages = build(self.path, self.direction)
+                self.interrupt(self.direction, update_demo.MOVE, ("tasks",), self.check_move,
+                               recovered=self.recovered, index_pages=2)
+
+    def test_equal_to_separator_priority(self):
+        # The new priority equals a root key. Rowid breaks the tie on
+        # opposite sides of that key, even when priorities descend.
+        for self.direction, target, marker in (("ASC", 1, b"first-job"), ("DESC", 1100, b"job 1100")):
+            with self.subTest(direction=self.direction):
+                self.path.unlink(missing_ok=True)
+                _, _, first, last = build(self.path, self.direction)
+                before = self.path.read_bytes()
+                self.pages = (1, 1 + update.leaf_start(before, marker) // 4096, first, last)
+                with closing(sqlite3.connect(self.path)) as db:
+                    keys = db.execute("SELECT priority,id FROM tasks NOT INDEXED "
+                                      f"ORDER BY priority {self.direction},id").fetchall()
+                if self.direction == "ASC":
+                    priority, separator = keys[cells(before[(first-1)*4096:first*4096])]
+                    self.assertLess(target, separator)
+                else:
+                    priority, separator = keys[-1-cells(before[(last-1)*4096:last*4096])]
+                    self.assertGreater(target, separator)
+                sql = f"UPDATE tasks SET priority={priority} WHERE id={target}"
+                reference = self.sqlite_does(sql)
+                batches.complete(self.root, "commit", ["update", sql])
+                self.check_move(before, self.path, reference)
+
+    def test_sqlite_between_moves(self):
+        # Exercise all seven widths and both insertion orders. Every fifth
+        # edit goes through SQLite on the same file, which can rebalance it.
+        rng = random.Random(71853)
+        bands = [(0, 1)] + [(-2**n, 2**n - 1) for n in (7, 15, 23, 31, 47, 63)]
+        flip = {v: w for lo, hi in bands for v, w in ((lo, hi), (hi, lo))}
+        extremes = [-2**63, 2**63-1, 0, -1, 1]
+        for order in ("ASC", "DESC"):
+            for index_first in (False, True):
+                self.path.unlink(missing_ok=True)
+                ids = list(range(-995, 996)) + extremes[:2]
+                entries = [(k, rng.choice(bands[i % len(bands)])) for i, k in enumerate(ids)]
+                rng.shuffle(entries)
+                schema = f"CREATE INDEX queue ON tasks(priority {order})"
+                with closing(sqlite3.connect(self.path)) as db:
+                    db.executescript("""PRAGMA page_size=4096;
+                        CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INTEGER, body BLOB);""")
+                    if index_first:
+                        db.execute(schema)
+                    db.executemany("INSERT INTO tasks VALUES(?,?,zeroblob(23))", entries)
+                    if not index_first:
+                        db.execute(schema)
+                    db.execute("DELETE FROM tasks WHERE id % 7 = 4")
+                    db.commit()
+                    values = dict(db.execute("SELECT id,priority FROM tasks NOT INDEXED ORDER BY id"))
+                ids = list(values)
+                writes = set()
+                for step in range(72):
+                    key = extremes[step] if step < len(extremes) else rng.choice(ids)
+                    priority = flip[values[key]]
+                    sql = f"UPDATE tasks SET priority={priority} WHERE id={key}"
+                    if step % 5 == 4:
+                        with closing(sqlite3.connect(self.path)) as db:
+                            db.execute(sql)
+                            db.commit()
+                    else:
+                        before = self.path.read_bytes()
+                        token = int.from_bytes(before[24:28], "big")
+                        try:
+                            self.assertTrue(experimental.update(self.path, sql, expected_counter=token, experimental=True))
+                        except experimental.Refused as error:
+                            self.assertIn(str(error), ("cannot update a promoted index key",
+                                                       "the index move would split a leaf"))
+                            self.assertEqual(self.path.read_bytes(), before)
+                            self.assertFalse(self.log.exists())
+                            continue
+                        after = self.path.read_bytes()
+                        self.assertEqual(len(before), len(after))
+                        writes.add(sum(before[i:i+4096] != after[i:i+4096] for i in range(0, len(before), 4096)))
+                    values[key] = priority
+                    expected = sorted((p, k) for k, p in values.items())
+                    self.assertEqual(scans(self.path), [expected, expected], (order, index_first, step, sql))
+                    with closing(sqlite3.connect(self.path)) as db:
+                        self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+                self.assertEqual(writes, {3, 4})
+
+    def test_boundaries(self):
+        # The new entry occupies seven bytes including the cell pointer.
+        _, _, first, _ = build(self.path, free=False)
+        leaf = self.path.read_bytes()[(first-1)*4096:first*4096]
+        self.assertEqual(int.from_bytes(leaf[5:7], "big") - 8 - 2*cells(leaf), 6)
+        self.refuse(update_demo.MOVE, "the index move would split a leaf")
+        for count in (469, 470):
+            with self.subTest(count=count):
+                self.path.unlink()
+                self.direction = "ASC"
+                self.pages = build(self.path, count=count, free=False)
+                last = self.pages[-1]
+                before = self.path.read_bytes()
+                self.assertEqual(cells(before[(last-1)*4096:last*4096]), count - 468)
+                if count == 469:
+                    self.refuse(update_demo.MOVE, "the index move would empty a leaf")
+                else:
+                    reference = self.sqlite_does(update_demo.MOVE)
+                    batches.complete(self.root, "commit", ["update", update_demo.MOVE])
+                    self.check_move(before, self.path, reference)
+
+
+if __name__ == "__main__":
+    unittest.main()

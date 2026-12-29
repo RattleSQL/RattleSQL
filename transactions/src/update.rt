@@ -1,5 +1,5 @@
 // UPDATE one value in a table that SQLite created. The engine finds the bytes.
-// Journal both leaves and page one together when a secondary key moves.
+// Journal all changed leaves and page one together when a secondary key moves.
 use engine::{Database, Patch};
 use images::{Check, PAGE};
 use crate::changes::Changes;
@@ -14,9 +14,10 @@ pub fn plan(image: &[u8], query: &str) -> Check<Option<Changes>> {
     let version = word(image, 24);
     if version == 4294967295 { return Err("unsupported change counter"); }
     let mut after = image.to_vec();
-    let (at, bytes) = match Database::from_image(image.to_vec())?.update(query, images::put, images::integer_entry)? {
+    let edit = |db: Database| db.update(query, images::put, images::integer_entry, images::packed_index_leaf);
+    let (at, bytes) = match edit(Database::from_image(image.to_vec())?)? {
         Patch::Bytes(at, bytes, index) => {
-            if let Some((base, page)) = index { after[base..base + PAGE].copy_from_slice(&page); }
+            for (base, page) in index { after[base..base + PAGE].copy_from_slice(&page); }
             (at, bytes)
         }
         Patch::Leaf(at, cells) => (at, images::packed_leaf(&cells)?),
@@ -29,12 +30,12 @@ pub fn plan(image: &[u8], query: &str) -> Check<Option<Changes>> {
     after[28..32].copy_from_slice(&((image.len() / PAGE) as u32).to_be_bytes());
     after[92..96].copy_from_slice(&counter);
     // A second application must now be a no-op, even after a repack.
-    let check = Database::from_image(after.to_vec())?.update(query, images::put, images::integer_entry)?;
+    let check = edit(Database::from_image(after.to_vec())?)?;
     let Patch::Bytes(at, bytes, index) = check else {
         return Err("the updated row still needs resizing");
     };
     if after[at..at + bytes.len()] != bytes[..] { return Err("the updated row does not read back"); }
-    if let Some((base, page)) = index {
+    for (base, page) in index {
         if after[base..base + PAGE] != page[..] { return Err("the updated index does not read back"); }
     }
     Ok(Some(Changes::plan(image.to_vec(), after, false)?))

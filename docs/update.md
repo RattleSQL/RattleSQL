@@ -79,8 +79,13 @@ or authenticate an image.
 Set one field by rowid or its INTEGER PRIMARY KEY alias. Use a literal
 integer of the same encoded width, or text that fits the existing table leaf.
 For an indexed field use one ordinary, non-unique, single-column BINARY
-index with a single leaf, schema format 4, integer affinity and all integer
-keys. The writer scans the table to verify the entire index. Constraints,
+index, schema format 4, integer affinity and all integer keys. The v0.3.1
+preview requires a single index leaf. A build from main also handles
+[a root over multiple leaves](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#moving-an-indexed-key).
+The replacement may move between leaves if the old leaf stays nonempty
+and the new one has room. Keys stored in the root cannot move.
+
+The writer scans the table to verify the entire index. Constraints,
 triggers, expressions, overflow and other index definitions can block an edit.
 This doesn't validate arbitrary or damaged databases. The SQL travels in
 the child process arguments. Use synthetic data only.

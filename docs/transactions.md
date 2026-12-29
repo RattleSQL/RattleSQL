@@ -216,17 +216,18 @@ a different call trips or execution proceeds past the fault.
 | Recovery after database sync | 12 | 12 | 5 | 1 |
 | Truncate and extend during edits and undo | 11 | 11 | 8 | 0 |
 | Index split and collapse during edits and undo | 19 | 19 | 16 | 0 |
-| Update an indexed priority in a SQLite file | 16 | 16 | 11 | 1 |
+| Update a priority in a single index leaf | 16 | 16 | 11 | 1 |
+| Move a priority between index leaves | 17 | 17 | 12 | 1 |
 | Resume queue recovery after restoring the root | 17 | 17 | 10 | 1 |
 | Confirm a commit after losing the reply | 1 | 1 | 1 | 0 |
 | [Shared reader](#holding-a-read-lock) | 6 | 6 | 0 | 2 |
 
 On Linux with strace 6.13 and SQLite 3.53.1, the two engines recovered
 identical files in the original 128 writer and recovery cases. For the
-[indexed priority](#a-python-queue), 26 of 28 injected failures left
-the original bytes after SQLite recovery. Only EIO and ENOSPC on the
-final directory sync left the new bytes. Replay of every published
-journal before recovery also restored the original file. Eight more injections
+[indexed priority](#a-python-queue), SQLite recovered the original bytes
+in 26 of 28 single-leaf failures and 28 of 30 cross-leaf failures.
+Only EIO and ENOSPC on the final directory sync left the new bytes in
+each case. Replay of every published journal before recovery also restored the original file. Eight more injections
 cover the read-only open, three lock calls and two reads. The database
 stayed unchanged. Only failure on the second read could follow a result.
 
@@ -786,21 +787,58 @@ repeats the 12 stops with a caller-supplied counter and five SDK reads.
 SQLite can leave a cold draft after a read. The SDK refuses that path and
 the test uses a separate SQLite backup.
 
-The [engine](../src/update.rt) checks the entire index against the table.
-It compares each stored entry with the [integer encoder](../writer/src/indexed.rt),
-validates cell spans and free space, and rewrites the key in place. Only
-the pointer order changes around it. Equal keys use ascending signed rowids
-in both directions. The planner checks the new table and index again before
-journaling page one and both leaves. The tests cover all seven integer body
-widths, including the two values that need no body bytes. A repeated update
-writes nothing. SQLite can reinsert the same index entry and advance its
-counter in that case.
+On main, a job can also move between index leaves. In the
+[1,019-job test](../transactions/test_index_cross.py), changing job 1
+from priority 7 to 3 touches just four of eleven pages. The file is
+45,056 bytes, with the index root on page 8.
 
-This requires one explicit non-unique BINARY index on one integer-affinity
-column, all keys stored as integers, schema format 4 and one index leaf.
-The other refusals above still apply. A table may span pages. The index
-cannot. The proof of commit ordering doesn't establish that the selected
-pages or their new contents are correct.
+| Page | What changes |
+| --- | --- |
+| 1 | The change counter and its matching copy |
+| 3 | The priority in the table |
+| 9 and 11 | One leaf loses the key and the other gains it |
+
+Page 10, between the two leaves, stays byte-identical. So does the root.
+Detach the journal after writing page 9 and the ascending index lists
+job 1 twice, at priorities 3 and 7. In descending order the job is missing.
+With the journal in place, SQLite always recovered exactly one copy.
+
+| SQLite 3.53.1 on Linux | Stops | Original file | Committed file |
+| --- | ---: | ---: | ---: |
+| Tie at either separator, both directions | 48 | 40 | 8 |
+| Cross both separators, both directions | 26 | 22 | 4 |
+
+Each restart checked the bytes, integrity and both scans. Independent
+journal replay restored the original at all 38 stops with a published
+journal and refused all 12 drafts. The Python test repeats the 13 stops
+for a descending index and moves the key back through the opt-in call.
+Run `make crash-test crash-verify bindings-test fault-test`.
+
+The [engine](../src/update.rt) checks every entry against the table with
+the [integer encoder](../writer/src/indexed.rt). A separator is a real
+row between children. Reversing the index reverses only the priority.
+Signed rowids still increase within a tie. The engine checks cell spans
+and free space, including adjacent fragments left by successive SQLite
+edits. Within one leaf it rewrites the key in place and reorders pointers.
+On a crossing it repacks both endpoints. It checks the new image again
+before journaling. A repeated edit writes nothing. SQLite itself can
+advance the counter even for an unchanged index entry.
+
+The same test file includes `test_sqlite_between_moves`. With seed 71853
+on SQLite 3.53.1, we alternated writers on four files, creating each index
+before or after loading rows in random order. Across all seven integer
+widths, RattleSQL moved 181 keys between leaves and 38 within a leaf.
+It refused 12 moves needing a split and one root key without writing.
+SQLite made the other 56 edits. Both scans and `integrity_check` agreed
+after every commit. The exact page layout can vary with SQLite versions.
+
+Use one explicit non-unique BINARY index on one integer-affinity column,
+all keys stored as integers, and schema format 4. The v0.3.1 preview
+requires one index leaf. Main also accepts a root above nonempty leaves.
+It refuses to change a row stored in that root, empty a leaf, split a
+full leaf or traverse a deeper index. The other refusals above still apply.
+This assumes a trusted file. The commit-order proof doesn't establish
+that the chosen pages or their new contents are correct.
 
 Run `make cursor-demo` to watch three jobs move. A SQLite cursor, a
 reserved writer and a writer with a live journal each get priority.

@@ -386,15 +386,11 @@ pub fn check_space(p: &[u8], used: &mut [bool], top: usize) -> Check<()> {
         if next != 0 && next < block + size + 4 { return Err("unordered freeblocks"); }
         block = next;
     }
-    let mut fragments = 0;
-    let mut gap = 0;
-    for byte in &used[top..] {
-        if *byte { gap = 0; } else {
-            gap += 1;
-            if gap > 3 { return Err("untracked leaf space"); }
-            fragments += 1;
-        }
-    }
+    // Reusing the same freeblock twice can leave adjacent fragments.
+    // As in Turso's coverage checker, count all bytes left after claiming
+    // disjoint cells and freeblocks, even when a gap is wider than three.
+    let fragments = used[top..].iter().filter(|byte| !**byte).count();
+    if fragments > 0 && p[7] == 0 { return Err("untracked leaf space"); }
     if fragments != p[7] as usize || fragments > 60 { return Err("invalid fragment count"); }
     Ok(())
 }

@@ -13,14 +13,16 @@ Test new syntax beyond those cases with small fixtures. Retain the [91 corpus ch
 - [v0.3.0](release.md#checks-for-v030) ships the writer separately. Run `make update-preview` and
   `PYTHONPATH=examples python3 tools/check_release.py --update` against all three staged archives.
   Keep the [35 resize faults and 28 interrupted queue faults](transactions.md#failed-system-calls).
-- [Moving a priority](transactions.md#moving-an-indexed-key) covers 12 stops on each of two SQLite files.
-  Run `make crash-test crash-verify cursor-demo bindings-test update-preview` for ties, busy and stale writers.
+- [Moving a priority](transactions.md#moving-an-indexed-key) covers 48 stops at ties and 26 between leaves.
+  Run `make crash-test crash-verify cursor-demo bindings-test update-preview` for both scans and stale writers.
+- In test_adjacent_fragments, two SQLite replacements leave four adjacent fragment bytes on both pages.
+  Count all unclaimed bytes after checking disjoint cells and freeblocks. Refuse a wrong total on either page.
 - [Resizing one note](transactions.md#changing-a-file-that-sqlite-made) covers 33 stops with both journal readers.
   Run `make crash-test crash-verify` for the exact fit, split refusal, overflow neighbor and header growth.
 - `make counterexample` checks the [standalone decoder](../examples/varint/README.md) and
   replays both errors in the full reader. Use `make varint-case` to check only the small package.
 - `make fault-test disk-proof` checks [page coverage and call order](transactions.md#any-commit-any-power-cut).
-  Match three commits and two repairs against Linux traces. Keep the [28 indexed update faults](transactions.md#failed-system-calls).
+  Match Linux call traces, including the [28 single-leaf and 30 cross-leaf faults](transactions.md#failed-system-calls).
 - `make crash-test crash-verify` replays [24 SQLite journals](transactions.md#replay-a-captured-journal)
   over stdin. Compare restored bytes, integrity and typed reads. Require empty output on malformed input.
 

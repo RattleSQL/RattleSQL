@@ -14,6 +14,7 @@ import crash
 import retry
 import sequence
 import sql_crash
+import test_index_cross
 import update_demo
 
 # Invocation order, path, and (for positioned calls) byte count and offset.
@@ -271,17 +272,22 @@ def resize_faults(index=False):
     print(f"{label:9} {sites:2} calls   " + "   ".join(f"{name} × {n}" for name, n in counts.items()))
 
 
-def update_faults():
-    # The SDK example uses the same journal as the transfer but edits all
-    # three pages of an existing file. No database creation or setup writes.
-    calls = ["openat dir", "openat db", "fcntl db", "pread64 db 12288@0", *WRITE[2:],
-             "pwrite64 db 4096@0", "pwrite64 db 4096@4096", "pwrite64 db 4096@8192", *FINISH]
+def update_faults(cross=False):
+    # No database creation or setup writes. A move to a different child
+    # journals one additional page, skipping the unchanged index root.
     counts = Counter()
     with TemporaryDirectory(prefix="rattlesql-update-fault-") as tmp:
         root = Path(tmp).resolve()
         path = root / "transfer.db"
-        update_demo.build(path)
+        if cross:
+            pages = test_index_cross.build(path)
+        else:
+            update_demo.build(path)
+            pages = (1, 2, 3)
         original = path.read_bytes()
+        calls = ["openat dir", "openat db", "fcntl db", f"pread64 db {len(original)}@0",
+                 "openat journal", f"pwrite64 journal {4096 + 4104*len(pages) - 1}@1", *WRITE[4:],
+                 *(f"pwrite64 db 4096@{4096*(page-1)}" for page in pages), *FINISH]
         args = ["update", str(update_demo.counter(path)), update_demo.MOVE]
         clean = crash.fork(root, "clean")
         attempt(clean, "commit", args, calls, None)
@@ -307,11 +313,13 @@ def update_faults():
                     crash.require(replay.returncode == 0 and replay.stdout == original, (call, error))
                 with closing(sqlite3.connect(image)) as db:
                     crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], (call, error))
-                    row = db.execute("SELECT priority FROM tasks INDEXED BY queue WHERE id=1").fetchone()
-                    crash.require(row == ((3,) if committed else (7,)), (call, error, row))
+                    for hint in ("INDEXED BY queue", "NOT INDEXED"):
+                        rows = db.execute(f"SELECT priority FROM tasks {hint} WHERE id=1").fetchall()
+                        crash.require(rows == [(3 if committed else 7,)], (call, error, hint, rows))
                 crash.require(image.read_bytes() == (changed if committed else original), (call, error))
                 counts[error] += 1
-    print(f"update    {len(calls):2} calls   " + "   ".join(f"{name} × {n}" for name, n in counts.items()))
+    label = "cross" if cross else "update"
+    print(f"{label:9} {len(calls):2} calls   " + "   ".join(f"{name} × {n}" for name, n in counts.items()))
 
 
 def queue_faults():
@@ -421,6 +429,7 @@ def main():
     resize_faults(index=True)
     queue_faults()
     update_faults()
+    update_faults(cross=True)
     lost_reply_faults()
     shared_faults()
     print("Both engines recovered identical files. A failed directory sync after commit kept the new balances.")

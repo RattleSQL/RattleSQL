@@ -115,6 +115,14 @@ pub fn packed_leaf(cells: &[Vec<u8>]) -> Check<Vec<u8>> {
     Ok(bytes)
 }
 
+// Both leaf kinds use the same eight-byte header and slot layout.
+pub fn packed_index_leaf(cells: &[Vec<u8>]) -> Check<Vec<u8>> {
+    if cells.is_empty() { return Err("the index move would empty a leaf"); }
+    let mut bytes = packed_leaf(cells).map_err(|_| "the index move would split a leaf")?;
+    bytes[0] = 10;
+    Ok(bytes)
+}
+
 fn schema(image: &mut Vec<u8>, name: &str, ddl: &str) -> Check<Page> {
     let page = &mut image[..PAGE];
     page[..16].copy_from_slice(b"SQLite format 3\0");
