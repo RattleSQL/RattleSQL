@@ -16,7 +16,7 @@ what it refused or got wrong. Users risk nothing, and "drop-in" becomes a number
 
 ## Now
 
-**M19 is active.** Edit a row stored in the root of a two-level index and handle a full destination leaf.
+**M20 is active.** Move a root key past other separators, then split an index leaf when no neighbor has room.
 Spend roughly 70% on that write path, 20% on proofs and [the Rattle Foundation](docs/foundation.md) and 10% on
 wrong answers. Add SQL syntax only when an application, an issue or the shadow list needs it, and name which.
 [v0.3.1](docs/release.md) keeps the CLI and SDK read-only. Use the separate [update preview](docs/update.md)
@@ -24,20 +24,23 @@ only on disposable files. Leave recovery to SQLite. Only canonical items batches
 Keep the writer out of the Python wheel. Before each release repeat `make application-shadow` and follow
 the [staging guide](CONTRIBUTING.md#stage-a-linux-release). The owner publishes the stable GitHub release.
 
-**Next action.** In transactions/test_index_update.py, promote a priority with room on both sides.
-In src/update.rt allow a same-width edit that still sorts strictly between the adjacent child entries.
-Check signed rowid ties for ASC and DESC. Preserve both links and every leaf byte. Refuse a crossing.
-Run `make crash-test crash-verify` and compare both scans after SQLite recovery at every stop.
+**Next action.** In transactions/test_index_update.py, move a root key beyond the next separator into a
+leaf with space. Reproduce the descending id -891 refusal in test_sqlite_between_moves (seed 71853, step 8,
+index built after loading, SQLite 3.53.1). Raising the priority from int64 minimum to maximum moves the last
+separator on page 25 to leaf 26, which has 851 bytes free. In src/update.rt adapt Turso's predecessor
+replacement in core/storage/btree.rs lines 7484–7541. Keep the child links and all unrelated entries.
+Check both scans, untouched pages and every restart with `make crash-test crash-verify fault-test bindings-test`.
 
 **Queue.** When the next action is done, move the top item up and make it concrete. Split anything too big for
 one run. Add a discovery where it belongs in the order. Skip an item only if it is blocked, and say by what.
 
-1. Exchange a promoted key with a neighboring leaf entry when the replacement fits both pages.
-   Check the root, both children, all journal records and the Python stop budget with `make fault-test bindings-test`.
-2. When a target leaf is full, redistribute through one separator into a sibling with room.
-   Keep allocation out of the first case. Check the slot and cell byte budget and a one-byte miss.
-3. Cover SQLAlchemy schema reflection's [NOT LIKE with ESCAPE](docs/applications.md) in src/sql.rt and src/filter.rt.
-   Keep sqliteXdemo, hide sqlite_sequence, test bound escapes and NULL, then repeat `make application-shadow`.
+1. Combine the replacement with redistribution at a full remote destination. Check both changed root slots
+   and a parent one byte short. Verify the saved pages, write order and Python acknowledgement budget.
+2. Split a full index leaf in the disposable writer when both siblings lack room and the root can grow.
+   Start with the exact miss in test_redistribute. Append at EOF on a database without auto-vacuum or free pages.
+   Reopen in SQLite after each interruption. Check original length on rollback and both scans after commit.
+3. Reduce the [SQLAlchemy subquery](docs/applications.md#most-frequent-native-refusals) with a comma join
+   inside and two joins outside. Check the pinned Turso regression and repeat `make application-shadow` after the fix.
 
 ## SQLite replacement gates
 
@@ -128,7 +131,8 @@ Keep the [checks that already pass](docs/checks.md) green. No SQLite fallback in
 - [ ] M17. Track compatibility and performance across releases. [Comparisons](docs/checks.md#releases-and-comparisons).
 
 - [x] M18. [Move a leaf key across a two-level index](docs/transactions.md#moving-an-indexed-key) with crash tests.
-- [ ] M19. Update promoted entries and redistribute keys between siblings without changing the file size.
+- [x] M19. [Update root keys and redistribute a full leaf](docs/transactions.md#when-a-leaf-is-full) in place.
+- [ ] M20. Move a promoted entry across separators and grow a two-level index on a disposable SQLite file.
 
 ## How to iterate
 

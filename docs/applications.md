@@ -1,9 +1,9 @@
 # What did three Python projects ask SQLite to do?
 
-RattleSQL matched SQLite on **all 348 executions** of a two-table
-query shape in the SQLAlchemy tests. The previous release refused
-every request with that shape. The most common remaining refusal
-involves `NOT LIKE … ESCAPE`.
+SQLAlchemy lists application tables by excluding names that start with
+`sqlite_`. RattleSQL now matches SQLite on **all 202 executions** of this
+query shape. The [previous build](https://github.com/RattleSQL/RattleSQL/tree/0e84d11854261f3bbce3333bc26905bc769bb753714789d4b44db776619493c2)
+refused all 202.
 
 SQLite supplied every answer to the applications. On a private copy of
 each database, [shadow mode](../bindings/README.md#shadow-mode) checked
@@ -11,6 +11,23 @@ the column names, types and values that the application actually fetched.
 It compared the sequence for an outer ORDER BY and counted duplicate rows
 otherwise. The counts include setup and introspection. They describe only
 the tests below.
+
+## Which tables belong to the application?
+
+SQLAlchemy's SQLite dialect uses this form to list application tables.
+
+```sql
+SELECT name FROM sqlite_master
+WHERE type = 'table' AND name NOT LIKE 'sqlite~_%' ESCAPE '~'
+ORDER BY name;
+```
+
+The tilde quotes the underscore. Without it, `_` matches any character
+and the filter hides a valid table named `sqliteXdemo`. The
+[regression test](../tests/test_sql.py) keeps that table and hides
+`sqlite_sequence` with both literal and bound operands.
+A [Turso pattern test](../third_party/turso/README.md) adapted to SQLite
+compares 53,040 combinations of text, pattern and escape character.
 
 ## Loading a relationship
 
@@ -31,11 +48,9 @@ in its original slot. The change covers a bare parameter and a column
 with `=` or `==` in a filter.
 
 In the [v0.3.1 run](release.md), the same masked shape appeared 274 times
-and every execution was refused. Across all 475 SQLAlchemy shapes, 11
-went from SQL refusals only to matches only. Those shapes accounted
-for 413 refusals then and 493 matches now. Execution counts vary even
-with the same test IDs, so the change in total matches alone doesn't
-measure how many requests the fix covers.
+and every execution was refused. In the [previous build](https://github.com/RattleSQL/RattleSQL/tree/0e84d11854261f3bbce3333bc26905bc769bb753714789d4b44db776619493c2),
+all 348 executions matched. Execution counts vary even with the same test
+IDs, so compare outcomes for individual shapes as well as the totals.
 
 ## Same tests, two drivers
 
@@ -51,18 +66,24 @@ on all three projects.
 | [Django 6.0.11](../tools/django-shadow.lock) | basic, lookup, aggregation, expressions, queries | 1,008 | 30 | 3 |
 | [Wagtail 8.1.1](../tools/wagtail-shadow.lock) | Page querysets, collections, locales and revisions with Django 6.0.11 | 127 | 0 | 0 |
 
-In one run **6,576 of 9,439 SELECTs matched**. None of the completed
-comparisons differed. The remaining 2,863 couldn't be compared. A passing
+In one run **6,818 of 9,439 SELECTs matched**. None of the completed
+comparisons differed. The remaining 2,621 couldn't be compared. A passing
 upstream test can include many refusals or never execute a SELECT.
+
+The previous build matched 6,576 on the same number of SELECTs. All 57
+masked shapes whose outcomes changed contained `ESCAPE`. SQLAlchemy gained
+202 matches, Django two and Wagtail 38. Some SELECTs that made it past
+the parser still lacked a comparable result, for example when Python
+converted a value or the caller stopped fetching rows.
 
 | Outcome | SQLAlchemy | Django | Wagtail | With Python functions |
 | --- | ---: | ---: | ---: | ---: |
-| Matched | 1,800 | 663 | 4,113 | 0 |
+| Matched | 2,002 | 665 | 4,151 | 0 |
 | Different | 0 | 0 | 0 | 0 |
-| Native SQL refusal | 488 | 411 | 155 | 174 |
-| Native bind refusal | 4 | 20 | 2 | 9 |
-| Python conversion | 0 | 230 | 639 | 0 |
-| Cursor left undrained | 44 | 211 | 392 | 0 |
+| Native SQL refusal | 286 | 385 | 80 | 174 |
+| Native bind refusal | 4 | 21 | 2 | 9 |
+| Python conversion | 0 | 248 | 659 | 0 |
+| Cursor left undrained | 44 | 216 | 409 | 0 |
 | Unsupported Python parameters | 0 | 54 | 10 | 7 |
 | Snapshot unavailable | 0 | 8 | 5 | 0 |
 | SELECTs | 2,336 | 1,597 | 5,316 | 190 |
@@ -83,27 +104,16 @@ can fall into the same row. A shape alone doesn't identify the missing feature.
 
 | Shape | SQLAlchemy | Django | Wagtail |
 | --- | ---: | ---: | ---: |
-| One column, equality and NOT LIKE with ESCAPE, sorted | 202 | 0 | 0 |
 | Three columns, comma join in a subquery, two more joins and a sort | 12 | 0 | 0 |
-| Five columns, LIKE with ESCAPE, equality and lower bound, sorted | 0 | 0 | 8 |
-| The preceding shape with LIMIT | 0 | 0 | 8 |
-| Five columns, LIKE with ESCAPE and two sort keys | 0 | 8 | 0 |
 | Four columns, inner join and nested NOT EXISTS | 0 | 0 | 8 |
 | Three columns, equality and a long IN list | 0 | 0 | 8 |
-| Five columns, joined subquery and another join, sorted | 8 | 0 | 0 |
+| Six columns, joined subquery and another join, sorted | 8 | 0 | 0 |
 | Two columns, inner join and a long IN list | 0 | 0 | 8 |
-| Four columns, lower bounds joined by OR, sorted with LIMIT | 0 | 7 | 0 |
-
-SQLAlchemy's SQLite dialect uses this form to list application tables.
-
-```sql
-SELECT name FROM sqlite_master
-WHERE type = 'table' AND name NOT LIKE 'sqlite~_%' ESCAPE '~'
-ORDER BY name;
-```
-
-The escape makes the underscore literal. This should exclude
-`sqlite_sequence` and keep `sqliteXdemo`. RattleSQL refuses the escape clause.
+| Five columns, lower bounds joined by OR, sorted with LIMIT | 0 | 7 | 0 |
+| Five columns, upper bounds joined by OR, reverse sort with LIMIT | 0 | 6 | 0 |
+| Three columns, simple subquery and three joins, sorted | 6 | 0 | 0 |
+| Three columns, simple subquery and two joins, sorted | 6 | 0 | 0 |
+| Three columns, filtered join in a subquery and three more joins | 6 | 0 | 0 |
 
 ## Repeat before a release
 
@@ -125,5 +135,5 @@ from the current run before taking the top ten. It fails on a different
 answer, a changed test outcome or a project with no completed matches.
 
 Measured on 2026-12-29 with Python 3.12.16, SQLite 3.40.1 and the native
-reader with [parameter-first equality](https://github.com/RattleSQL/RattleSQL/tree/5a550f37ab3e1dc02d03b20e094365803f39c4d27e1cb8d2695eecf636703827)
-(SHA-256 `c6458a63afa17f50cf6b21099f22c483c9a79dc8bc4a571d0dfcf8a66f55d659`).
+reader with [LIKE escapes](https://github.com/RattleSQL/RattleSQL/tree/b014b914d00fd8bdc64759d899d559285f5194e7639dcbc88ed112069b38bc9b)
+(SHA-256 `ec0b774a0f23f9d686c7d9fceaa96540503e29214afd72bb0e770deb772c07d2`).

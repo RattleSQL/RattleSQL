@@ -508,8 +508,9 @@
         v0.1.0 matched SQLite once, v0.2.0 matched 15 times and <a href="#releases">v0.2.1 through v0.3.1 matched all 24</a>.
         The last gap was <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#recursive-integer-series">an integer series</a>.</p>
       <p>What did SQLAlchemy, Django and Wagtail ask SQLite to do?
-        On main, the reader matched 6,576 of 9,439 SELECTs. That includes 348 matches for a two-table SQLAlchemy query pattern.
-        The other 2,863 could not be compared.
+        On main, 6,818 of 9,439 SELECTs matched SQLite. That includes all 202 SQLAlchemy table lookups
+        that use a literal underscore in <code>NOT LIKE</code>. No completed comparison differed.
+        The other 2,621 SELECTs could not be compared.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md">See which queries stopped where</a>.</p>
       <p>RattleSQL matched SQLite on <strong>450 parameterized queries</strong>.
         Turso 0.8.4 matched 448. The two differences involve

@@ -1,5 +1,8 @@
 # Which Django reads fail together?
 
+For the latest comparison, including LIKE escapes, see the
+[three application suites](applications.md). The measurements below cover earlier builds.
+
 One comparison rule blocked **355 SELECTs** across many query shapes.
 The most common SQL refusal outside Python functions occurred just 11 times
 for any one shape. Recognizing `bigint` foreign keys as integers helped the
@@ -15,7 +18,7 @@ on main with three native libraries. The baseline came from the
 SQLite 3.40.1, asgiref 3.14.0 and sqlparse 0.6.1 in a pinned Linux x86-64 container.
 
 Django reported 1,041 tests, including 30 skips and three expected failures,
-on each run. Of 1,787 observed SELECTs on main, **663 matched, 1,124 were
+on each run. Of 1,787 observed SELECTs after the EXISTS change, **663 matched, 1,124 were
 refused and none of the completed comparisons differed**. The native reader refused
 614. The other 510 lacked a comparable result because of Python conversions,
 unfinished cursors, unsupported parameters or snapshot failures.
