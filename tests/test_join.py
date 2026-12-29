@@ -807,6 +807,45 @@ class JoinTests(DatabaseCase):
                     "SELECT id FROM a WHERE id IN (SELECT k FROM b) OR id=1"):
             self.cli(bad, error=True)
 
+    def test_wagtail_nested_exists(self):
+        # Reduce the masked shape on Turso's parent/child fixture. Each
+        # predicate works alone. Dropping either one changes the answer.
+        self.create((ROOT / "third_party/turso/in-correlated-subquery.sql").read_text())
+        inner = "v.id IN (SELECT f.id FROM tc f WHERE (f.val=10 AND (f.id=1 OR f.id=2)))"
+        self.compare(f"SELECT v.parent_id FROM sc v WHERE {inner} ORDER BY v.id",
+                     "SELECT x.id FROM tc x WHERE NOT EXISTS (SELECT 1 AS flag FROM sc v "
+                     "WHERE v.parent_id=(x.id) LIMIT 1) ORDER BY x.id")
+        nested = ("SELECT x.id FROM tc x WHERE NOT EXISTS (SELECT 1 AS flag FROM sc v "
+                  f"WHERE ({inner} AND v.parent_id=(x.id)) LIMIT 1) ORDER BY x.id")
+        with closing(sqlite3.connect(self.file)) as db:
+            self.assertEqual(db.execute(nested).fetchall(), [(2,), (3,)])
+        self.cli(nested, error=True)
+
+    def test_long_in_parameters(self):
+        self.create((ROOT / "third_party/turso/in-correlated-subquery.sql").read_text())
+        with closing(sqlite3.connect(self.file)) as db:
+            db.execute("CREATE INDEX parent ON sc(parent_id)")
+        for size in (64, 65, 164, 256):
+            marks = ",".join("?" * size)
+            keys = [7] * (size-4) + [2, None, 1, 2]
+            self.compare(f"SELECT sc.id,sc.parent_id,sc.val FROM sc WHERE (sc.val=? AND sc.parent_id IN ({marks}))",
+                         params=[20, *keys])
+            self.compare("SELECT tc.id AS p,sc.id AS child FROM tc INNER JOIN sc ON (tc.id=sc.parent_id) "
+                         f"WHERE sc.id IN ({marks}) ORDER BY tc.id ASC,sc.id ASC,1 ASC",
+                         f"SELECT id FROM tc WHERE id IN ({marks}) ORDER BY id DESC",
+                         f"SELECT count(*) FROM tc WHERE NOT (id NOT IN ({marks}))",
+                         f"SELECT count(*) FROM tc WHERE id NOT IN ({marks})",
+                         f"SELECT parent_id FROM sc INDEXED BY parent WHERE parent_id IN ({marks}) "
+                         "ORDER BY parent_id DESC LIMIT 2 OFFSET 1", params=keys)
+            self.compare(f"SELECT id FROM tc WHERE id NOT IN ({marks}) AND val>? ORDER BY id",
+                         params=[1] * size + [20])
+        self.compare("SELECT id FROM tc WHERE id IN (" + ",".join(["?1"]*256) + ")", params=[3])
+        for terms in (["?"]*257, ["?"]*64+["?+0"], ["1"]+["?"]*64, ["?"]*65+["NULL"]):
+            sql = "SELECT id FROM tc WHERE id IN (" + ",".join(terms) + ")"
+            self.cli(sql, *(["1"]*sql.count("?")), error=True)
+        for sql in ("SELECT id IN ({}) FROM tc", "SELECT count(*) FROM tc HAVING count(*) IN ({})"):
+            self.cli(sql.format(",".join("?"*65)), *(["1"]*65), error=True)
+
     def test_correlated_integer_membership(self):
         self.create((ROOT / "third_party/turso/in-correlated-subquery.sql").read_text())
         self.compare("SELECT tc.id FROM tc WHERE tc.val IN (SELECT sc.val FROM sc WHERE sc.parent_id = tc.id) ORDER BY tc.id;",

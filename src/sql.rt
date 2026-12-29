@@ -1354,26 +1354,35 @@ pub fn bind_list_item(item: &Value, d: &Domain, bound: bool) -> Prepared<()> {
     }
 }
 
-// WHERE already knows the column. SELECT precedes FROM, so retain one bit
-// per item to distinguish parameter errors from unsupported SQL at binding.
+// WHERE can bind each value immediately. Projections and grouped text
+// keys need a 64-bit mask to classify errors when binding later. Only
+// extend directly bound lists made entirely of parameter placeholders.
 fn list_values(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, booleans: bool,
-               domain: Option<&Domain>) -> Prepared<(Vec<Value>, u64)> {
+               domain: Option<&Domain>, mut bound: Option<&mut u64>) -> Prepared<Vec<Value>> {
     t.expect("(")?;
     let mut items = Vec::new();
-    let mut bound = 0u64;
+    // Computed numeric results (including HAVING) keep the expression limit.
+    let mut parameters = bound.is_none() && domain.is_some_and(|d| d.numeric_column() || d.decimal || d.bytes);
     if !t.eat(")") {
         loop {
-            if items.len() == 64 { return Err(PrepareError::Sql("at most 64 IN values")); }
+            if parameters {
+                let mut probe = Tokens { rest: t.rest };
+                parameters = probe.eat("?") && (probe.eat(",") || probe.eat(")"));
+            }
+            if items.len() >= 64 && !parameters { return Err(PrepareError::Sql("at most 64 IN values")); }
+            if items.len() == 256 { return Err(PrepareError::Sql("at most 256 IN parameters")); }
             let before = *next;
             let item = scalar::expression(t, params, next, booleans)?;
-            if *next != before { bound |= 1u64 << items.len(); }
+            if let Some(mask) = &mut bound {
+                if *next != before { **mask |= 1u64 << items.len(); }
+            }
             if let Some(d) = domain { bind_list_item(&item, d, *next != before)?; }
             items.push(item);
             if !t.eat(",") { break; }
         }
         t.expect(")")?;
     }
-    Ok((items, bound))
+    Ok(items)
 }
 
 pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next: &mut usize,
@@ -1389,7 +1398,7 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
     if let Some(negated) = null_test(t)? { return Ok(if negated { Test::Present } else { Test::Missing }); }
     let negated = t.eat("not");
     if t.eat("in") {
-        let (items, _) = list_values(t, params, next, booleans, Some(domain))?;
+        let items = list_values(t, params, next, booleans, Some(domain), None)?;
         return Ok(Test::List(items, negated));
     }
     let glob = t.eat("glob");
@@ -3326,7 +3335,8 @@ fn comparison_key(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> 
     let negated = probe.eat("not");
     if probe.eat("in") {
         t.rest = probe.rest;
-        let (items, bound) = list_values(t, params, next, false, None)?;
+        let mut bound = 0;
+        let items = list_values(t, params, next, false, None, Some(&mut bound))?;
         return Ok(Some(Key::List { items, negated, bound, real: false }));
     }
     if probe.eat("between") {
@@ -3545,7 +3555,8 @@ fn text_key_test(t: &mut Tokens<'_>, d: &Domain, params: &[Cell<'_>], next: &mut
     let negated = probe.eat("not");
     if probe.eat("in") {
         t.rest = probe.rest;
-        let (items, bound) = list_values(t, params, next, false, Some(d))?;
+        let mut bound = 0;
+        let items = list_values(t, params, next, false, Some(d), Some(&mut bound))?;
         for (i, item) in items.iter().enumerate() {
             if matches!(item, Value::Blob(_)) {
                 let message = "expected text or NULL in grouped list";

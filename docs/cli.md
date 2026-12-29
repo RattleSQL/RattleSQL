@@ -3781,6 +3781,11 @@ and either with untyped columns. A match wins even if the list contains NULL.
 With no match, a NULL in the list makes both tests unknown. An empty list
 makes IN false and NOT IN true, even for a NULL left operand.
 
+On main, a table filter on a numeric column, rowid, BINARY text, BLOB or untyped
+column accepts up to 256 items when every item is a parameter.
+The [Wagtail tests](../tests/test_join.py) include two queries with 164 placeholders.
+Mixed lists, projected expressions and grouped text comparisons keep the 64-item limit.
+
 A single positive IN list can [seek each key](indexes.md#looking-up-several-keys)
 on the rowid or a compatible index. For a secondary index, order by
 the indexed field with an optional rowid tie breaker in the same direction.

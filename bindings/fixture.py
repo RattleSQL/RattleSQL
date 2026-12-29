@@ -2331,6 +2331,10 @@ def parameter_cases(path):
                       ("SELECT id FROM sample WHERE raw IN (?,?,?) ORDER BY id", [b"a\0b", "a\0b", 7]),
                       ("SELECT id FROM sample WHERE raw NOT IN (?,?) OR id=? ORDER BY id", ["7", None, 1]),
                       ("SELECT id FROM sample WHERE id IN (?,?,?) ORDER BY id DESC", [0, 7, 7]),
+                      ("SELECT id FROM sample WHERE raw IN (" + ",".join("?"*164) + ") ORDER BY id",
+                       [None]*160 + ["7", b"7", "a\0b", "7"]),
+                      ("SELECT a.id,b.id FROM sample a JOIN sample b ON a.id=b.n WHERE b.id IN ("
+                       + ",".join("?"*164) + ") ORDER BY a.id,b.id,1", list(range(164))),
                       ("SELECT id FROM sample WHERE raw<>? ORDER BY id", [b"7"]),
                       ("SELECT n FROM sample INDEXED BY bytes WHERE raw=? ORDER BY id", ["a\0b"]),
                       ("SELECT n,raw FROM sample WHERE raw=? ORDER BY id DESC", [b"\0\xff"*3000]),
@@ -4379,6 +4383,7 @@ REJECTED = [
     ("SELECT id FROM sample WHERE raw BETWEEN ? AND ?", ["a", "z"]),
     ("SELECT id FROM sample WHERE raw=?", [None, "extra"]),
     ("SELECT id FROM sample WHERE id IN (?)", ["1"]),
+    ("SELECT id FROM sample WHERE id IN (" + ",".join("?"*164) + ")", [1]*163 + ["1"]),
     ("SELECT id FROM sample WHERE s NOT IN (?)", [1]),
     ("SELECT id FROM sample LIMIT ?", ["1"]),
     ("SELECT id FROM sample LIMIT ?", [None]),
