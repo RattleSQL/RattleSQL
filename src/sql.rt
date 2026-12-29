@@ -4070,6 +4070,16 @@ fn integer_key(field: Reference, table: &Table, scope: &Scope) -> Check<usize> {
     Ok(slot)
 }
 
+// Django puts parentheses around its qualified outer key. Don't strip
+// them from expressions, or treat the NULL literal as a column named null.
+fn correlation_key(t: &mut Tokens<'_>) -> Check<Reference> {
+    let wrapped = t.eat("(");
+    if t.eat("null") { return Err("expected a correlation key"); }
+    let field = reference(t, false)?;
+    if wrapped { t.expect(")")?; }
+    Ok(field)
+}
+
 // Recognize one qualified outer key equated to an inner key. Leave all
 // other terms to the normal inner parser. In particular, unqualified
 // references cannot silently fall through to a similarly named outer key.
@@ -4078,12 +4088,9 @@ fn correlation(t: &mut Tokens<'_>, outer: &Table, visible: &Scope,
     let mut probe = Tokens { rest: t.rest };
     // A local name can hide the outer source in an independent IN.
     if visible.left.eq_ignore_ascii_case(&scope.left) { return Ok(None); }
-    // Bare NULL is a literal even if the inner table declares "null".
-    if probe.eat("null") { return Ok(None); }
-    let Ok(a) = reference(&mut probe, false) else { return Ok(None); };
+    let Ok(a) = correlation_key(&mut probe) else { return Ok(None); };
     if !(probe.eat("=") || probe.eat("==")) { return Ok(None); }
-    if probe.eat("null") { return Ok(None); }
-    let Ok(b) = reference(&mut probe, false) else { return Ok(None); };
+    let Ok(b) = correlation_key(&mut probe) else { return Ok(None); };
     let outside = |r: &Reference| match &r.owner {
         Some(name) => name.eq_ignore_ascii_case(&visible.left),
         None => false,
@@ -4130,8 +4137,20 @@ fn exists_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Sco
     use crate::join::{Membership, Subquery};
     t.expect("(")?;
     t.expect("select")?;
-    let projection = if t.eat("1") || t.eat("null") || t.eat("*") { None }
-        else { Some(reference(t, false)?) };
+    // A bound projection occupies a slot even though EXISTS never reads
+    // its value. Consume it before binding predicates or outer pagination.
+    let star = t.eat("*");
+    let projection = if star || t.eat("1") || t.eat("null") { None }
+        else if t.eat("?") {
+            params.get(*next).ok_or(PrepareError::Bind("missing parameter"))?;
+            *next += 1;
+            None
+        } else { Some(reference(t, false)?) };
+    if !star {
+        if let Some(label) = alias(t, false)? {
+            if boolean_name(&label) { return Err(PrepareError::Sql("ambiguous boolean in EXISTS")); }
+        }
+    }
     t.expect("from")?;
     let name = t.name()?;
     let (right, ddl) = crate::find_table(schema, &name)?;
@@ -4153,6 +4172,9 @@ fn exists_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Sco
     let pair = subquery_filter(t, outer, visible, &table, &scope, params, next, &mut bounds.program)?;
     let residual = !bounds.program.is_empty();
     plan_filter(&mut bounds, &table)?;
+    // LIMIT 1 preserves existence for each outer row. The shared scan
+    // still needs every key. OFFSET and LIMIT 0 can change the answer.
+    if t.eat("limit") { t.expect("1")?; }
     t.expect(")")?;
     let width = table.cols.len();
     let (kind, left, slot) = if let Some((key, slot)) = pair {

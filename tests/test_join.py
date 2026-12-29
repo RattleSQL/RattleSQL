@@ -504,6 +504,39 @@ class JoinTests(DatabaseCase):
                                   "WHERE y.name LIKE ? AND x.id=y.k) ORDER BY x.id LIMIT ? OFFSET ?",
                                   "text:t%", "1", "1"), "[5]\n")
 
+    def test_django_exists(self):
+        # LIMIT 1 asks for one witness per outer row, including on a covering
+        # index. NULLs, duplicates and keys at both signed limits precede it.
+        with closing(sqlite3.connect(self.file)) as db:
+            db.execute("CREATE INDEX bk ON b(k DESC)")
+        for hint in ("NOT INDEXED", "INDEXED BY bk"):
+            for negative in ("", "NOT "):
+                prefix = f"SELECT a.id FROM a WHERE {negative}EXISTS ("
+                suffix = f" FROM b u {hint} WHERE u.k=(a.id) LIMIT 1) ORDER BY a.id"
+                self.compare(prefix + 'SELECT 1 AS "a"' + suffix, prefix + "SELECT NULL AS flag" + suffix)
+                sql = prefix + 'SELECT ? AS "a"' + suffix
+                with closing(sqlite3.connect(self.file)) as db:
+                    expected = [list(r) for r in db.execute(sql, (None,))]
+                self.assertEqual([json.loads(r) for r in self.cli(sql, "null").splitlines()], expected)
+        for projection, inner, args in (("?", "?", ("text:unused", "4", "2")),
+                                        ("?2", "?1", ("4", "text:unused", "2"))):
+            sql = (f"SELECT a.id FROM a WHERE EXISTS (SELECT {projection} AS flag FROM b u "
+                   f"WHERE u.id>{inner} AND (a.id)=u.k LIMIT 1) ORDER BY a.id LIMIT ?")
+            self.assertEqual(self.cli(sql, *args), "[1]\n[5]\n")
+            self.cli(sql, *args[:-1], error=True)
+        self.compare("SELECT a.id FROM a WHERE EXISTS (SELECT 1 AS flag FROM b LIMIT 1) ORDER BY a.id",
+                     "SELECT a.id FROM a WHERE a.id IN (SELECT k FROM b u WHERE u.k=(a.id)) ORDER BY a.id")
+
+    def test_django_exists_rejections(self):
+        sql = "SELECT a.id FROM a WHERE EXISTS (SELECT {} FROM b u WHERE {}{})"
+        self.cli(sql.format("? AS flag", "u.k=(a.id)", " LIMIT 1"), error=True)
+        for suffix in (" LIMIT 0", " LIMIT 1 OFFSET 1", " LIMIT 1,1", " LIMIT 1-1", " LIMIT 1.5"):
+            self.cli(sql.format("1 AS flag", "u.k=(a.id)", suffix), error=True)
+        for projection, condition in (("* AS flag", "u.k=a.id"), ("1 AS false", "false"),
+                                      ("1", "u.k=(a.id+1)"), ("1", "u.k=(a.id) OR u.id=1"),
+                                      ("1", "u.k=(a.nope)"), ("1", "u.k=(a.id) AND u.id=(a.id)")):
+            self.cli(sql.format(projection, condition, " LIMIT 1"), error=True)
+
     def test_exists_nulls_and_rejections(self):
         self.create("""CREATE TABLE a(id INTEGER PRIMARY KEY, k INTEGER);
                        CREATE TABLE b(id INTEGER PRIMARY KEY, k INTEGER);
@@ -528,9 +561,9 @@ class JoinTests(DatabaseCase):
         self.create('CREATE TABLE a(id INTEGER PRIMARY KEY); CREATE TABLE b("null" INTEGER);'
                     'INSERT INTO a VALUES(1); INSERT INTO b VALUES(1)')
         base = "SELECT id FROM a WHERE EXISTS(SELECT 1 FROM b WHERE {})"
-        for condition in ("a.id=NULL", "NULL=a.id"):
+        for condition in ("a.id=NULL", "NULL=a.id", "a.id=(NULL)", "(NULL)=a.id"):
             self.cli(base.format(condition), error=True)
-        self.compare(base.format('a.id=b."null"'), base.format('"null"=a.id'))
+        self.compare(base.format('a.id=b."null"'), base.format('"null"=a.id'), base.format('a.id=(b."null")'))
 
     def test_exists_indexes(self):
         self.create("""CREATE TABLE a(id INTEGER PRIMARY KEY, k INTEGER, payload TEXT);

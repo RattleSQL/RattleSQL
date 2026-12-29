@@ -4523,6 +4523,9 @@ WHERE NOT EXISTS (SELECT 1 FROM InvoiceLine i WHERE i.TrackId=t.TrackId)
 
 Use distinct table names or aliases and qualify the outer key. Both sources
 must have rowids. The inner SELECT accepts `1`, `NULL`, `*` or one inner column.
+On main it also accepts a bound parameter, an explicit AS label on a single
+expression and a literal LIMIT 1 without OFFSET. The parameter still occupies a slot.
+[Django's lookup](django.md#one-inner-row) wraps its outer key in parentheses.
 An uncorrelated test stops at the first qualifying row, even for `SELECT NULL`.
 A correlated test accepts one equality between integer keys, optionally
 joined by AND to inner filters. It has the same 65,536-row limit as IN.

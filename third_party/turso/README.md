@@ -352,6 +352,10 @@ outside RattleSQL packages.
   and preserves input order for ties. The Rattle heap retains only the prefix needed for a small page.
   The provenance check ignores whitespace and final semicolons. RattleSQL shares a pair of counters
   across row callbacks. Turso uses [VM registers](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/compound_select.rs).
+* [EXISTS](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/subquery.rs#L427-L461)
+  observes the presence of a row. [Turso's LIMIT 0 tests](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/unnest-exists.sqltest#L782-L805)
+  explain the boundary in [test_django_exists_rejections](../../tests/test_join.py). RattleSQL keeps
+  LIMIT 0 unsupported and treats LIMIT 1 as redundant for each outer key in a shared scan.
 * [finish_in_subquery_plan](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/subquery.rs#L644-L715)
   picks the comparison collation before building a temporary index. For two text columns,
   [RattleSQL](../../src/join.rt) sorts the filtered values once with the left column's collation.

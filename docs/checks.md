@@ -119,6 +119,8 @@ test_descending_group_bounds for [#1](https://github.com/RattleSQL/RattleSQL/iss
   test_union_all, test_union_roots, test_union_progress and make bindings-node.
 - [EXISTS and NOT EXISTS](dialect.md#tracks-without-sales) match four additional Chinook requests.
   [Queue counts](dialect.md#priorities-without-jobs) cover indexed IN and EXISTS in make indexes.
+  Run test_django_exists and test_django_exists_rejections for [bound projections](django.md#one-inner-row),
+  parenthesized keys, covering indexes, duplicate witnesses and the scope of LIMIT 1.
 - [Correlated IN](dialect.md#matching-an-album-and-genre) checks two more Chinook queries.
   `make membership` checks one scan per input and peak RSS at the inner limit of 65,536 rows.
 - All 47 pinned [joins](dialect.md#join-checks) and 21,472 generated joins match SQLite.

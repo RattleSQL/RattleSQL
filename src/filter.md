@@ -24,7 +24,9 @@
   For correlated IN, keep NULL membership local to each group. An absent or NULL correlation key
   yields an empty set, even for a NULL left value. Include both columns on each side of a projection.
   For EXISTS, resolve one qualified outer key and treat NULL equality as no witness, even for NOT EXISTS.
-  Keep bare NULL distinct from a quoted column. A covering EXISTS needs every entry (including NULL),
+  Bind a projected parameter even when testing only existence. LIMIT 1 is per outer row. Applying
+  it to the inner scan loses later keys. See test_django_exists. Parentheses around NULL still mean NULL.
+  A covering EXISTS needs every entry (including NULL),
   no remaining inner predicates and a complete index. Only rowid counts can use the outer rowid suffix.
   Either index direction works because KeyScan consumes the whole tree. Charge NULLs and duplicates
   before building the set. Report the inner scan first and continue progress into the outer scan.

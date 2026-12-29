@@ -24,16 +24,16 @@ wrong answers. Add SQL syntax only when an application, an issue or the shadow l
 on disposable files. Existing-file and receipt modes remain restricted to the canonical items fixture
 until journal recovery, same-size updates and locking pass and the owner approves a release.
 
-**Next action.** Handle [Django's EXISTS](docs/django.md#one-inner-row) in [sql.rt](src/sql.rt) and
-tests/test_join.py. Consume the projection parameter in order. Keep every matching inner key for LIMIT 1.
-Check duplicates, NULLs, later parameters and covering indexes. Keep LIMIT 0 and OFFSET unsupported.
-Run make test matrix bindings-test django-shadow. Investigate every different answer before widening again.
+**Next action.** Measure SQLAlchemy's own SQLite SELECT tests through [shadow mode](bindings/README.md#shadow-mode).
+Use [the Django runner](tools/django_shadow.py) as a model. Pin the inputs, run the same selection with ordinary
+sqlite3 and the shadow import, then publish counts by shape in docs. Separate Python functions and undrained cursors.
+Add make sqlalchemy-shadow. Run it with make bindings-test and fix different answers before widening SQL.
 
 **Queue.** When the next action is done, move the top item up and make it concrete. Split anything too big for
 one run. Add a discovery where it belongs in the order. Skip an item only if it is blocked, and say by what.
 
-1. Add SQLAlchemy and Wagtail to [the application comparisons](docs/django.md) in that order.
-   Count Python functions separately, rank refusals across all three and repeat before each release.
+1. Add Wagtail to [the application comparisons](docs/django.md). Rank refusals across the three workloads.
+   Count Python functions separately and repeat before each release.
 2. Allow an indexed column by editing that index in the same commit. Keep the other refusals.
 3. Take SQLite's locks around that update. Return busy to a live SQLite reader or writer, and let it win.
    Recheck the change counter under the lock. Extend make cursor-demo and test_existing.py.
