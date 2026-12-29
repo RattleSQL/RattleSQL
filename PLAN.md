@@ -16,7 +16,7 @@ what it refused or got wrong. Users risk nothing, and "drop-in" becomes a number
 
 ## Now
 
-**M20 is active.** Move a root key past other separators, then split an index leaf when no neighbor has room.
+**M21 is active.** Keep an indexed UPDATE in the existing file when three neighboring leaves have room.
 Spend roughly 70% on that write path, 20% on proofs and [the Rattle Foundation](docs/foundation.md) and 10% on
 wrong answers. Add SQL syntax only when an application, an issue or the shadow list needs it, and name which.
 [v0.3.1](docs/release.md) keeps the CLI and SDK read-only. Use the separate [update preview](docs/update.md)
@@ -24,23 +24,25 @@ only on disposable files. Leave recovery to SQLite. Only canonical items batches
 Keep the writer out of the Python wheel. Before each release repeat `make application-shadow` and follow
 the [staging guide](CONTRIBUTING.md#stage-a-linux-release). The owner publishes the stable GitHub release.
 
-**Next action.** In transactions/test_index_update.py, move a root key beyond the next separator into a
-leaf with space. Reproduce the descending id -891 refusal in test_sqlite_between_moves (seed 71853, step 8,
-index built after loading, SQLite 3.53.1). Raising the priority from int64 minimum to maximum moves the last
-separator on page 25 to leaf 26, which has 851 bytes free. In src/update.rt adapt Turso's predecessor
-replacement in core/storage/btree.rs lines 7484–7541. Keep the child links and all unrelated entries.
-Check both scans, untouched pages and every restart with `make crash-test crash-verify fault-test bindings-test`.
+**Next action.** In transactions/test_index_update.py use test_remote_split as the before case. After moving
+job 2,225, SQLite keeps 12 pages and RattleSQL needs 13. In src/update.rt try three children before appending.
+Adapt Turso's balance_non_root in core/storage/btree.rs lines 3860–3890 and 4258–4458. Charge both dividers
+to the parent, remove the donor once and keep the fourth leaf unchanged. Expect root IDs 1407, 1816, 2224.
+Keep the [744-job split](transactions/test_split_chain.py) for the case that still needs a page. Move the
+growth demo to a genuine split and check the recorded bytes. Run `make crash-test power-test fault-test`.
 
 **Queue.** When the next action is done, move the top item up and make it concrete. Split anything too big for
 one run. Add a discovery where it belongs in the order. Skip an item only if it is blocked, and say by what.
 
-1. Combine the replacement with redistribution at a full remote destination. Check both changed root slots
-   and a parent one byte short. Verify the saved pages, write order and Python acknowledgement budget.
-2. Split a full index leaf in the disposable writer when both siblings lack room and the root can grow.
-   Start with the exact miss in test_redistribute. Append at EOF on a database without auto-vacuum or free pages.
-   Reopen in SQLite after each interruption. Check original length on rollback and both scans after commit.
-3. Reduce the [SQLAlchemy subquery](docs/applications.md#most-frequent-native-refusals) with a comma join
-   inside and two joins outside. Check the pinned Turso regression and repeat `make application-shadow` after the fix.
+1. In test_split_chain, delete BASE+400 before the edit. A third leaf can absorb the key and a separate
+   donor must change. Check seven writes, seven undo records, 16 acknowledgements and every interruption.
+   Run `make crash-verify bindings-test update-preview`. Keep the 64 MiB guard for actual growth.
+2. Check the three leaf budgets and both promotions in wire/src/lib.rt. Require a mutation to catch a
+   divider counted twice or a missing slot. Compare the measured cost of split and redistribution.
+3. Reduce Wagtail's [eight nested NOT EXISTS refusals](docs/applications.md#most-frequent-native-refusals).
+   Test the correlated key and inner IN in isolation. Reuse a pinned Turso case and run `make application-shadow`.
+4. Reuse one free leaf before appending. Start with an empty freelist trunk and auto-vacuum off.
+   Restore both the trunk and the header on rollback. Refuse invalid links before journal creation.
 
 ## SQLite replacement gates
 
@@ -132,7 +134,8 @@ Keep the [checks that already pass](docs/checks.md) green. No SQLite fallback in
 
 - [x] M18. [Move a leaf key across a two-level index](docs/transactions.md#moving-an-indexed-key) with crash tests.
 - [x] M19. [Update root keys and redistribute a full leaf](docs/transactions.md#when-a-leaf-is-full) in place.
-- [ ] M20. Move a promoted entry across separators and grow a two-level index on a disposable SQLite file.
+- [x] M20. [Move a separator and grow an index](docs/transactions.md#when-the-index-grows) on a disposable file.
+- [ ] M21. Redistribute three index leaves before growing a disposable SQLite file.
 
 ## How to iterate
 
