@@ -56,7 +56,8 @@ def update(path, sql, *, expected_counter, experimental=False):
         raise Refused("expected valid UTF-8") from exc
     # Only the native child opens the database. Six stops precede the writes
     # and three follow them. A move can write the header, one table leaf,
-    # the index root and three leaves (source, destination and its sibling).
+    # the index root and up to three leaves. A split writes the new leaf
+    # instead of redistributing to an existing sibling.
     try:
         result = subprocess.run([WRITER, "commit", "update", str(expected_counter), statement],
                                 cwd=path.parent, input=b"+" * 15, capture_output=True, timeout=30)

@@ -45,8 +45,10 @@ class Comparison(CrossIndex):
             try:
                 changed = super().move(sql, token)
             except experimental.Refused as error:
+                self.assertIn(str(error), ("cannot update a promoted index key",
+                                           "the index move would split a leaf"))
                 self.counts[str(error), result] += 1
-                raise
+                return False
         self.counts["matched", result] += 1
         self.assertEqual(result, "matched", f"lost a supported edit: {sql}")
         return changed

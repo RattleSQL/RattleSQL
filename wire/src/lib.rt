@@ -69,6 +69,18 @@ pub fn index_partition(left: usize, right: usize, other: usize, cell: usize) -> 
     cell <= 4078 - other
 }
 
+// One new index page in a nonempty image of at most 64 MiB after growth.
+// Test the page limit first so even an untrusted count cannot wrap the offset.
+#[total]
+pub fn index_append(pages: usize, base: usize) -> bool
+    ensures eof { result ≡ true → base ≡ 4096 * pages }
+    ensures limit { result ≡ true → (0 < pages) × (base + 4096 ≤ 67108864) }
+    ensures fits { 0 < pages → pages < 16384 → base ≡ 4096 * pages → result ≡ true }
+{
+    if pages == 0 || pages >= 16384 { return false; }
+    base == 4096 * pages
+}
+
 // Binding input. The contract adds in natural numbers, even when start
 // and count would overflow a machine word. A valid empty value succeeds.
 #[total]

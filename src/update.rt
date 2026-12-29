@@ -119,7 +119,7 @@ fn encode(keys: &[Key], entry: Entry) -> Check<Vec<Vec<u8>>> {
 // can have a different size. Prefer the least movement that fits all pages.
 fn partition(cells: &[Vec<u8>], other: usize, original: usize) -> Option<usize> {
     let mut left = 0;
-    let mut right = cells.iter().map(|c| 2 + c.len()).sum::<usize>();
+    let mut right = cost(cells);
     let mut best = None;
     let mut distance = cells.len();
     for (i, cell) in cells.iter().enumerate() {
@@ -144,27 +144,31 @@ struct IndexPlan<'a> {
 }
 
 impl IndexPlan<'_> {
+    fn parent(&self) -> Check<Vec<Vec<u8>>> {
+        let mut cells = Vec::new();
+        for (i, key) in self.dividers.iter().enumerate() {
+            let mut cell = self.leaves[i].page.to_be_bytes().to_vec();
+            cell.extend_from_slice(&(self.entry)(key.0, key.1)?);
+            cells.push(cell);
+        }
+        Ok(cells)
+    }
+
     // Collect two children and the intervening record in index order.
     // Child pointers belong to slots in the parent, never to leaf records.
-    fn balance(&self, j: usize, new: Key) -> Check<Option<Changes>> {
+    fn balance(&self, j: usize, remove: usize, new: Key) -> Check<Option<Changes>> {
         let left = &self.leaves[j];
         let right = &self.leaves[j+1];
         let mut pair = self.keys[left.start..right.end].to_vec();
-        pair.retain(|k| k.1 != new.1);
+        // When the old key was in the root, remove can be its predecessor.
+        if left.start <= remove && remove < right.end { pair.remove(remove - left.start); }
         pair.push(new);
         pair.sort_unstable_by(|a, b| compare(a, b, self.descending));
         let cells = encode(&pair, self.entry)?;
 
-        let mut parent = Vec::new();
-        let mut other = 0;
-        for (i, key) in self.dividers.iter().enumerate() {
-            let mut cell = self.leaves[i].page.to_be_bytes().to_vec();
-            if i != j {
-                cell.extend_from_slice(&(self.entry)(key.0, key.1)?);
-                other += 2 + cell.len();
-            }
-            parent.push(cell);
-        }
+        let mut parent = self.parent()?;
+        let other = cost(&parent) - 2 - parent[j].len();
+        parent[j].truncate(4);
         let Some(pivot) = partition(&cells, other, left.end - left.start) else { return Ok(None); };
         parent[j].extend_from_slice(&cells[pivot]);
         let last = self.leaves[self.dividers.len()].page;
@@ -178,6 +182,36 @@ impl IndexPlan<'_> {
         }
         Ok(Some(changed))
     }
+
+    // Turso balance_non_root installs the right link and then inserts the
+    // separator with the left page number. Here we can grow the file only
+    // at EOF. The old leaf stays on the left, even for a descending index.
+    fn split(&self, dest: usize, cells: &[Vec<u8>], pages: usize) -> Check<Changes> {
+        if pages >= u32::MAX as usize { return Err("invalid index page number"); }
+        let added = (pages + 1) as u32;
+        let mut parent = self.parent()?;
+        let pivot = partition(cells, cost(&parent), cells.len() / 2)
+            .ok_or("the index move would split the root")?;
+        let mut last = self.leaves[parent.len()].page;
+        if dest == parent.len() {
+            last = added;
+        } else {
+            parent[dest][..4].copy_from_slice(&added.to_be_bytes());
+        }
+        let left = self.leaves[dest].page;
+        let mut divider = left.to_be_bytes().to_vec();
+        divider.extend_from_slice(&cells[pivot]);
+        parent.insert(dest, divider);
+        Ok(vec![
+            (offset(self.root), (self.pack)(&parent, Some(last))?),
+            (offset(left), (self.pack)(&cells[..pivot], None)?),
+            (offset(added), (self.pack)(&cells[pivot+1..], None)?),
+        ])
+    }
+}
+
+fn cost(cells: &[Vec<u8>]) -> usize {
+    cells.iter().map(|c| 2 + c.len()).sum()
 }
 
 // An interior key is a real row between its two children. Count it once
@@ -241,8 +275,11 @@ fn move_key(
     let dest = dividers.iter().position(|d| compare(&new, d, descending) == Ordering::Less).unwrap_or(dividers.len());
     let bytes = entry(value, id)?;
     if bytes.len() != entry(keys[i].0, id)?.len() { return Err("index key changed size"); }
-    let plan = IndexPlan { root: page, descending, leaves: &leaves, keys: &keys, dividers: &dividers, entry, pack };
-    let Some(source) = leaves.iter().position(|l| l.start <= i && i < l.end) else {
+    let source = leaves.iter().position(|l| l.start <= i && i < l.end);
+    let replaced = source.is_none();
+    let (source, remove) = if let Some(leaf) = source {
+        (leaf, i)
+    } else {
         let j = dividers.iter().position(|k| k.1 == id).ok_or(mismatch)?;
         if compare(&keys[i-1], &new, descending) == Ordering::Less
             && compare(&new, &keys[i+1], descending) == Ordering::Less {
@@ -253,8 +290,18 @@ fn move_key(
             p[at..at + bytes.len()].copy_from_slice(&bytes);
             return Ok(vec![(offset(page), p)]);
         }
-        if dest != j && dest != j+1 { return Err("cannot update a promoted index key"); }
-        return plan.balance(j, new)?.ok_or("the index move would split a leaf");
+        if dest == j || dest == j+1 {
+            let plan = IndexPlan { root: page, descending, leaves: &leaves, keys: &keys, dividers: &dividers, entry, pack };
+            if let Some(changed) = plan.balance(j, i, new)? { return Ok(changed); }
+        }
+        // Adapt Turso's interior deletion (MIT, see third_party/turso).
+        // Promote the predecessor, or the successor if the left child
+        // itself needs to split. Keep the slot's child link. Remove the
+        // donor record once even when that leaf also joins a second pair.
+        let donor = if dest == j { (j+1, i+1) } else { (j, i-1) };
+        dividers[j] = keys[donor.1];
+        keys[i] = keys[donor.1];
+        donor
     };
     if source == dest {
         // Only the original bytes and slot order change. Preserve every freeblock.
@@ -272,17 +319,25 @@ fn move_key(
 
     // Try the two endpoints first. A full destination may share a
     // divider with the source, or need a third leaf to absorb the move.
+    let plan = IndexPlan { root: page, descending, leaves: &leaves, keys: &keys, dividers: &dividers, entry, pack };
     let from = &leaves[source];
     let to = &leaves[dest];
     let mut remaining = keys[from.start..from.end].to_vec();
-    remaining.remove(i - from.start);
+    remaining.remove(remove - from.start);
     let removed = (offset(from.page), pack(&encode(&remaining, entry)?, None)?);
     let mut receiving = keys[to.start..to.end].to_vec();
     receiving.push(new);
     receiving.sort_unstable_by(|a, b| compare(a, b, descending));
     let cells = encode(&receiving, entry)?;
-    if cells.iter().map(|c| 2 + c.len()).sum::<usize>() <= 4088 {
-        return Ok(vec![removed, (offset(to.page), pack(&cells, None)?)]);
+    if cost(&cells) <= 4088 {
+        let mut changed = vec![removed, (offset(to.page), pack(&cells, None)?)];
+        if replaced {
+            let parent = plan.parent()?;
+            if cost(&parent) > 4084 { return Err("the index move would split the root"); }
+            let last = leaves[parent.len()].page;
+            changed.push((offset(page), pack(&parent, Some(last))?));
+        }
+        return Ok(changed);
     }
     // Try the side towards the source first. Include its deletion just
     // once, inside the pair when adjacent and separately otherwise.
@@ -291,12 +346,14 @@ fn move_key(
     if dest < dividers.len() { neighbors.push(dest); }
     if source > dest { neighbors.reverse(); }
     for j in neighbors {
-        if let Some(mut changed) = plan.balance(j, new)? {
+        if let Some(mut changed) = plan.balance(j, remove, new)? {
             if source != j && source != j+1 { changed.push(removed); }
             return Ok(changed);
         }
     }
-    Err("the index move would split a leaf")
+    let mut changed = vec![removed];
+    changed.extend(plan.split(dest, &cells, db.header.pages)?);
+    Ok(changed)
 }
 
 // Use the writer's checked round-trip encoder for all three lengths.

@@ -16,6 +16,7 @@ import sequence
 import sql_crash
 import priority
 import test_index_cross
+import test_index_update
 import update_demo
 
 # Invocation order, path, and (for positioned calls) byte count and offset.
@@ -273,27 +274,56 @@ def resize_faults(index=False):
     print(f"{label:9} {sites:2} calls   " + "   ".join(f"{name} × {n}" for name, n in counts.items()))
 
 
-def update_pages(path, label):
+def index_scans(path):
+    with closing(sqlite3.connect(path)) as db:
+        return [test_index_update.ordered(db, hint) for hint in ('INDEXED BY "by priority"', 'NOT INDEXED')]
+
+
+def update_case(path, label):
     # Each edit starts with a closed SQLite file. Moving to a full leaf
     # changes the root and can involve a third child besides the endpoints.
     if label == "update":
         update_demo.build(path)
-        return 1, 2, 3
-    if label == "cross":
-        return test_index_cross.build(path)
-    if label == "adjacent":
+        pages = 1, 2, 3
+    elif label == "cross":
+        pages = test_index_cross.build(path)
+    elif label == "adjacent":
         # Fill seven more bytes on the left. Four remain for MOVE.
         test_index_cross.build(path, count=600, free=False)
         with closing(sqlite3.connect(path)) as db:
             db.execute("INSERT INTO tasks VALUES(0,3,NULL)")
             db.commit()
-        return 1, 3, 6, 7, 8
-    if label == "distant":
+        pages = 1, 3, 6, 7, 8
+    elif label == "distant":
         # MOVE needs seven bytes on page nine. Only six remain, so
         # ten must absorb a key before the move from eleven can fit.
         test_index_cross.build(path, free=False)
-        return 1, 3, 8, 9, 10, 11
-    raise ValueError(label)
+        pages = 1, 3, 8, 9, 10, 11
+    elif label == "remote":
+        # The third leaf supplies a replacement for the last separator.
+        return test_index_update.build_remote(path), index_scans, (1, 7, 8, 9, 10, 11)
+    elif label in ("split", "undo"):
+        # Only the first five writes have corresponding old pages.
+        return test_index_update.build_split(path), index_scans, (1, 4, 7, 8, 9, 10)
+    else:
+        raise ValueError(label)
+    return update_demo.MOVE, priority.scans, pages
+
+
+def update_prefix(original, changed, calls):
+    # Each successful page write takes effect before the injected failure.
+    # A split's final write extends the file. Its undo truncates it last.
+    result = bytearray(original)
+    source = changed
+    for call in calls:
+        if call.startswith("pwrite64 db "):
+            at = int(call.split("@")[1])
+            result[at:at+4096] = source[at:at+4096]
+        elif call == "fsync db":
+            source = original
+        elif call.startswith("ftruncate db "):
+            del result[int(call.split()[-1]):]
+    return result
 
 
 def update_faults(label):
@@ -301,50 +331,74 @@ def update_faults(label):
     with TemporaryDirectory(prefix="rattlesql-update-fault-") as tmp:
         root = Path(tmp).resolve()
         path = root / "transfer.db"
-        pages = update_pages(path, label)
-        _, old = priority.scans(path)
-        new = sorted((3 if key == 1 else priority, key) for priority, key in old)
+        sql, scans, writes = update_case(path, label)
         original = path.read_bytes()
+        _, old = scans(path)
+        reference = root / "reference.db"
+        reference.write_bytes(original)
+        with closing(sqlite3.connect(reference)) as db:
+            crash.require(db.execute(sql).rowcount == 1, sql)
+            db.commit()
+        _, new = scans(reference)
+        saved = writes[:-1] if label in ("split", "undo") else writes
+        log_size = 4096 + 4104*len(saved)
         calls = ["openat dir", "openat db", "fcntl db", f"pread64 db {len(original)}@0",
-                 "openat journal", f"pwrite64 journal {4096 + 4104*len(pages) - 1}@1", *WRITE[4:],
-                 *(f"pwrite64 db 4096@{4096*(page-1)}" for page in pages), *FINISH]
-        args = ["update", str(update_demo.counter(path)), update_demo.MOVE]
+                 "openat journal", f"pwrite64 journal {log_size - 1}@1", *WRITE[4:],
+                 *(f"pwrite64 db 4096@{4096*(page-1)}" for page in writes), *FINISH]
+        args = ["update", str(update_demo.counter(path)), sql]
         clean = crash.fork(root, "clean")
         attempt(clean, "commit", args, calls, None)
         changed = (clean / path.name).read_bytes()
-        crash.require(original != changed, "expected priority change")
-        for i, call in enumerate(calls):
+        length = len(original) + 4096*(len(writes) - len(saved))
+        crash.require(original != changed and len(changed) == length, "wrong priority edit or length")
+        crash.require(scans(clean / path.name) == [new, new], "wrong clean commit")
+        mode, start = "commit", 0
+        if label == "undo":
+            # The split already tests the commit through the first database sync.
+            mode, start = "rollback", calls.index("fsync db") + 1
+            calls = [*calls[:start], f"pread64 db {length}@0", "openat journal", f"pread64 journal {log_size}@0",
+                     *(f"pwrite64 db 4096@{4096*(page-1)}" for page in saved),
+                     f"ftruncate db {len(original)}", *FINISH]
+            rollback = crash.fork(root, "rollback")
+            attempt(rollback, mode, args, calls, None)
+            crash.require((rollback / path.name).read_bytes() == original, "wrong clean rollback")
+        for i, call in enumerate(calls[start:], start):
             errors = ["EIO"]
-            if call.startswith(("pwrite64 ", "fsync ")) or call == "openat journal":
+            if call.startswith(("pwrite64 ", "fsync ", "ftruncate ")) or i == calls.index("openat journal"):
                 errors.append("ENOSPC")
             if call == "fcntl db":
                 errors.append("EAGAIN")
             for error in errors:
                 folder = crash.fork(root, f"{i}-{error}")
-                result = attempt(folder, "commit", args, calls, (i, error))
-                committed = i == len(calls) - 1
+                result = attempt(folder, mode, args, calls, (i, error))
+                removed = i == len(calls) - 1
+                committed = removed and mode == "commit"
                 crash.require((b"outcome uncertain" in result.stderr) == committed, result)
                 if error == "EAGAIN":
                     crash.require(b"database busy" in result.stderr, result)
                 image = folder / path.name
                 log = folder / "transfer.db-journal"
-                if calls.index("pwrite64 journal 1@0") < i and not committed:
+                crash.require(image.read_bytes() == update_prefix(original, changed, calls[:i]), (call, error))
+                if removed:
+                    crash.require(not log.exists(), "journal survived unlink")
+                elif calls.index("pwrite64 journal 1@0") < i:
                     journal = log.read_bytes()
-                    crash.require(len(journal) == 4096 + 4104*len(pages), (call, error))
-                    crash.require(int.from_bytes(journal[8:12], "big") == len(pages), (call, error))
-                    for j, page in enumerate(pages):
+                    crash.require(len(journal) == log_size, (call, error))
+                    crash.require(int.from_bytes(journal[8:12], "big") == len(saved), (call, error))
+                    crash.require(int.from_bytes(journal[16:20], "big") * 4096 == len(original), (call, error))
+                    for j, page in enumerate(saved):
                         at = 4096 + 4104*j
-                        saved = page.to_bytes(4, "big") + original[4096*(page-1):4096*page]
-                        crash.require(journal[at:at+4100] == saved, (call, error, page))
+                        record = page.to_bytes(4, "big") + original[4096*(page-1):4096*page]
+                        crash.require(journal[at:at+4100] == record, (call, error, page))
                     replay = crash.replay(crash.journal_frame(image.read_bytes(), journal))
                     crash.require(replay.returncode == 0 and replay.stdout == original, (call, error))
                 with closing(sqlite3.connect(image)) as db:
                     crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], (call, error))
                 expected = new if committed else old
-                crash.require(priority.scans(image) == [expected, expected], (call, error, label))
+                crash.require(scans(image) == [expected, expected], (call, error, label))
                 crash.require(image.read_bytes() == (changed if committed else original), (call, error))
                 counts[error] += 1
-    print(f"{label:9} {len(calls):2} calls   " + "   ".join(f"{name} × {n}" for name, n in counts.items()))
+    print(f"{label:9} {len(calls) - start:2} calls   " + "   ".join(f"{name} × {n}" for name, n in counts.items()))
 
 
 def queue_faults():
@@ -453,7 +507,7 @@ def main():
     resize_faults()
     resize_faults(index=True)
     queue_faults()
-    for label in ("update", "cross", "adjacent", "distant"):
+    for label in ("update", "cross", "adjacent", "distant", "remote", "split", "undo"):
         update_faults(label)
     lost_reply_faults()
     shared_faults()

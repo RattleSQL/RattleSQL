@@ -33,6 +33,13 @@ One leaf is a byte short. The writer redistributes keys across two
 siblings and changes six pages without growing the file. Each of
 20 timed attempts starts from the same image. The demo checks five
 SDK reads against SQLite before the first change and after each commit.
+
+A third queue on main has 1,400 jobs. Job 2225 moves from priority
+7448 to 3773. Its old entry was in the root. The first two leaves
+each have eight free bytes and the new entry needs ten. The writer
+splits the first leaf and appends one page. On SQLite 3.53.1 the same
+change needs no extra page. Compare all five reads on 20 fresh copies
+or [stop the writer mid-split](https://rattlesql.dev/coverage.html?cut=synced#index-split).
 All test files live in fresh temporary directories.
 
 ## One change
@@ -87,9 +94,18 @@ For an indexed field use one ordinary, non-unique, single-column BINARY
 index, schema format 4, integer affinity and all integer keys. The v0.3.1
 preview requires a single index leaf. A build from main also handles
 [a root over multiple leaves](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#moving-an-indexed-key).
-A key in the root can stay there or trade places with a key in either adjacent leaf.
-A full leaf can share entries with one neighbor. Both leaves must stay nonempty.
-The preview cannot add pages or move a root key past another root key.
+A key in the root can stay there, trade places with an adjacent key
+or cross other separators. For a distant move the last key of the
+left child takes its place. A full destination can share entries with
+one neighbor. If a root entry moves into its full left child and the
+pair cannot fit, the right child supplies the replacement instead.
+Every leaf must stay nonempty.
+
+If that fails, a build from main can append one 4,096-byte index leaf.
+The root must have room for the extra entry. Only files with no free
+pages and auto-vacuum disabled qualify for growth. The 64 MiB limit
+includes the new page. Table splits, deeper indexes, merges and page
+reuse are outside the preview. SQLite may pack the same rows more tightly.
 
 The writer scans the table to verify the entire index. Constraints,
 triggers, expressions, overflow and other index definitions can block an edit.

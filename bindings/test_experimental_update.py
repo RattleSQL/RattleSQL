@@ -12,7 +12,7 @@ import experimental
 import sequence
 import test_index_cross
 import rattlesql
-from update_demo import BACK, MOVE, build, check, counter
+from update_demo import BACK, MOVE, READS, SPLIT, SPLIT_READS, build, build_split, check, counter
 
 
 class ExperimentalUpdate(unittest.TestCase):
@@ -107,6 +107,26 @@ class ExperimentalUpdate(unittest.TestCase):
         test_index_cross.build(self.path, free=False)
         self.check_move(15)
 
+    def test_split(self):
+        self.path.unlink()
+        build_split(self.path)
+        self.old = self.path.read_bytes()
+        self.reference.write_bytes(self.old)
+        self.token = counter(self.path)
+        self.check_stops(15, SPLIT, SPLIT_READS)
+
+        self.path.write_bytes(self.old)
+        self.assertTrue(self.change(SPLIT))
+        self.assertEqual(self.path.stat().st_size, len(self.old) + 4096)
+        with self.assertRaises(experimental.Stale):
+            self.change(SPLIT)
+        self.token += 1
+        self.assertFalse(self.change(SPLIT))
+        with closing(sqlite3.connect(self.reference)) as db:
+            db.execute(SPLIT)
+            db.commit()
+        check(self.path, self.reference, SPLIT_READS)
+
     def check_move(self, stops):
         self.old = self.path.read_bytes()
         self.reference.write_bytes(self.old)
@@ -129,9 +149,9 @@ class ExperimentalUpdate(unittest.TestCase):
             self.assertFalse(self.change(sql))
             self.assertFalse(self.log.exists())
 
-    def check_stops(self, count):
+    def check_stops(self, count, sql=MOVE, reads=READS):
         # The same command, token, schema, reads and parameters as the call.
-        args = ["update", str(self.token), MOVE]
+        args = ["update", str(self.token), sql]
         folder = self.path.parent
         steps = batches.complete(folder, "commit", args)
         self.assertEqual(len(steps), count)
@@ -140,7 +160,7 @@ class ExperimentalUpdate(unittest.TestCase):
         after = folder / "after.db"
         after.write_bytes(self.old)
         with closing(sqlite3.connect(after)) as db:
-            db.execute(MOVE)
+            db.execute(sql)
             db.commit()
         for step in steps:
             with self.subTest(step=step):
@@ -163,7 +183,7 @@ class ExperimentalUpdate(unittest.TestCase):
                     with self.assertRaises(rattlesql.OperationalError):
                         rattlesql.query(path, "SELECT * FROM tasks")
                     path = snapshot
-                check(path, after if saved else self.reference)
+                check(path, after if saved else self.reference, reads)
 
     def test_disconnect(self):
         # Stop acknowledging after the table write or after journal removal.

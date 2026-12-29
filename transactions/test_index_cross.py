@@ -91,7 +91,8 @@ class CrossIndex(update.UpdateCase):
                 self.check_move(before, self.path, reference)
 
     def move(self, sql, token):
-        return experimental.update(self.path, sql, expected_counter=token, experimental=True)
+        self.assertTrue(experimental.update(self.path, sql, expected_counter=token, experimental=True), sql)
+        return True
 
     def test_sqlite_between_moves(self):
         # Exercise all seven widths and both insertion orders. Every fifth
@@ -131,11 +132,9 @@ class CrossIndex(update.UpdateCase):
                     else:
                         before = self.path.read_bytes()
                         token = int.from_bytes(before[24:28], "big")
-                        try:
-                            self.assertTrue(self.move(sql, token))
-                        except experimental.Refused as error:
-                            self.assertIn(str(error), ("cannot update a promoted index key",
-                                                       "the index move would split a leaf"))
+                        # Only compare_updates can skip an edit, when replaying a
+                        # refusal by a previous writer. All 232 must work here.
+                        if not self.move(sql, token):
                             self.assertEqual(self.path.read_bytes(), before)
                             self.assertFalse(self.log.exists())
                             continue
@@ -148,6 +147,12 @@ class CrossIndex(update.UpdateCase):
                     with closing(sqlite3.connect(self.path)) as db:
                         self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
                 self.assertTrue({3, 4} <= writes <= {3, 4, 5, 6}, writes)
+
+    def test_split_replay(self):
+        replay.check(replay.record(self.root, split=True))
+
+    def test_split_replay(self):
+        replay.check(replay.record(self.root, split=True))
 
     def test_queue_replay(self):
         replay.check(replay.record(self.root))

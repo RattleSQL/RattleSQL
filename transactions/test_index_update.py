@@ -5,6 +5,7 @@ from struct import unpack_from
 import unittest
 
 import batches
+import crash
 import test_update as update
 
 SQL = "UPDATE tasks SET priority = -7 WHERE id = 0"
@@ -28,6 +29,46 @@ def build(path, direction="DESC"):
         return db.execute("SELECT rootpage FROM sqlite_schema WHERE name='by priority'").fetchone()[0]
 
 
+def indexed_rows(path, direction, ids, *, vacuum=False, priority=2000):
+    update.build(path, DDL, pragmas="PRAGMA auto_vacuum=INCREMENTAL;" if vacuum else "")
+    step = 3 if direction == "ASC" else -3
+    with closing(sqlite3.connect(path)) as db:
+        db.executemany("INSERT INTO tasks VALUES (?,?,NULL)",
+                       ((key, priority + step * (i-409)) for i, key in enumerate(ids)))
+        db.execute(f'CREATE INDEX "by priority" ON tasks(priority {direction})')
+        db.commit()
+        page, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='by priority'").fetchone()
+    return (page - 1) * 4096, step
+
+
+def full_ids(sign, spare=False):
+    # Adapt Turso's btree-interior-divider-page-size test to two 4 KiB
+    # leaves. The separator consumes space only in the parent. Including
+    # two-byte slots, 407 ten-byte and two nine-byte entries fill a leaf.
+    ids = list(range(1000, 1819))
+    ids[:2], ids[-2:] = [-2, -3], [2, 3]
+    if spare:
+        ids[2 if sign < 0 else -3] = 4
+    ids[408:411] = [-1408 * sign, 500 * sign, -1410 * sign]
+    return ids
+
+
+def build_split(path, *, vacuum=False):
+    indexed_rows(path, "ASC", full_ids(-1), vacuum=vacuum)
+    return "UPDATE tasks SET priority=2090 WHERE id=-2"
+
+
+def build_remote(path, direction="ASC", *, spare=True):
+    # Move the third separator into the first leaf. Each of the first
+    # two leaves has eight free bytes and a new entry needs ten.
+    _, step = indexed_rows(path, direction, range(1000, 2400), priority=5000)
+    if spare:
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("DELETE FROM tasks WHERE id=1450")
+            db.commit()
+    return f"UPDATE tasks SET priority={5000 - 409*step} WHERE id=2225"
+
+
 def ordered(db, hint):
     # Order in the direction of the index, including its ascending rowid tie-break.
     desc = db.execute('PRAGMA index_xinfo("by priority")').fetchone()[3]
@@ -45,13 +86,17 @@ class IndexUpdate(update.UpdateCase):
             return
         self.assertEqual(index, table)
 
-    def check_table(self, before, path, reference):
+    def check_table(self, before, path, reference, *, split=False):
         copy = self.root / "reference.db"
         copy.write_bytes(reference)
         self.assertEqual(update.typed(path, TABLES), update.typed(copy, TABLES))
         after = path.read_bytes()
-        self.assertEqual(len(after), len(before))
-        self.assertEqual(after[:4096], reference[:4096])
+        self.assertEqual(len(after), len(before) + (4096 if split else 0))
+        # SQLite may redistribute across more siblings and avoid the split.
+        header = bytearray(reference[:4096])
+        if split:
+            header[28:32] = (len(after)//4096).to_bytes(4, "big")
+        self.assertEqual(after[:4096], header)
         pages = [i for i in range(4096, len(before), 4096) if before[i:i+4096] != after[i:i+4096]]
         leaf, = (i for i in pages if before[i] == 13)
         self.assertEqual(after[leaf:leaf+4096], reference[leaf:leaf+4096])
@@ -170,7 +215,7 @@ class IndexUpdate(update.UpdateCase):
 
     def test_two_level_ties(self):
         for direction in ("ASC", "DESC"):
-            _, lower, upper = self.two_levels(direction)
+            self.parent, lower, upper = self.two_levels(direction)
             # Both rows start at priority 30. They remain in the middle leaf only
             # because the rowid compares above the first separator and below the second.
             for sign, (priority, promoted) in [(1, lower), (-1, upper)]:
@@ -179,32 +224,25 @@ class IndexUpdate(update.UpdateCase):
                     sql = f"UPDATE tasks SET priority={priority} WHERE id={rowid}"
                     self.interrupt(f"{direction}-{priority}", sql, TABLES, self.check_index,
                                    recovered=self.check_scans)
-                    # A promoted row cannot cross the other separator.
+                    # Crossing to the right only changes the first divider.
+                    # On the way left the full first leaf shares its divider
+                    # with the very sibling that donated the predecessor.
                     beyond = 100 if priority < 30 else -100
-                    self.refuse(f"UPDATE tasks SET priority={beyond} WHERE id={promoted}", "promoted")
+                    sql = f"UPDATE tasks SET priority={beyond} WHERE id={promoted}"
+                    if sign == 1:
+                        check = self.remote(2, slots=(0,), leaves=(0, 2))
+                    else:
+                        check = self.remote(2, slots=(0, 1), leaves=(0, 1))
+                    self.interrupt(f"cross-{direction}-{priority}", sql, TABLES, check,
+                                   recovered=self.check_scans, index_pages=3)
 
     def indexed_rows(self, direction, ids):
         self.path.unlink(missing_ok=True)
-        update.build(self.path, DDL)
-        step = 3 if direction == "ASC" else -3
-        with closing(sqlite3.connect(self.path)) as db:
-            db.executemany("INSERT INTO tasks VALUES (?,?,NULL)",
-                           ((key, 2000 + step * (i-409)) for i, key in enumerate(ids)))
-            db.execute(f'CREATE INDEX "by priority" ON tasks(priority {direction})')
-            db.commit()
-            page, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='by priority'").fetchone()
-        self.parent = (page - 1) * 4096
+        self.parent, step = indexed_rows(self.path, direction, ids)
         return step
 
     def full_leaves(self, direction, sign, spare=False):
-        # Adapt Turso's btree-interior-divider-page-size test to two 4 KiB
-        # leaves. The separator consumes space only in the parent. Including
-        # two-byte slots, 407 ten-byte and two nine-byte entries fill a leaf.
-        ids = list(range(1000, 1819))
-        ids[:2], ids[-2:] = [-2, -3], [2, 3]
-        if spare:
-            ids[2 if sign < 0 else -3] = 4
-        ids[408:411] = [-1408 * sign, 500 * sign, -1410 * sign]
+        ids = full_ids(sign, spare)
         step = self.indexed_rows(direction, ids)
         data = self.path.read_bytes()
         self.assertEqual(unpack_from(">B2xH", data, self.parent), (2, 1))
@@ -260,11 +298,77 @@ class IndexUpdate(update.UpdateCase):
                         else:
                             self.balance(label, sql, (value, key), [])
 
-    def root_cells(self, data):
-        self.assertEqual(unpack_from(">B2xH", data, self.parent), (2, 2))
-        first, second = unpack_from(">HH", data, self.parent + 12)
-        a, b = self.parent + first, self.parent + second
-        return data[a:a+5+data[a+4]], data[b:b+5+data[b+4]], data[self.parent+8:self.parent+12]
+    def root_cells(self, data, count=2):
+        self.assertEqual(unpack_from(">B2xH", data, self.parent), (2, count))
+        slots = unpack_from(f">{count}H", data, self.parent + 12)
+        cells = [self.parent + offset for offset in slots]
+        records = [data[a:a+5+data[a+4]] for a in cells]
+        return (*records, data[self.parent+8:self.parent+12])
+
+    def remote(self, count, *, slots, leaves):
+        def check(before, path, reference, torn=False):
+            self.check_scans(path, torn)
+            if torn:
+                return
+            after, pages = self.check_table(before, path, reference)
+            expected = list(self.root_cells(before, count))
+            bases = [(int.from_bytes(c[:4], "big") - 1) * 4096 for c in expected]
+            self.assertEqual(pages, {self.parent} | {bases[i] for i in leaves})
+            for i in slots:
+                # Turso's predecessor keeps its left link and takes the
+                # record at the last logical slot, regardless of byte order.
+                n, = unpack_from(">H", before, bases[i]+3)
+                offset, = unpack_from(">H", before, bases[i]+8+2*(n-1))
+                at = bases[i] + offset
+                expected[i] = expected[i][:4] + before[at:at+1+before[at]]
+            self.assertEqual(self.root_cells(after, count), tuple(expected))
+        return check
+
+    def test_remote_redistribute(self):
+        for direction in ("ASC", "DESC"):
+            with self.subTest(direction=direction):
+                self.path.unlink(missing_ok=True)
+                sql = build_remote(self.path, direction)
+                self.parent = 7*4096
+                check = self.remote(3, slots=(0, 2), leaves=(0, 1, 2))
+                self.interrupt(direction, sql, TABLES, check, recovered=self.check_scans, index_pages=4)
+
+    def test_root_budget(self):
+        # An eight-byte priority and four-byte rowid cost 18 bytes in a
+        # leaf. SQLite promotes every 228th row. Two promoted rowids use
+        # three bytes each and both replacements need four. Size unrelated
+        # dividers to leave exactly two free bytes, then only one.
+        for miss in (False, True):
+            with self.subTest(miss=miss):
+                widths = {0: 3, 2: 3, 3: 8, 4: 8, 5: 8, 6: 8 if miss else 6, 7: 3 if miss else 4}
+
+                def key(n):
+                    width = widths.get(n//228, 4) if n%228 == 227 else 4
+                    return (1 << (8*width - 2)) + n
+
+                self.path.unlink(missing_ok=True)
+                update.build(self.path, DDL)
+                with closing(sqlite3.connect(self.path)) as db:
+                    db.executemany("INSERT INTO tasks VALUES (?,?,NULL)",
+                                   ((key(n), 2**60+n) for n in range(228*185+100)))
+                    db.execute('CREATE INDEX "by priority" ON tasks(priority)')
+                    db.execute("DELETE FROM tasks WHERE id=?", (key(230),))
+                    db.commit()
+                    page, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='by priority'").fetchone()
+                self.parent = (page-1)*4096
+                before = self.path.read_bytes()
+                cells = self.root_cells(before, 185)[:-1]
+                self.assertEqual(4084 - sum(2 + len(c) for c in cells), 1 if miss else 2)
+                sql = f"UPDATE tasks SET priority={2**60-1} WHERE id={key(683)}"
+                if miss:
+                    self.refuse(sql, "the index move would split the root")
+                    continue
+                reference = self.sqlite_does(sql)
+                batches.complete(self.root, "commit", ["update", sql])
+                check = self.remote(185, slots=(0, 2), leaves=(0, 1, 2))
+                check(before, self.path, reference)
+                cells = self.root_cells(self.path.read_bytes(), 185)[:-1]
+                self.assertEqual(sum(2 + len(c) for c in cells), 4084)
 
     def test_resize_separator(self):
         # Swapping one- and two-byte rowids changes the root slot offsets.
@@ -299,10 +403,123 @@ class IndexUpdate(update.UpdateCase):
                 with self.subTest(direction=direction, source=source):
                     step = self.full_leaves(direction, source)
                     sql = f"UPDATE tasks SET priority={2000 - 30*step*source} WHERE id={2*source}"
-                    self.refuse(sql, "the index move would split a leaf")
+                    self.split(f"split-{direction}-{source}", sql, source)
                     self.full_leaves(direction, source, spare=True)
                     divider = self.neighbors[-source]
                     self.balance(f"{direction}-{source}", sql, divider, [-1, 1], spare=-source)
+
+    def test_adjacent_split(self):
+        # The incoming root key needs ten bytes. The entry it would
+        # displace needs nine. A full leaf cannot take the extra byte.
+        for direction in ("ASC", "DESC"):
+            for source in (-1, 1):
+                with self.subTest(direction=direction, source=source):
+                    ids = full_ids(source)
+                    ids[409-source] = 10
+                    ids[-2 if source < 0 else 1] = 200
+                    step = self.indexed_rows(direction, ids)
+                    self.leaves = {-1: 7*4096, 1: 8*4096}
+                    self.check_space(self.path.read_bytes(), 0)
+                    sql = f"UPDATE tasks SET priority={2000 - 30*step*source} WHERE id={500*source}"
+                    self.split(f"adjacent-{direction}-{source}", sql, source, replace=True)
+
+    def check_torn_split(self, before, path):
+        # Page one advertises the new count before the last write.
+        self.assertEqual(path.stat().st_size, len(before))
+        self.assertEqual(unpack_from(">I", path.read_bytes(), 28), (len(before)//4096 + 1,))
+        with self.assertRaisesRegex(sqlite3.DatabaseError, "malformed"):
+            self.check_scans(path)
+
+    def split(self, label, sql, source, replace=False):
+        def check(before, path, reference, torn=False):
+            if torn:
+                return self.check_torn_split(before, path)
+            self.check_scans(path)
+            added = len(before)//4096 + 1
+            after, pages = self.check_table(before, path, reference, split=True)
+            self.assertEqual(pages, {self.parent, *self.leaves.values()})
+            first, second, right = self.root_cells(after)
+            links = [int.from_bytes(c[:4], "big") for c in (first, second, right)]
+            # A split on the left inserts the new page between old children.
+            self.assertEqual(links, [8, 9, added] if source < 0 else [8, added, 9])
+            old, _ = self.root_cells(before, 1)
+            record = old[4:]
+            if replace:
+                # The opposite child supplies its last or first key.
+                donor = self.leaves[source]
+                pos = 408 if source < 0 else 0
+                offset, = unpack_from(">H", before, donor+8+2*pos)
+                at = donor + offset
+                record = before[at:at+1+before[at]]
+            self.assertEqual((first if source < 0 else second)[4:], record)
+            self.assertEqual(unpack_from(">B2xH", after, len(before)), (10, 204))
+
+        self.interrupt(label, sql, TABLES, check, recovered=self.check_scans, index_pages=4)
+        before = self.path.read_bytes()
+        steps = batches.complete(self.root, "rollback", ["update", sql])
+        self.assertEqual(steps[6:12], [f"write-{n}" for n in (1, 4, 7, 8, 9, 10)])
+        restoring = ["recover-locked", "verified"] + [f"undo-{n}" for n in (1, 4, 7, 8, 9)]
+        undo = restoring + ["undo-size", "undo-synced", "undo-delete", "recovered"]
+        self.assertEqual(steps[13:], undo)
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertFalse(self.log.exists())
+        # The appended page has no undo record. Even after restoring all
+        # old pages, the file is still too long until undo-size.
+        original = update.typed(self.path, TABLES)
+        for cut in undo:
+            with self.subTest(rollback=cut):
+                folder = update.batches_copy(self.root, label + "-" + cut)
+                batches.interrupt(folder, "rollback", ["update", sql], steps, cut)
+                path, log = folder / "transfer.db", folder / "transfer.db-journal"
+                image = path.read_bytes()
+                if cut in restoring:
+                    self.assertEqual(len(image), len(before) + 4096)
+                else:
+                    self.assertEqual(image, before)
+                if cut in undo[:-2]:
+                    replay = crash.replay(crash.journal_frame(image, log.read_bytes()))
+                    self.assertEqual(replay.returncode, 0, replay.stderr)
+                    self.assertEqual(replay.stdout, before)
+                else:
+                    self.assertFalse(log.exists())
+                self.assertEqual(update.typed(path, TABLES), original)
+                self.check_scans(path)
+                self.assertEqual(path.read_bytes(), before)
+
+    def test_remote_split(self):
+        # Repeat the third-divider move without freeing a slot in the
+        # middle leaf. The middle leaf must stay byte-identical.
+        def check(before, path, reference, torn=False):
+            if torn:
+                return self.check_torn_split(before, path)
+            self.check_scans(path)
+            after, pages = self.check_table(before, path, reference, split=True)
+            self.assertEqual(pages, {7*4096, 8*4096, 10*4096})
+            first, second, third, last = self.root_cells(before, 3)
+            new, moved, middle, replaced, right = self.root_cells(after, 4)
+            self.assertEqual((new[:4], moved[:4]), (first[:4], (13).to_bytes(4, "big")))
+            self.assertEqual((moved[4:], middle, right), (first[4:], second, last))
+            self.assertEqual(replaced[:4], third[:4])
+            self.assertEqual(unpack_from(">h", replaced, 10), (2224,))
+
+        for direction in ("ASC", "DESC"):
+            with self.subTest(direction=direction):
+                self.path.unlink(missing_ok=True)
+                sql = build_remote(self.path, direction, spare=False)
+                self.parent = 7*4096
+                self.interrupt(direction, sql, TABLES, check, recovered=self.check_scans, index_pages=4)
+
+    def test_split_refusals(self):
+        for vacuum in (True, False):
+            with self.subTest(vacuum=vacuum):
+                self.path.unlink(missing_ok=True)
+                sql = build_split(self.path, vacuum=vacuum)
+                with closing(sqlite3.connect(self.path)) as db:
+                    if not vacuum:
+                        db.executescript("CREATE TABLE retired(x); DROP TABLE retired;")
+                    self.assertEqual(db.execute("PRAGMA auto_vacuum").fetchone(), (2 if vacuum else 0,))
+                    self.assertEqual(db.execute("PRAGMA freelist_count").fetchone(), (0 if vacuum else 1,))
+                self.refuse(sql, "without free pages or auto-vacuum")
 
     def test_other_sibling(self):
         # Move nine bytes from the full left leaf into the full middle one.

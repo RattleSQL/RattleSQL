@@ -2,9 +2,10 @@
 
 - For [one indexed update](update.rt), compare every key and signed rowid with the table, including
   one real entry per root separator. DESC reverses only the column. Preserve the root on an ordinary crossing.
-  When balancing two leaves, count the promoted cell only in the parent. Keep both child links. Test both
-  directions in [test_index_update.py](../transactions/test_index_update.py) and
-  [test_index_cross.py](../transactions/test_index_cross.py).
+  For distant root edits remove the predecessor from its old leaf exactly once, even when that leaf
+  also absorbs a key. Charge both changed dividers to the parent. A split keeps the old left link and
+  redirects the next link or the rightmost pointer. Test both directions and the one-byte root miss in
+  [test_index_update.py](../transactions/test_index_update.py) and [test_index_cross.py](../transactions/test_index_cross.py).
 - Keep bound text and BLOB bytes owned by the statement. Compare only within a storage class under
   BINARY collation. Check index collation too. Reuse each spilled probe across both boundaries and
   output without weakening the repeated-page guard. Run `make bindings-test bindings-indexes`.

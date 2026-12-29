@@ -26,6 +26,11 @@ outside RattleSQL packages.
   against duplicate keys. Its cursor needs a pager. Our [tests](../../transactions/test_index_update.py)
   use SQLite to fragment pages and move a key through ties. The [crossing test](../../transactions/test_index_cross.py)
   keeps promoted entries in the root and packs only the two affected leaves.
+* [Interior deletion](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L7484-L7541)
+  takes the last logical entry of the left child to replace a key in the parent.
+  [RattleSQL](../../src/update.rt) keeps the child link and removes the donor once. When moving
+  into a full left child itself, the mirror operation takes the first entry of the right child.
+  [Tests](../../transactions/test_index_update.py) check the exact records and links in both directions.
 * [balance_non_root](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4230-L4440)
   gathers siblings with the intervening index record, removes its child pointer and accounts for slots
   as the divider moves. The upstream state machine also operates a pager and allocates pages.
@@ -33,6 +38,14 @@ outside RattleSQL packages.
   divider position, choosing the closest feasible one to preserve untouched children. The existing
   [commit path](../../transactions/src/update.rt) owns the journal. The [page-count regression](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/btree-interior-divider-page-size.sqltest#L3-L24)
   becomes a [4 KiB integer index](../../transactions/test_index_update.py) with an exact fit and a one-byte miss.
+* When the pair cannot fit, Turso [allocates through the pager](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4618-L4639),
+  [fixes the right link](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4710-L4734)
+  and [attaches the left page to the new divider](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4819-L4849).
+  [Our split](../../src/update.rt) keeps the old leaf on the left and appends a new right leaf.
+  It chooses the feasible pivot nearest the midpoint. Trying just one neighbor at a time
+  can [cost a page](../../docs/transactions.md#when-the-index-grows) when a larger group has space.
+  The [full-width test](../../transactions/test_split_chain.py) also overfills Turso's
+  [three-child window](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L3860-L3890) by one slot.
 * [Turso's coverage check](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L9214-L9254)
   counts every gap between disjoint spans. [check_space](../../src/tree.rt) uses a bitmap for the same total.
   In test_adjacent_fragments, SQLite leaves two adjacent two-byte gaps in both the table and the index.

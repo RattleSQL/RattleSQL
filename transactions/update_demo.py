@@ -22,6 +22,23 @@ READS = [
 MOVE = "UPDATE tasks SET priority=3 WHERE id=1"
 BACK = "UPDATE tasks SET priority=7 WHERE id=1"
 
+# Both full leaves lack two bytes for the incoming ten-byte entry.
+SPLIT = "UPDATE tasks SET priority=3773 WHERE id=2225"
+SPLIT_READS = [READS[0], (READS[1][0], (2225,)), (READS[2][0], (3773,)),
+               (READS[3][0], (7448,)), READS[4]]
+
+
+def build_split(path):
+    # Load before indexing so that SQLite promotes job 2225 to the root.
+    # Two leading leaves each hold 408 ten-byte entries and eight free bytes.
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""PRAGMA page_size=4096;
+            CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INTEGER NOT NULL, body TEXT);""")
+        db.executemany("INSERT INTO tasks VALUES(?,?,NULL)",
+                       ((1000+i, 3773+3*i) for i in range(1400)))
+        db.execute("CREATE INDEX queue ON tasks(priority)")
+        db.commit()
+
 
 def build(path):
     with closing(sqlite3.connect(path)) as db:
@@ -53,24 +70,24 @@ def counter(path):
     return int.from_bytes(path.read_bytes()[24:28], "big")
 
 
-def results(db):
+def results(db, reads):
     answers = []
-    for sql, params in READS:
+    for sql, params in reads:
         cursor = db.execute(sql, params)
         answers.append(([c[0] for c in cursor.description],
                         [[(type(v), v) for v in row] for row in cursor.fetchall()]))
     return answers
 
 
-def check(path, reference):
+def check(path, reference, reads=READS):
     import rattlesql
     with closing(sqlite3.connect(reference)) as db:
-        expected = results(db)
+        expected = results(db, reads)
     with closing(sqlite3.connect(path)) as db:
-        if results(db) != expected or db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+        if results(db, reads) != expected or db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise AssertionError("SQLite disagrees after update")
     with closing(rattlesql.connect(path)) as db:
-        if results(db) != expected:
+        if results(db, reads) != expected:
             raise AssertionError("SDK disagrees with SQLite")
 
 
@@ -119,33 +136,43 @@ def run(folder):
     memory(folder, path, reference)
 
 
-def full_leaf(folder):
+def full_leaf(folder, split=False):
     # Each timed edit starts from the same 1,100-job image. A reverse
     # edit would leave the destination with a different amount of space.
     path, reference = folder / "transfer.db", folder / "sqlite.db"
-    root = build_tree(path, "ASC", 1100, False)
+    if split:
+        build_split(path)
+        sql, reads = SPLIT, SPLIT_READS
+        pages = [1, 6, 7, 8, 10, 12]
+    else:
+        build_tree(path, "ASC", 1100, False)
+        sql, reads = MOVE, READS
+        pages = [1, 3, 8, 9, 10, 11]
     before = path.read_bytes()
     token = counter(path)
     reference.write_bytes(before)
-    check(path, reference)
+    check(path, reference, reads)
     with closing(sqlite3.connect(reference)) as db:
-        db.execute(MOVE)
+        db.execute(sql)
         db.commit()
+    reference_size = reference.stat().st_size
     times = []
     for _ in range(20):
         path.write_bytes(before)
         start = perf_counter_ns()
-        changed = experimental.update(path, MOVE, expected_counter=token, experimental=True)
+        changed = experimental.update(path, sql, expected_counter=token, experimental=True)
         times.append((perf_counter_ns() - start) / 1e6)
         after = path.read_bytes()
-        if not changed or len(after) != len(before) or counter(path) != token + 1:
-            raise AssertionError("expected one commit without a split")
-        pages = [1+i//4096 for i in range(0, len(before), 4096) if before[i:i+4096] != after[i:i+4096]]
-        if len(pages) != 6 or root not in pages:
-            raise AssertionError(f"expected redistribution through the root, changed {pages}")
-        check(path, reference)
-    print(f"Full leaf · 1,100 jobs · {len(before)} bytes · changed pages {pages}")
-    print(f"{len(times)} fresh copies · {(len(times)+1)*len(READS)} SDK reads agreed with SQLite")
+        size = len(before) + (4096 if split else 0)
+        if not changed or len(after) != size or counter(path) != token + 1:
+            raise AssertionError("unexpected commit size or change counter")
+        writes = [1+i//4096 for i in range(0, size, 4096) if before[i:i+4096] != after[i:i+4096]]
+        if writes != pages:
+            raise AssertionError(f"expected writes to {pages}, changed {writes}")
+        check(path, reference, reads)
+    label = "Split · 1,400 jobs" if split else "Full leaf · 1,100 jobs"
+    print(f"{label} · {len(before)} → {size} bytes · SQLite {reference_size} bytes · changed pages {pages}")
+    print(f"{len(times)} fresh copies · {(len(times)+1)*len(reads)} SDK reads agreed with SQLite")
     print(f"Commit including child startup · median {median(times):.2f} ms · p95 {sorted(times)[18]:.2f} ms")
 
 
@@ -154,3 +181,5 @@ if __name__ == "__main__":
         run(Path(tmp))
     with TemporaryDirectory(prefix="rattlesql-full-leaf-") as tmp:
         full_leaf(Path(tmp))
+    with TemporaryDirectory(prefix="rattlesql-split-") as tmp:
+        full_leaf(Path(tmp), split=True)
