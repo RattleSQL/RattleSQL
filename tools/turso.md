@@ -19,6 +19,9 @@
   after its `-record` command. Distinguish invalid starting and ending offsets in FRAME_ERRORS.
   Keep expected errors outside the score. Fetch every SQLite row to catch a late failure, require
   the expected SQLite diagnostic and reject partial CLI output even if an error follows.
+- `make turso-extra` compares the same typed rows against the pinned wheel. Keep SQL errors distinct from
+  different rows. A partial answer must stop the comparison. Test test_turso_fetch_errors offline.
+  Review `tools/turso_extra.py --verbose` on both SQLite versions before updating the reported JSON counts.
 - `turso.py` verifies pinned excerpts without running upstream code. Keep that network check optional.
   For `make turso-compare`, pin the wheel separately from the SQL sample. Pass only disposable copies
   to the isolated worker. Even opening a database can change its journal mode. Check test_dialect,

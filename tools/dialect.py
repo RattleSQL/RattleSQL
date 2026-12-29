@@ -91,13 +91,8 @@ def refused(result):
             and bool(result.stderr.removeprefix("rattlesql: ").strip()))
 
 
-def compare(result, expected, sql):
-    if refused(result):
-        return None
-    result.check_returncode()
-    if result.stderr:
-        raise ValueError("unexpected diagnostics")
-    actual = [tuple(field(x) for x in json.loads(line)) for line in result.stdout.splitlines()]
+def compare_rows(rows, expected, sql):
+    actual = [tuple(field(x) for x in row) for row in rows]
     wanted = [tuple(field(x) for x in row) for row in expected]
     if actual == wanted:
         return "match"
@@ -105,7 +100,19 @@ def compare(result, expected, sql):
     # or a quoted "limit" keeps the strict comparison. Never ignore duplicates.
     if not re.search(r"(?i)\b(order|limit|offset)\b", sql) and Counter(actual) == Counter(wanted):
         return "different order"
-    raise ValueError("different rows, types or order")
+    return "different result"
+
+
+def compare(result, expected, sql):
+    if refused(result):
+        return None
+    result.check_returncode()
+    if result.stderr:
+        raise ValueError("unexpected diagnostics")
+    status = compare_rows(map(json.loads, result.stdout.splitlines()), expected, sql)
+    if status == "different result":
+        raise ValueError("different rows, types or order")
+    return status
 
 
 def run_query(oracle, path, suite, name, sql):
@@ -113,6 +120,10 @@ def run_query(oracle, path, suite, name, sql):
         expected = oracle.execute(sql).fetchall()
     except sqlite3.Error as exc:
         raise ValueError(f"SQLite {sqlite3.sqlite_version} cannot run {suite}/{name}") from exc
+    return check_cli(path, suite, name, sql, expected)
+
+
+def check_cli(path, suite, name, sql, expected):
     result = subprocess.run([BINARY, path, sql], capture_output=True, text=True, timeout=10)
     try:
         matched = compare(result, expected, sql)

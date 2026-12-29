@@ -39,12 +39,16 @@ def field(value):
 answers = []
 with closing(turso.connect("copy.db")) as db:
     for name, sql, params in json.load(sys.stdin):
+        rows = []
         try:
             cursor = db.execute(sql, params)
+            for row in cursor:
+                rows.append([field(x) for x in row])
         except turso.DatabaseError as exc:
+            if rows:
+                raise ValueError(f"partial result for {name}") from exc
             answers.append([name, str(exc)])
             continue
-        rows = [[field(x) for x in row] for row in cursor.fetchall()]
         answers.append([name, [col[0] for col in cursor.description], rows])
 json.dump(answers, sys.stdout, allow_nan=False)
 """
@@ -1252,13 +1256,17 @@ def sample(wheel, path):
     print(f"  refused    {REFUSAL[0]} · {REFUSAL[1]}")
 
 
-def run(app, env):
-    import catalogue
-    import workloads
+def pinned_wheel():
     if (sys.platform != "linux" or platform.machine() != "x86_64"
             or sys.implementation.name != "cpython" or sys.version_info < (3, 10)):
         raise RuntimeError("the pinned wheel requires Linux x86-64 and CPython 3.10+")
-    wheel = corpus.source(WHEEL, DIGEST, origin="https://files.pythonhosted.org/packages/")
+    return corpus.source(WHEEL, DIGEST, origin="https://files.pythonhosted.org/packages/")
+
+
+def run(app, env):
+    import catalogue
+    import workloads
+    wheel = pinned_wheel()
     node = consumer(app, env)
     print(f"SQLite {sqlite3.sqlite_version} · RattleSQL CLI, Python and Node · pyturso {VERSION}", flush=True)
     # Keep the original window sample and its row count independently reproducible.

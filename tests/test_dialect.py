@@ -1,5 +1,6 @@
 """The coverage report must fail on wrong answers, even after partial output."""
 from contextlib import closing
+from functools import partial
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -144,6 +145,23 @@ expect {
                 turso_compare.replay(wheel, image, [("one", "SELECT * FROM t", [])])
             self.assertFalse(copies[0].parent.exists())
             self.assertEqual(snapshot.read_bytes(), image)
+
+    def test_turso_fetch_errors(self):
+        # Exercise the worker offline with a DB-API cursor. SQLite steps
+        # to the next row before handing the current one to Python.
+        with TemporaryDirectory() as tmp:
+            wheel = Path(tmp) / "cursor.zip"
+            with turso_compare.ZipFile(wheel, "w") as package:
+                package.writestr("turso.py", "from sqlite3 import DatabaseError, connect")
+            bad = "SELECT abs(-9223372036854775808)"
+            with patch.object(subprocess, "run", partial(subprocess.run, stderr=subprocess.PIPE)):
+                cases = [("early", "SELECT 1 UNION ALL " + bad, []), ("next", "SELECT 2 AS v", [])]
+                self.assertEqual(turso_compare.replay(wheel, b"", cases),
+                                 [["early", "integer overflow"], ["next", ["v"], [[2]]]])
+                cases = [("late", "SELECT 1 UNION ALL SELECT 2 UNION ALL " + bad, [])]
+                with self.assertRaises(subprocess.CalledProcessError) as failure:
+                    turso_compare.replay(wheel, b"", cases)
+                self.assertIn("partial result for late", failure.exception.stderr)
 
     def test_comparison(self):
         result = subprocess.CompletedProcess([], 0, '[1,{"hex":"ff"}]\n', "")

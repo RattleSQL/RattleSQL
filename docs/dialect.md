@@ -823,6 +823,24 @@ These cases exercise different features from the first sample. Keep the two scor
 | Window functions | 32 | 37 |
 | JSON | 330 | 470 |
 
+Run `make turso-extra` on Linux x86-64 with CPython 3.10+ and SQLite 3.46+
+with JSON. The [runner](../tools/turso_extra.py) gives pyturso 0.8.4 its own
+copy of the same file. It compares typed rows with SQLite. This sample
+excludes column names. A failure after returning a row stops the run.
+
+| SQLite reference | Engine | Same rows in order | Different result | Error or refusal |
+| --- | --- | ---: | ---: | ---: |
+| 3.53.1 | RattleSQL checked CLI | 422 | 0 | 146 |
+| 3.53.1 | pyturso 0.8.4 | 527 | 22 | 19 |
+| 3.46.1 | RattleSQL checked CLI | 422 | 0 | 146 |
+| 3.46.1 | pyturso 0.8.4 | 531 | 18 | 19 |
+
+All of Turso's differences and errors were in JSON. Six cases changed
+outcome between SQLite versions. Turso matched 3.53.1 on `json_extract_quote`
+and matched 3.46.1 on five integer overflow cases. RattleSQL refused all six.
+To inspect individual cases after the build, run
+`RATTLESQL_BIN=bazel-bin/rattlesql python3 tools/turso_extra.py --verbose`.
+
 The [window argument](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/window/default.sqltest#L764)
 test sums `price BETWEEN 1 AND 50`. On our snapshot four of eleven products
 qualify, so SQLite and RattleSQL return 4 on every row. The upstream example

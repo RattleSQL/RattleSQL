@@ -482,6 +482,8 @@
       <p>RattleSQL matched SQLite on <strong>450 parameterized queries</strong>.
         Turso 0.8.4 matched 448. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>
+      <p>The result changes on a <a href="#extra">separate sample</a> with 470 JSON queries.
+        Turso matched SQLite 3.53.1 on 527 of 568 reads. RattleSQL matched 422 and refused 146.</p>
       <p>All three agreed on 13,411 rows. Drop the <a href="#parentheses">parentheses</a>,
         check the <a href="#queue">issue queue</a> or pick a <a href="#radio">radio slot</a>.
         Compare <a href="#rates">recordings</a>, <a href="#title-sets">title tracks</a>,
@@ -1466,6 +1468,7 @@ WHERE time('not a time');</pre>
         <details id="extra">
           <summary>Second sample <span id="extra-count"></span></summary>
           <p>470 of these 568 queries test JSON. The rest cover expressions and window functions.
+            Against SQLite 3.53.1, Turso 0.8.4 matched 527, returned different rows on 22 and reported 19 errors.
             <a href="#discs">Try</a> a nested track lookup or <a href="#playlist-cuts">remove</a> two songs.
             <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/dialect.md#second-sample">Method</a></p>
           <div id="more-suites"></div>
