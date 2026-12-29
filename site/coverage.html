@@ -26,20 +26,41 @@
     th, td { padding: .48rem .45rem; border-bottom: 1px solid var(--line); text-align: left; overflow-wrap: anywhere; }
     th { color: var(--orange); font: 500 .78rem var(--mono); }
     td:first-child { font-variant-numeric: tabular-nums; }
-    #full-leaf { max-width: 52rem; border-bottom: 1px solid var(--line); }
-    #full-leaf summary { font-size: 1.2rem; color: var(--cream); }
-    #full-leaf summary::marker { color: var(--orange); }
-    #full-leaf fieldset { display: grid; grid-template-columns: repeat(8, 1fr); padding: .3rem; border-radius: .7rem; }
-    #full-leaf label { text-align: center; padding-inline: .1rem; }
-    #full-leaf input:focus-visible + label { outline-offset: 1px; }
+    .page-replay { max-width: 52rem; }
+    #index-split { border-bottom: 1px solid var(--line); }
+    .page-replay summary { font-size: 1.2rem; color: var(--cream); }
+    .page-replay summary::marker { color: var(--orange); }
+    .page-replay fieldset { display: grid; grid-template-columns: repeat(8, 1fr); padding: .3rem; border-radius: .7rem; }
+    .page-replay label { text-align: center; padding-inline: .1rem; }
+    .page-replay input:focus-visible + label { outline-offset: 1px; }
     #full-leaf dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: .8rem; }
     #full-leaf dt { color: #b3bbd7; font-size: .88rem; }
     #full-leaf dd { margin: 0; font: 600 1.9rem/1.35 Space, sans-serif; color: var(--cream); }
     #full-leaf .extra { color: var(--orange); }
     #full-leaf #job-recovered { color: #80e6c7; }
+    #split-bars { margin: 1.4rem 0; }
+    #split-bars div { display: grid; grid-template-columns: 11.5rem 1fr; align-items: center;
+      margin: .65rem 0; color: var(--cream); }
+    #split-bars div:nth-child(2) { color: var(--orange); }
+    #split-bars div:last-child, #split-result { color: #80e6c7; }
+    #split-bars dt, #split-bars dd { font: 550 1rem Space, sans-serif; }
+    #split-bars dd { margin: 0; display: flex; gap: 1rem; align-items: center; }
+    #split-bars strong { width: 4.5rem; text-align: right; }
+    #split-bars span { flex: 1; display: flex; gap: clamp(2px, .45vw, 5px); }
+    #split-bars i { flex: 1; text-align: center; background: #202c50; color: #c3cce5;
+      border-radius: .22rem; font: 500 .78rem/1.75rem var(--mono); }
+    #split-bars i:last-child { color: var(--ink); background: var(--cream); font-weight: bold; }
+    #split-pages i:last-child { background: var(--orange); }
+    #split-recovered i:last-child { background: #80e6c7; }
+    #split-bars i.missing { background: none; border: 1px dashed #65739c; }
+    #split-note { margin-bottom: .85rem; }
+    #split-result { font: 600 1.3rem Space, sans-serif; }
     @media (max-width: 630px) {
-      #full-leaf fieldset { grid-template-columns: repeat(4, 1fr); }
+      .page-replay fieldset { grid-template-columns: repeat(4, 1fr); }
       #full-leaf dl { grid-template-columns: repeat(2, 1fr); }
+      #split-bars div { display: block; position: relative; }
+      #split-bars dd { display: block; margin-top: .35rem; }
+      #split-bars strong { position: absolute; right: 0; top: 0; }
     }
     #engines { margin-top: 2rem; }
     #engines table { max-width: 44rem; }
@@ -453,7 +474,7 @@
       <p>Each release runs the same 24 queries on one sample database. A filled square means the values, types and row order matched SQLite. An empty square means the reader refused the query.</p>
       <p>v0.3.1 also has a separate <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.3.1/docs/update.md">queue demo</a>.
         Move one job in a throwaway SQLite file, then check both the table and its index.</p>
-      <details id="full-leaf">
+      <details id="full-leaf" class="page-replay">
         <summary>How did 1,100 jobs become 1,101 index entries?</summary>
         <p>On main, the experimental writer moves job 1 from priority 7 to 3.
           The new entry needs seven bytes. Only six are free, so a neighboring page takes another key.</p>
@@ -472,6 +493,25 @@
           </div>
         </div>
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#when-a-leaf-is-full">Check all 15 crash stops</a>
+      </details>
+      <details id="index-split" class="page-replay">
+        <summary>Can a new page disappear after a sync?</summary>
+        <p>The experimental writer on main splits a full index page, adding 4 KiB to the file.
+          SQLite fits the same edit into the original <span id="split-size">11</span> pages.</p>
+        <div id="split-replay" hidden>
+          <p id="split-edit"></p>
+          <fieldset><legend>Stop the writer after</legend></fieldset>
+          <div aria-live="polite" aria-atomic="true">
+            <dl id="split-bars">
+              <div><dt>File header</dt><dd id="split-header"></dd></div>
+              <div><dt>File at stop</dt><dd id="split-pages"></dd></div>
+              <div><dt>After SQLite reopens</dt><dd id="split-recovered"></dd></div>
+            </dl>
+            <p id="split-result"></p>
+            <p id="split-note"></p>
+          </div>
+        </div>
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#when-the-index-grows">See how the index grows</a>
       </details>
       <div class="scores" aria-label="Matches out of 24 reads">
         <div><span>v0.1.0</span><div class="cells" aria-hidden="true"></div><strong>1 / 24</strong></div>
@@ -508,9 +548,9 @@
         v0.1.0 matched SQLite once, v0.2.0 matched 15 times and <a href="#releases">v0.2.1 through v0.3.1 matched all 24</a>.
         The last gap was <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#recursive-integer-series">an integer series</a>.</p>
       <p>What did SQLAlchemy, Django and Wagtail ask SQLite to do?
-        On main, 6,818 of 9,439 SELECTs matched SQLite. That includes all 202 SQLAlchemy table lookups
-        that use a literal underscore in <code>NOT LIKE</code>. No completed comparison differed.
-        The other 2,621 SELECTs could not be compared.
+        On main, 6,932 of 9,439 SELECTs matched SQLite. Joining the results of subqueries added
+        114 SQLAlchemy matches, including all 12 queries shaped like the keyword lookup for an order.
+        No completed comparison differed. The other 2,507 SELECTs could not be compared.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md">See which queries stopped where</a>.</p>
       <p>RattleSQL matched SQLite on <strong>450 parameterized queries</strong>.
         Turso 0.8.4 matched 448. The two differences involve

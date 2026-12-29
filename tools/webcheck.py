@@ -300,6 +300,37 @@ def full_leaf(page, url):
     assert not page.is_visible("#job-replay")
 
 
+def index_split(page, url):
+    replay = url + "coverage.html"
+    data = json.loads((SITE / "split.json").read_text())
+    visit(page, replay + "#index-split", "#index-split[open] #split-replay")
+    assert page.is_checked("#split-synced")
+    assert page.inner_text("#split-size") == str(data["sqlitePages"])
+    assert f"{data['jobs']:,}" in page.inner_text("#split-edit")
+    assert str(data["job"]) in page.inner_text("#split-edit")
+    for i, stop in enumerate(data["stops"]):
+        if i == 0:
+            press(page, "#split-write-1", "Space")
+        else:
+            press(page, "#index-split input:checked", "ArrowRight")
+        assert page.is_checked("#split-" + stop["step"])
+        assert page.url == replay + "?cut=" + stop["step"] + "#index-split"
+        counts = [stop[key] for key in ("header", "pages", "recoveredPages")]
+        assert page.locator("#split-bars strong").all_text_contents() == [f"{n} pages" for n in counts]
+        for row, count in zip(page.locator("#split-bars dd").all(), counts, strict=True):
+            assert row.locator("i").all_text_contents() == [
+                str(n) if n <= count else "" for n in range(1, stop["header"] + 1)]
+        assert f"{stop['priority']:,}" in page.inner_text("#split-result")
+        assert page.inner_text("#split-note")
+    page.reload(wait_until="domcontentloaded")
+    page.locator("#index-split[open] #split-commit:checked").wait_for(state="attached")
+    assert f"{data['stops'][-1]['priority']:,}" in page.inner_text("#split-result")
+    # Both replays accept ?cut=commit. Only the targeted one should change.
+    assert page.is_checked("#job-write-10")
+    press(page, "#index-split summary")
+    assert not page.is_visible("#split-replay")
+
+
 def check_resume(page, url):
     run = json.loads((SITE / "imports.json").read_text())["resume"]
     visit(page, url + "coverage.html#engines", '#engines[open] a[href="#resume"]')
@@ -1376,7 +1407,7 @@ def main():
         raise SystemExit("Run without -O to check assertions")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true", help="check rattlesql.dev after Pages deploys")
-    parser.add_argument("--releases", action="store_true", help="check the status table and release replay only")
+    parser.add_argument("--releases", action="store_true", help="check the status table, releases and queue replays")
     args = parser.parse_args()
     with serve(args.live) as url, sync_playwright() as api:
         if args.live:
@@ -1393,6 +1424,7 @@ def main():
             progress(page, url)
             release_replay(page, url)
             full_leaf(page, url)
+            index_split(page, url)
             if not args.releases:
                 transfer(page, url)
                 flight(page, url)
@@ -1400,7 +1432,7 @@ def main():
                 previous_demos(page, url)
                 coverage(page, url)
             assert not errors, errors
-            checks = "progress and releases" if args.releases else "all website checks"
+            checks = "progress, releases and queue replays" if args.releases else "all website checks"
             print(f"{width}px · {checks} passed", flush=True)
             page.close()
         if not args.releases:

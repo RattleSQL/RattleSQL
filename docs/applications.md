@@ -1,9 +1,9 @@
 # What did three Python projects ask SQLite to do?
 
-SQLAlchemy lists application tables by excluding names that start with
-`sqlite_`. RattleSQL now matches SQLite on **all 202 executions** of this
-query shape. The [previous build](https://github.com/RattleSQL/RattleSQL/tree/0e84d11854261f3bbce3333bc26905bc769bb753714789d4b44db776619493c2)
-refused all 202.
+RattleSQL matched SQLite on **114 more SQLAlchemy SELECTs** in a
+2,336-query run on main. Twelve share the shape of the query for
+[keywords on items in one order](#loading-keywords-for-an-order).
+The reader can join tables inside a subquery before joining its result to other tables.
 
 SQLite supplied every answer to the applications. On a private copy of
 each database, [shadow mode](../bindings/README.md#shadow-mode) checked
@@ -14,7 +14,10 @@ the tests below.
 
 ## Which tables belong to the application?
 
-SQLAlchemy's SQLite dialect uses this form to list application tables.
+SQLAlchemy lists application tables by excluding names that start with
+`sqlite_`. All 202 executions of this query shape match. The
+[build before LIKE escapes](https://github.com/RattleSQL/RattleSQL/tree/0e84d11854261f3bbce3333bc26905bc769bb753714789d4b44db776619493c2)
+refused all 202.
 
 ```sql
 SELECT name FROM sqlite_master
@@ -48,9 +51,46 @@ in its original slot. The change covers a bare parameter and a column
 with `=` or `==` in a filter.
 
 In the [v0.3.1 run](release.md), the same masked shape appeared 274 times
-and every execution was refused. In the [previous build](https://github.com/RattleSQL/RattleSQL/tree/0e84d11854261f3bbce3333bc26905bc769bb753714789d4b44db776619493c2),
+and every execution was refused. In the [build before LIKE escapes](https://github.com/RattleSQL/RattleSQL/tree/0e84d11854261f3bbce3333bc26905bc769bb753714789d4b44db776619493c2),
 all 348 executions matched. Execution counts vary even with the same test
 IDs, so compare outcomes for individual shapes as well as the totals.
+
+## Loading keywords for an order
+
+A second SQLAlchemy loader needs four tables. First find the items in an
+order, then follow each item's links to its keywords. Try this shortened
+form with the [test fixture](../tests/test_join.py).
+
+```sql
+SELECT t.id AS tag, t.name AS label, q.k AS item
+FROM (
+    SELECT i.id AS k FROM items i, orders o
+    WHERE ? = o.owner AND i.id = o.item
+) AS q
+JOIN links l ON q.k = l.item
+JOIN tags t ON t.id = l.tag
+ORDER BY t.id;
+```
+
+All 12 executions of this shape now match. Bind 7 in the test. The order
+contains item 10 twice and that item links to tag 2 twice. All four copies of the pair survive. The subquery exposes only
+`k`. Each of the four tables takes one page visit on this fixture.
+The [progress test](../bindings/test_progress.py) checks cancellation
+across the inner and outer scans on larger tables.
+
+A different loader orders by item ID alone. Our first attempt produced
+six differences. The rows and types agreed but three purchases of one
+item came back in order 1, 3, 2. SQLite visited the link table first and
+returned 1, 2, 3. For an inner join on a declared primary key that aliases
+the rowid, the [reader](../src/join.rt) can now look up matches in the
+smaller joined result as it reads the links. That preserves the observed
+order here, even with LIMIT and OFFSET. SQL leaves ties unspecified.
+To require a particular order, sort by item ID and then by purchase ID.
+
+In the [Python tests](../bindings/test_parameters.py), `test_join_prefix_pages`
+compares 864 paginated queries with SQLite across 24 generated databases.
+It varies the number of links on each side, NULLs, repeated keys and ON
+filters. A total order lets the test check which rows survive pagination.
 
 ## Same tests, two drivers
 
@@ -66,21 +106,21 @@ on all three projects.
 | [Django 6.0.11](../tools/django-shadow.lock) | basic, lookup, aggregation, expressions, queries | 1,008 | 30 | 3 |
 | [Wagtail 8.1.1](../tools/wagtail-shadow.lock) | Page querysets, collections, locales and revisions with Django 6.0.11 | 127 | 0 | 0 |
 
-In one run **6,818 of 9,439 SELECTs matched**. None of the completed
-comparisons differed. The remaining 2,621 couldn't be compared. A passing
+In one run **6,932 of 9,439 SELECTs matched**. None of the completed
+comparisons differed. The remaining 2,507 couldn't be compared. A passing
 upstream test can include many refusals or never execute a SELECT.
 
-The previous build matched 6,576 on the same number of SELECTs. All 57
-masked shapes whose outcomes changed contained `ESCAPE`. SQLAlchemy gained
-202 matches, Django two and Wagtail 38. Some SELECTs that made it past
-the parser still lacked a comparable result, for example when Python
-converted a value or the caller stopped fetching rows.
+The [previous build](https://github.com/RattleSQL/RattleSQL/tree/219f120f7a8ecb64e43bd0a0d3e5d275c89c58443925b0adeeff1d38a2531e33)
+matched 6,818 on the same number of SELECTs. SQLAlchemy gained 114 matches
+across 51 masked shapes. In 50 of those, every execution went from refused
+to matched. The other shape still includes refusals. The Django and Wagtail
+shape counts and outcomes were unchanged.
 
 | Outcome | SQLAlchemy | Django | Wagtail | With Python functions |
 | --- | ---: | ---: | ---: | ---: |
-| Matched | 2,002 | 665 | 4,151 | 0 |
+| Matched | 2,116 | 665 | 4,151 | 0 |
 | Different | 0 | 0 | 0 | 0 |
-| Native SQL refusal | 286 | 385 | 80 | 174 |
+| Native SQL refusal | 172 | 385 | 80 | 174 |
 | Native bind refusal | 4 | 21 | 2 | 9 |
 | Python conversion | 0 | 248 | 659 | 0 |
 | Cursor left undrained | 44 | 216 | 409 | 0 |
@@ -104,16 +144,16 @@ can fall into the same row. A shape alone doesn't identify the missing feature.
 
 | Shape | SQLAlchemy | Django | Wagtail |
 | --- | ---: | ---: | ---: |
-| Three columns, comma join in a subquery, two more joins and a sort | 12 | 0 | 0 |
 | Four columns, inner join and nested NOT EXISTS | 0 | 0 | 8 |
-| Three columns, equality and a long IN list | 0 | 0 | 8 |
-| Six columns, joined subquery and another join, sorted | 8 | 0 | 0 |
-| Two columns, inner join and a long IN list | 0 | 0 | 8 |
+| Three columns, equality and an IN list of 164 | 0 | 0 | 8 |
+| Two columns, inner join and an IN list of 164 | 0 | 0 | 8 |
 | Five columns, lower bounds joined by OR, sorted with LIMIT | 0 | 7 | 0 |
 | Five columns, upper bounds joined by OR, reverse sort with LIMIT | 0 | 6 | 0 |
-| Three columns, simple subquery and three joins, sorted | 6 | 0 | 0 |
-| Three columns, simple subquery and two joins, sorted | 6 | 0 | 0 |
-| Three columns, filtered join in a subquery and three more joins | 6 | 0 | 0 |
+| Two columns, NOT EXISTS with equality and LIMIT | 0 | 5 | 0 |
+| Two columns and COUNT, grouped by many columns | 0 | 0 | 5 |
+| Two distinct columns, NOT EXISTS with LIMIT, sorted | 0 | 5 | 0 |
+| Twelve columns, left join and IN over a joined subquery | 0 | 0 | 4 |
+| Twelve columns and a single column as the filter | 0 | 0 | 4 |
 
 ## Repeat before a release
 
@@ -135,5 +175,5 @@ from the current run before taking the top ten. It fails on a different
 answer, a changed test outcome or a project with no completed matches.
 
 Measured on 2026-12-29 with Python 3.12.16, SQLite 3.40.1 and the native
-reader with [LIKE escapes](https://github.com/RattleSQL/RattleSQL/tree/b014b914d00fd8bdc64759d899d559285f5194e7639dcbc88ed112069b38bc9b)
-(SHA-256 `ec0b774a0f23f9d686c7d9fceaa96540503e29214afd72bb0e770deb772c07d2`).
+reader with [joined subqueries](https://github.com/RattleSQL/RattleSQL/tree/9061a7fcdaf16d5dfb813ce884c1ead6d8ab301914555e1fb97de607b57f4273)
+(SHA-256 `41f11d24479cbf2335d69a46a4178679c1720bd89952d6fd782e996308d234ab`).

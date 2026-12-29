@@ -26,7 +26,7 @@
   five bytes of the frame and the optional zero in the recording. Earlier free space can vary by SQLite version.
   Keep the decoder witnesses in sync with [the website](../site/index.html) and the proof documentation.
 - `webcheck.py` checks keyboard interaction, narrow screens and shareable replay URLs with Playwright.
-  Keep it optional. Use `--releases` to focus on the status table and release replay. Test local files first.
+  Keep it optional. Use `--releases` for status, releases and both queue replays. Test local files first.
   After Pages deploys, run with `--live` to compare the public bytes against tracked site files before
   replaying the demos. Never request untracked paths.
   Read expected balances from the recorded executions and check the address after each state change.
