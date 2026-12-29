@@ -82,8 +82,9 @@ For an indexed field use one ordinary, non-unique, single-column BINARY
 index, schema format 4, integer affinity and all integer keys. The v0.3.1
 preview requires a single index leaf. A build from main also handles
 [a root over multiple leaves](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#moving-an-indexed-key).
-The replacement may move between leaves if the old leaf stays nonempty
-and the new one has room. Keys stored in the root cannot move.
+A key in the root can stay there or trade places with a key in either adjacent leaf.
+A full leaf can share entries with one neighbor. Both leaves must stay nonempty.
+The preview cannot add pages or move a root key past another root key.
 
 The writer scans the table to verify the entire index. Constraints,
 triggers, expressions, overflow and other index definitions can block an edit.

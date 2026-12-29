@@ -56,6 +56,19 @@ pub fn midpoint(low: usize, high: usize) -> usize
     if low < high { low + (high - low) / 2 } else { low }
 }
 
+// Two 4096-byte index leaves share one real separator in their parent.
+// Left, right and other include their slot bytes, excluding page headers.
+// The promoted cell needs a slot and a child pointer only in the parent.
+#[total]
+pub fn index_partition(left: usize, right: usize, other: usize, cell: usize) -> bool
+    ensures leaves { result ≡ true → (8 + left ≤ 4096) × (8 + right ≤ 4096) }
+    ensures parent { result ≡ true → 12 + other + 2 + 4 + cell ≤ 4096 }
+    ensures fits { 8 + left ≤ 4096 → 8 + right ≤ 4096 → 12 + other + 2 + 4 + cell ≤ 4096 → result ≡ true }
+{
+    if left > 4088 || right > 4088 || other > 4078 { return false; }
+    cell <= 4078 - other
+}
+
 // Binding input. The contract adds in natural numbers, even when start
 // and count would overflow a machine word. A valid empty value succeeds.
 #[total]

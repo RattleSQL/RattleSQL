@@ -26,6 +26,13 @@ outside RattleSQL packages.
   against duplicate keys. Its cursor needs a pager. Our [tests](../../transactions/test_index_update.py)
   use SQLite to fragment pages and move a key through ties. The [crossing test](../../transactions/test_index_cross.py)
   keeps promoted entries in the root and packs only the two affected leaves.
+* [balance_non_root](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4230-L4440)
+  gathers siblings with the intervening index record, removes its child pointer and accounts for slots
+  as the divider moves. The upstream state machine also operates a pager and allocates pages.
+  [Our planner](../../src/update.rt) applies that algorithm to two leaves in memory. It tries each
+  divider position, choosing the closest feasible one to preserve untouched children. The existing
+  [commit path](../../transactions/src/update.rt) owns the journal. The [page-count regression](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/btree-interior-divider-page-size.sqltest#L3-L24)
+  becomes a [4 KiB integer index](../../transactions/test_index_update.py) with an exact fit and a one-byte miss.
 * [Turso's coverage check](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L9214-L9254)
   counts every gap between disjoint spans. [check_space](../../src/tree.rt) uses a bitmap for the same total.
   In test_adjacent_fragments, SQLite leaves two adjacent two-byte gaps in both the table and the index.

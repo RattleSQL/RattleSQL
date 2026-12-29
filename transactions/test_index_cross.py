@@ -12,7 +12,7 @@ import update_demo
 
 def build(path, direction="ASC", *, count=1100, free=True):
     # CREATE INDEX after loading keeps both outer children after the table.
-    # Leave a tie at the destination and a middle child that must not change.
+    # With free space, the destination has a tie and the middle child stays intact.
     with closing(sqlite3.connect(path)) as db:
         db.executescript("""PRAGMA page_size=4096;
             CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INTEGER NOT NULL, body TEXT);""")
@@ -160,17 +160,45 @@ class CrossIndex(update.UpdateCase):
                     self.assertEqual(scans(self.path), [expected, expected], (order, index_first, step, sql))
                     with closing(sqlite3.connect(self.path)) as db:
                         self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
-                self.assertEqual(writes, {3, 4})
+                self.assertTrue({3, 4} <= writes <= {3, 4, 5, 6}, writes)
+
+    def test_redistribute_with_third_leaf(self):
+        # The new entry needs seven bytes including its slot. The destination
+        # lacks one byte. Only the middle leaf can take the demoted separator.
+        _, table, first, last = build(self.path, free=False)
+        image = self.path.read_bytes()
+        leaf = image[(first-1)*4096:first*4096]
+        self.assertEqual(int.from_bytes(leaf[5:7], "big") - 8 - 2*cells(leaf), 6)
+        parent, middle = first-1, first+1
+        self.assertEqual(last, middle+1)
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT rootpage FROM sqlite_schema WHERE name='queue'").fetchone(), (parent,))
+
+        def check(before, path, reference, torn=False):
+            after = path.read_bytes()
+            self.assertEqual(len(after), len(before))
+            pages = [1+i//4096 for i in range(0, len(before), 4096) if before[i:i+4096] != after[i:i+4096]]
+            index, rows = scans(path)
+            if torn:
+                self.assertNotEqual(index, rows)
+                self.assertEqual([p for p, i in index if i == 1], [7] if first not in pages else [3, 7])
+                self.assertEqual(len(index), len(rows) + (middle in pages))
+                return
+            self.assertEqual(pages, [1, table, parent, first, middle, last])
+            copy = self.root / "reference.db"
+            copy.write_bytes(reference)
+            self.assertEqual(update.typed(path, ("tasks",)), update.typed(copy, ("tasks",)))
+            self.assertEqual(index, rows)
+            for n, delta in ((parent, 0), (first, 0), (middle, 1), (last, -1)):
+                span = slice((n-1)*4096, n*4096)
+                self.assertEqual(cells(after[span]), cells(before[span]) + delta)
+
+        self.interrupt("third", update_demo.MOVE, ("tasks",), check, recovered=self.recovered, index_pages=4)
 
     def test_boundaries(self):
-        # The new entry occupies seven bytes including the cell pointer.
-        _, _, first, _ = build(self.path, free=False)
-        leaf = self.path.read_bytes()[(first-1)*4096:first*4096]
-        self.assertEqual(int.from_bytes(leaf[5:7], "big") - 8 - 2*cells(leaf), 6)
-        self.refuse(update_demo.MOVE, "the index move would split a leaf")
         for count in (469, 470):
             with self.subTest(count=count):
-                self.path.unlink()
+                self.path.unlink(missing_ok=True)
                 self.direction = "ASC"
                 self.pages = build(self.path, count=count, free=False)
                 last = self.pages[-1]

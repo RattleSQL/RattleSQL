@@ -70,7 +70,7 @@ SQLite created and relies on SQLite for recovery. The released CLI and bindings 
 | Can each engine undo the other’s writes? | [Kill SQLite](#kill-sqlite-instead) and [interrupt recovery](#a-second-crash-during-recovery) |
 | Can we edit a file that SQLite made? | [Changing the length of a note](#changing-a-file-that-sqlite-made) |
 | Do old and new transactions mix? | [51,200 restarts](#100-seeds) and [alternating commits](#taking-turns-with-sqlite) |
-| Does an error mean rollback? | [164 syscall failures](#failed-system-calls) and [the lost reply](#the-lost-reply) |
+| Does an error mean rollback? | [260 syscall failures](#failed-system-calls) and [the lost reply](#the-lost-reply) |
 | Can a valid file lose data? | [Missing page](#the-missing-page) and [short writes](#short-writes) |
 | What does the proof assume? | [Byte model](#what-the-checker-establishes) and [898 simulated power cuts](#power-loss-model) |
 | Is the order of writes and syncs right? | [Proof for any commit](#any-commit-any-power-cut) |
@@ -218,6 +218,8 @@ a different call trips or execution proceeds past the fault.
 | Index split and collapse during edits and undo | 19 | 19 | 16 | 0 |
 | Update a priority in a single index leaf | 16 | 16 | 11 | 1 |
 | Move a priority between index leaves | 17 | 17 | 12 | 1 |
+| Redistribute with the source leaf | 18 | 18 | 13 | 1 |
+| Redistribute with a third leaf | 19 | 19 | 14 | 1 |
 | Resume queue recovery after restoring the root | 17 | 17 | 10 | 1 |
 | Confirm a commit after losing the reply | 1 | 1 | 1 | 0 |
 | [Shared reader](#holding-a-read-lock) | 6 | 6 | 0 | 2 |
@@ -226,6 +228,9 @@ On Linux with strace 6.13 and SQLite 3.53.1, the two engines recovered
 identical files in the original 128 writer and recovery cases. For the
 [indexed priority](#a-python-queue), SQLite recovered the original bytes
 in 26 of 28 single-leaf failures and 28 of 30 cross-leaf failures.
+With redistribution it recovered the original in 30 of 32 failures for
+adjacent leaves and 32 of 34 with a third leaf. Each published journal
+had the expected page numbers and complete original pages.
 Only EIO and ENOSPC on the final directory sync left the new bytes in
 each case. Replay of every published journal before recovery also restored the original file. Eight more injections
 cover the read-only open, three lock calls and two reads. The database
@@ -824,21 +829,62 @@ On a crossing it repacks both endpoints. It checks the new image again
 before journaling. A repeated edit writes nothing. SQLite itself can
 advance the counter even for an unchanged index entry.
 
-The same test file includes `test_sqlite_between_moves`. With seed 71853
-on SQLite 3.53.1, we alternated writers on four files, creating each index
-before or after loading rows in random order. Across all seven integer
-widths, RattleSQL moved 181 keys between leaves and 38 within a leaf.
-It refused 12 moves needing a split and one root key without writing.
-SQLite made the other 56 edits. Both scans and `integrity_check` agreed
-after every commit. The exact page layout can vary with SQLite versions.
+### When a leaf is full
+
+Leave all 1,100 jobs in the file and repeat the same update. Page 9
+has six bytes free. The new key needs seven, including its slot.
+[The planner](../src/update.rt) promotes one key from page 9 into the
+root and moves the old separator down to page 10. Page 11 gives up
+job 1. All 1,100 jobs still fit in eleven pages.
+
+The journal now covers pages 1, 3, 8, 9, 10 and 11. Detach it after
+writing page 10 and a scan of the index counts **1,101 jobs**.
+With the journal present, SQLite recovered all 1,100 at each stop.
+
+| SQLite 3.53.1 on Linux | Stops | Original file | Committed file |
+| --- | ---: | ---: | ---: |
+| Change a key in the root without moving it | 48 | 40 | 8 |
+| Exchange it with a neighboring leaf key | 52 | 44 | 8 |
+| Redistribute over the source and destination | 56 | 48 | 8 |
+| Use a third leaf for the extra key | 15 | 13 | 2 |
+
+Run `make crash-test crash-verify`. The [two-leaf cases](../transactions/test_index_update.py)
+check both directions and signed rowid ties on ascending and descending indexes.
+The [three-leaf case](../transactions/test_index_cross.py) also runs through
+[Python](../bindings/test_experimental_update.py) in `make bindings-test`.
+Every restart checks the whole file, both scans and integrity.
+
+We adapted [Turso's balancing algorithm](../third_party/turso/README.md)
+to an ordered sequence of two leaves and their separator. Each possible
+separator stays out of both leaf totals. The root pays for its record,
+two-byte slot and four-byte link. Given the encoded sizes, the
+[`index_partition` contract](../wire/src/lib.rt) checks that all three
+budgets fit exactly when the predicate succeeds. Run `make proof-wire mutation`
+to see the checker reject an extra byte in the parent allowance.
+In the 819-row test a nine-byte key leaves just enough space for the
+ten-byte separator when the source has one byte free. With zero free
+bytes the writer refuses before creating a journal. The proof covers
+the size arithmetic. Tests check the supplied sizes, ordering and page contents.
+
+In `test_sqlite_between_moves` (seed 71853, SQLite 3.53.1), SQLite and
+RattleSQL alternate on four files across all seven integer widths.
+SQLite made 56 edits. Of 232 RattleSQL attempts, 39 changed three pages,
+178 changed four, two changed five and 12 changed six. One promoted
+key would have crossed another separator and was refused. Both scans
+and `integrity_check` agreed after every commit. Layouts can vary by SQLite version.
+
+For a controlled comparison, we also replayed each attempted edit on a
+copy of the [previous writer's](https://github.com/RattleSQL/RattleSQL/tree/0e84d11854261f3bbce3333bc26905bc769bb753714789d4b44db776619493c2)
+input before letting that writer continue. On the same 232 inputs, the
+new writer matched SQLite on all 219 previous successes and all 12 moves
+that previously needed a split. Both refused the same root key.
 
 Use one explicit non-unique BINARY index on one integer-affinity column,
 all keys stored as integers, and schema format 4. The v0.3.1 preview
 requires one index leaf. Main also accepts a root above nonempty leaves.
-It refuses to change a row stored in that root, empty a leaf, split a
-full leaf or traverse a deeper index. The other refusals above still apply.
-This assumes a trusted file. The commit-order proof doesn't establish
-that the chosen pages or their new contents are correct.
+Each redistribution uses one separator. Emptying a leaf, allocating a
+page and traversing deeper indexes remain unsupported. The other refusals
+above still apply. This assumes a trusted file.
 
 Run `make cursor-demo` to watch three jobs move. A SQLite cursor, a
 reserved writer and a writer with a live journal each get priority.

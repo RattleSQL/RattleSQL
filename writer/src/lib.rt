@@ -115,11 +115,17 @@ pub fn packed_leaf(cells: &[Vec<u8>]) -> Check<Vec<u8>> {
     Ok(bytes)
 }
 
-// Both leaf kinds use the same eight-byte header and slot layout.
-pub fn packed_index_leaf(cells: &[Vec<u8>]) -> Check<Vec<u8>> {
+// A root has a rightmost child in its header and a left pointer at
+// the start of each cell. Both page kinds use the checked slot budget.
+pub fn packed_index(cells: &[Vec<u8>], right: Option<u32>) -> Check<Vec<u8>> {
     if cells.is_empty() { return Err("the index move would empty a leaf"); }
-    let mut bytes = packed_leaf(cells).map_err(|_| "the index move would split a leaf")?;
-    bytes[0] = 10;
+    let mut bytes = vec![0u8; PAGE];
+    let mut page = Page::start(&mut bytes, 0, right.is_some());
+    bytes[0] = if right.is_some() { 2 } else { 10 };
+    if let Some(child) = right { be32(&mut bytes, 8, child as usize); }
+    for cell in cells {
+        page.append(&mut bytes, cell).map_err(|_| "the index move would split a page")?;
+    }
     Ok(bytes)
 }
 

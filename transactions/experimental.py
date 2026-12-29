@@ -54,11 +54,12 @@ def update(path, sql, *, expected_counter, experimental=False):
         statement = sql.encode("utf-8")
     except UnicodeEncodeError as exc:
         raise Refused("expected valid UTF-8") from exc
-    # Only the native child opens the database. Thirteen stops at most for
-    # the header, one table leaf and up to two index leaves. EOF never commits.
+    # Only the native child opens the database. Six stops precede the writes
+    # and three follow them. A move can write the header, one table leaf,
+    # the index root and three leaves (source, destination and its sibling).
     try:
         result = subprocess.run([WRITER, "commit", "update", str(expected_counter), statement],
-                                cwd=path.parent, input=b"+" * 13, capture_output=True, timeout=30)
+                                cwd=path.parent, input=b"+" * 15, capture_output=True, timeout=30)
     except subprocess.TimeoutExpired as exc:
         raise OutcomeUnknown("writer timed out") from exc
     except OSError as exc:

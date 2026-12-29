@@ -1,8 +1,8 @@
 # Bound keys, index scans, rowid probes and streaming groups
 
 - For [one indexed update](update.rt), compare every key and signed rowid with the table, including
-  one real entry per root separator. DESC reverses only the column. Keep the root and all other leaves
-  byte-identical when a row crosses a separator. Refuse UNIQUE indexes and promoted rows. Test both
+  one real entry per root separator. DESC reverses only the column. Preserve the root on an ordinary crossing.
+  When balancing two leaves, count the promoted cell only in the parent. Keep both child links. Test both
   directions in [test_index_update.py](../transactions/test_index_update.py) and
   [test_index_cross.py](../transactions/test_index_cross.py).
 - Keep bound text and BLOB bytes owned by the statement. Compare only within a storage class under

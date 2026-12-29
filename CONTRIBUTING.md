@@ -170,9 +170,11 @@ dialect, run the checked build, and compare it with SQLite. Keep the license
 notice, revision and source check current when copying code. Run
 `python3 tools/turso.py` to verify the pinned excerpts.
 
-For features tied to Turso's async pager, AST, VM or proc macros, start with
-the regression SQL. Import the minimal piece that fits the reader. For
-example, the overflow fixtures use recursive CTEs to write data. SQLite can
+For features tied to Turso's async pager, AST, VM or proc macros, isolate
+the algorithm and adapt its smallest regression. Record which dependency
+or SQLite behavior required a change. For example, [index balancing](docs/transactions.md#when-a-leaf-is-full)
+takes Turso's divider accounting and passes the new pages to our journal.
+The overflow fixtures use recursive CTEs to write data. SQLite can
 execute those writes. The reader can query [bounded integer series](docs/cli.md#recursive-integer-series).
 
 ## Stage a Linux release

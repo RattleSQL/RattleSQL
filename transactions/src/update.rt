@@ -1,5 +1,5 @@
 // UPDATE one value in a table that SQLite created. The engine finds the bytes.
-// Journal all changed leaves and page one together when a secondary key moves.
+// Journal all changed pages and page one together when a secondary key moves.
 use engine::{Database, Patch};
 use images::{Check, PAGE};
 use crate::changes::Changes;
@@ -14,7 +14,7 @@ pub fn plan(image: &[u8], query: &str) -> Check<Option<Changes>> {
     let version = word(image, 24);
     if version == 4294967295 { return Err("unsupported change counter"); }
     let mut after = image.to_vec();
-    let edit = |db: Database| db.update(query, images::put, images::integer_entry, images::packed_index_leaf);
+    let edit = |db: Database| db.update(query, images::put, images::integer_entry, images::packed_index);
     let (at, bytes) = match edit(Database::from_image(image.to_vec())?)? {
         Patch::Bytes(at, bytes, index) => {
             for (base, page) in index { after[base..base + PAGE].copy_from_slice(&page); }

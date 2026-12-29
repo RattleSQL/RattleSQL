@@ -45,10 +45,7 @@ class IndexUpdate(update.UpdateCase):
             return
         self.assertEqual(index, table)
 
-    def check_index(self, before, path, reference, torn=False):
-        self.check_scans(path, torn)
-        if torn:
-            return
+    def check_table(self, before, path, reference):
         copy = self.root / "reference.db"
         copy.write_bytes(reference)
         self.assertEqual(update.typed(path, TABLES), update.typed(copy, TABLES))
@@ -56,10 +53,17 @@ class IndexUpdate(update.UpdateCase):
         self.assertEqual(len(after), len(before))
         self.assertEqual(after[:4096], reference[:4096])
         pages = [i for i in range(4096, len(before), 4096) if before[i:i+4096] != after[i:i+4096]]
-        self.assertEqual(sorted(before[i] for i in pages), [10, 13])
         leaf, = (i for i in pages if before[i] == 13)
         self.assertEqual(after[leaf:leaf+4096], reference[leaf:leaf+4096])
-        index, = (i for i in pages if before[i] == 10)
+        return after, set(pages) - {leaf}
+
+    def check_index(self, before, path, reference, torn=False):
+        self.check_scans(path, torn)
+        if torn:
+            return
+        after, pages = self.check_table(before, path, reference)
+        index, = pages
+        self.assertEqual(before[index], 10)
         self.assertEqual(after[index:index+8], before[index:index+8])
 
     def test_interrupt(self):
@@ -175,7 +179,159 @@ class IndexUpdate(update.UpdateCase):
                     sql = f"UPDATE tasks SET priority={priority} WHERE id={rowid}"
                     self.interrupt(f"{direction}-{priority}", sql, TABLES, self.check_index,
                                    recovered=self.check_scans)
-                    self.refuse(f"UPDATE tasks SET priority=30 WHERE id={promoted}", "promoted")
+                    # A promoted row cannot cross the other separator.
+                    beyond = 100 if priority < 30 else -100
+                    self.refuse(f"UPDATE tasks SET priority={beyond} WHERE id={promoted}", "promoted")
+
+    def indexed_rows(self, direction, ids):
+        self.path.unlink(missing_ok=True)
+        update.build(self.path, DDL)
+        step = 3 if direction == "ASC" else -3
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executemany("INSERT INTO tasks VALUES (?,?,NULL)",
+                           ((key, 2000 + step * (i-409)) for i, key in enumerate(ids)))
+            db.execute(f'CREATE INDEX "by priority" ON tasks(priority {direction})')
+            db.commit()
+            page, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='by priority'").fetchone()
+        self.parent = (page - 1) * 4096
+        return step
+
+    def full_leaves(self, direction, sign, spare=False):
+        # Adapt Turso's btree-interior-divider-page-size test to two 4 KiB
+        # leaves. The separator consumes space only in the parent. Including
+        # two-byte slots, 407 ten-byte and two nine-byte entries fill a leaf.
+        ids = list(range(1000, 1819))
+        ids[:2], ids[-2:] = [-2, -3], [2, 3]
+        if spare:
+            ids[2 if sign < 0 else -3] = 4
+        ids[408:411] = [-1408 * sign, 500 * sign, -1410 * sign]
+        step = self.indexed_rows(direction, ids)
+        data = self.path.read_bytes()
+        self.assertEqual(unpack_from(">B2xH", data, self.parent), (2, 1))
+        offset, = unpack_from(">H", data, self.parent + 12)
+        self.cell = self.parent + offset
+        left, value, key = unpack_from(">I4xhh", data, self.cell)
+        right, = unpack_from(">I", data, self.parent + 8)
+        self.assertEqual((value, key), (2000, 500 * sign))
+        self.leaves = {-1: (left-1)*4096, 1: (right-1)*4096}
+        self.neighbors = {-1: (2000-step, ids[408]), 1: (2000+step, ids[410])}
+        self.check_space(data, sign if spare else 0)
+        return step
+
+    def check_space(self, data, spare):
+        for side, base in self.leaves.items():
+            kind, free, count, top, fragments = unpack_from(">BHHHB", data, base)
+            self.assertEqual((kind, free, count), (10, 0, 409))
+            # SQLite can leave the one spare byte inside the cell area.
+            self.assertEqual(top - 8 - 2*count + fragments, int(side == spare))
+
+    def balance(self, label, sql, divider, changed, spare=0):
+        def check(before, path, reference, torn=False):
+            self.check_scans(path, torn)
+            if torn:
+                return
+            after, pages = self.check_table(before, path, reference)
+            self.assertEqual(pages, {self.parent} | {self.leaves[side] for side in changed})
+            # Keep both links. Repacking may clear the gap between slots
+            # and cells. An in-place edit must preserve even those bytes.
+            end = self.parent + 14 if changed else self.cell
+            self.assertEqual(after[self.parent:end], before[self.parent:end])
+            self.assertEqual(after[self.cell:self.cell+8], before[self.cell:self.cell+8])
+            self.assertEqual(unpack_from(">hh", after, self.cell + 8), divider)
+            self.check_space(after, spare)
+
+        self.interrupt(label, sql, TABLES, check, recovered=self.check_scans, index_pages=1+len(changed))
+
+    def test_promoted_ties(self):
+        # Both neighbors have the opposite rowid sign to the promoted key.
+        # Matching one priority keeps the row in place. Matching the other
+        # exchanges it with that neighbor, even if priorities descend.
+        for direction in ("ASC", "DESC"):
+            for sign in (-1, 1):
+                step = self.full_leaves(direction, sign)
+                key = sign * 500
+                for side in (-1, 1):
+                    with self.subTest(direction=direction, key=key, side=side):
+                        value = 2000 + step * side
+                        sql = f"UPDATE tasks SET priority={value} WHERE id={key}"
+                        label = f"{direction}-{key}-{side}"
+                        if side == sign:
+                            self.balance(label, sql, self.neighbors[side], [side])
+                        else:
+                            self.balance(label, sql, (value, key), [])
+
+    def root_cells(self, data):
+        self.assertEqual(unpack_from(">B2xH", data, self.parent), (2, 2))
+        first, second = unpack_from(">HH", data, self.parent + 12)
+        a, b = self.parent + first, self.parent + second
+        return data[a:a+5+data[a+4]], data[b:b+5+data[b+4]], data[self.parent+8:self.parent+12]
+
+    def test_resize_separator(self):
+        # Swapping one- and two-byte rowids changes the root slot offsets.
+        # Only the first record may change. The second retains the middle link.
+        for grow in (True, False):
+            with self.subTest(grow=grow):
+                ids = list(range(1000, 1900))
+                ids[:2] = [-2, -3]
+                ids[409 if grow else 410] = 5
+                self.indexed_rows("ASC", ids)
+                before = self.path.read_bytes()
+                first, second, right = self.root_cells(before)
+                middle = (int.from_bytes(second[:4], "big") - 1) * 4096
+                slot, = unpack_from(">H", before, middle + 8)
+                cell = middle + slot
+                promoted = first[:4] + before[cell:cell+1+before[cell]]
+                self.assertEqual(len(promoted) - len(first), 1 if grow else -1)
+                sql = f"UPDATE tasks SET priority=2004 WHERE id={ids[409]}"
+                reference = self.sqlite_does(sql)
+                batches.complete(self.root, "commit", ["update", sql])
+                self.check_scans(self.path)
+                after, pages = self.check_table(before, self.path, reference)
+                self.assertEqual(pages, {self.parent, middle})
+                self.assertEqual(self.root_cells(after), (promoted, second, right))
+
+    def test_redistribute(self):
+        # The nine-byte entry moves into a full leaf. Its ten-byte neighbor
+        # goes up and the old divider comes down. The source needs one byte
+        # free for this to work. Moving another entry would overfill it.
+        for direction in ("ASC", "DESC"):
+            for source in (-1, 1):
+                with self.subTest(direction=direction, source=source):
+                    step = self.full_leaves(direction, source)
+                    sql = f"UPDATE tasks SET priority={2000 - 30*step*source} WHERE id={2*source}"
+                    self.refuse(sql, "the index move would split a leaf")
+                    self.full_leaves(direction, source, spare=True)
+                    divider = self.neighbors[-source]
+                    self.balance(f"{direction}-{source}", sql, divider, [-1, 1], spare=-source)
+
+    def test_other_sibling(self):
+        # Move nine bytes from the full left leaf into the full middle one.
+        # The left leaf falls one byte short of taking the first separator.
+        # Only an exchange through the second separator can make room.
+        ids = list(range(1000, 1900))
+        ids[:2], ids[608:610] = [-2, -3], [2, 3]
+        self.indexed_rows("ASC", ids)
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("INSERT INTO tasks VALUES(5000,2004,NULL)")
+            db.commit()
+        before = self.path.read_bytes()
+        first, second, right = self.root_cells(before)
+        self.assertEqual(unpack_from(">I4xhh", first), (8, 2000, 1409))
+        self.assertEqual(unpack_from(">I4xhh", second), (9, 3227, 1818))
+        self.assertEqual(int.from_bytes(right, "big"), 10)
+        self.leaves = {-1: 7*4096, 1: 8*4096}
+        self.check_space(before, 0)
+
+        sql = "UPDATE tasks SET priority=2090 WHERE id=-2"
+        reference = self.sqlite_does(sql)
+        steps = batches.complete(self.root, "commit", ["update", sql])
+        self.assertEqual(steps[6:-3], [f"write-{n}" for n in (1, 4, 7, 8, 9, 10)])
+        self.check_scans(self.path)
+        after, pages = self.check_table(before, self.path, reference)
+        self.assertEqual(pages, {self.parent, 7*4096, 8*4096, 9*4096})
+        left, new, last = self.root_cells(after)
+        self.assertEqual((left, last), (first, right))
+        self.assertEqual(unpack_from(">I4xhh", new), (9, 3224, 1817))
 
     def test_damaged_branch(self):
         root, (priority, _), _ = self.two_levels("ASC")

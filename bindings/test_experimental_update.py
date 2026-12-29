@@ -98,13 +98,23 @@ class ExperimentalUpdate(unittest.TestCase):
     def test_cross_leaf(self):
         self.path.unlink()
         test_index_cross.build(self.path, "DESC")
+        self.check_move(13)
+
+    def test_redistribution(self):
+        self.path.unlink()
+        # The first leaf has only six of the seven bytes needed. Its
+        # sibling takes a key, and the source is a third, distinct leaf.
+        test_index_cross.build(self.path, free=False)
+        self.check_move(15)
+
+    def check_move(self, stops):
         self.old = self.path.read_bytes()
         self.reference.write_bytes(self.old)
         self.token = counter(self.path)
-        self.check_stops(13)
+        self.check_stops(stops)
 
-        # Check that the SDK client's acknowledgement covers the extra
-        # write and a reverse move succeeds on the repacked leaves.
+        # Send the actual acknowledgement budget, then reverse the move
+        # on the repacked leaves without recreating the database.
         self.path.write_bytes(self.old)
         for sql in (MOVE, BACK):
             self.assertTrue(self.change(sql))

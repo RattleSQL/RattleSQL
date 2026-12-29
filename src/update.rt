@@ -80,7 +80,7 @@ fn dependents(rows: &[crate::Row], table: &str, column: &str) -> Check<Option<(u
 // The third field is the cell offset within its original page.
 type Key = (i64, i64, usize);
 type Entry = fn(i64, i64) -> Check<Vec<u8>>;
-type Pack = fn(&[Vec<u8>]) -> Check<Vec<u8>>;
+type Pack = fn(&[Vec<u8>], Option<u32>) -> Check<Vec<u8>>;
 struct Leaf { page: u32, start: usize, end: usize }
 
 // DESC reverses the indexed column only. Equal keys always use signed rowid order.
@@ -105,12 +105,87 @@ fn check_keys(page: &Page<'_>, keys: &mut [Key], entry: Entry) -> Check<()> {
     tree::check_space(p, &mut used, top)
 }
 
+type Changes = Vec<(usize, Vec<u8>)>;
+
+fn offset(page: u32) -> usize { (page as usize - 1) * 4096 }
+
+fn encode(keys: &[Key], entry: Entry) -> Check<Vec<Vec<u8>>> {
+    keys.iter().map(|k| entry(k.0, k.1)).collect()
+}
+
+// Adapted from Turso balance_non_root (MIT, Copyright 2024 the Turso authors).
+// See third_party/turso/README.md. A leaf slot costs two bytes. Moving the
+// divider one step demotes the old record and promotes its neighbor, which
+// can have a different size. Prefer the least movement that fits all pages.
+fn partition(cells: &[Vec<u8>], other: usize, original: usize) -> Option<usize> {
+    let mut left = 0;
+    let mut right = cells.iter().map(|c| 2 + c.len()).sum::<usize>();
+    let mut best = None;
+    let mut distance = cells.len();
+    for (i, cell) in cells.iter().enumerate() {
+        right -= 2 + cell.len();
+        if left > 0 && right > 0 && wire::index_partition(left, right, other, cell.len()) {
+            let delta = i.abs_diff(original);
+            if delta < distance { best = Some(i); distance = delta; }
+        }
+        left += 2 + cell.len();
+    }
+    best
+}
+
+struct IndexPlan<'a> {
+    root: u32,
+    descending: bool,
+    leaves: &'a [Leaf],
+    keys: &'a [Key],
+    dividers: &'a [Key],
+    entry: Entry,
+    pack: Pack,
+}
+
+impl IndexPlan<'_> {
+    // Collect two children and the intervening record in index order.
+    // Child pointers belong to slots in the parent, never to leaf records.
+    fn balance(&self, j: usize, new: Key) -> Check<Option<Changes>> {
+        let left = &self.leaves[j];
+        let right = &self.leaves[j+1];
+        let mut pair = self.keys[left.start..right.end].to_vec();
+        pair.retain(|k| k.1 != new.1);
+        pair.push(new);
+        pair.sort_unstable_by(|a, b| compare(a, b, self.descending));
+        let cells = encode(&pair, self.entry)?;
+
+        let mut parent = Vec::new();
+        let mut other = 0;
+        for (i, key) in self.dividers.iter().enumerate() {
+            let mut cell = self.leaves[i].page.to_be_bytes().to_vec();
+            if i != j {
+                cell.extend_from_slice(&(self.entry)(key.0, key.1)?);
+                other += 2 + cell.len();
+            }
+            parent.push(cell);
+        }
+        let Some(pivot) = partition(&cells, other, left.end - left.start) else { return Ok(None); };
+        parent[j].extend_from_slice(&cells[pivot]);
+        let last = self.leaves[self.dividers.len()].page;
+        let mut changed = vec![(offset(self.root), (self.pack)(&parent, Some(last))?)];
+        // An exchange with the parent may leave the other child untouched.
+        if pair[..pivot] != self.keys[left.start..left.end] {
+            changed.push((offset(left.page), (self.pack)(&cells[..pivot], None)?));
+        }
+        if pair[pivot+1..] != self.keys[right.start..right.end] {
+            changed.push((offset(right.page), (self.pack)(&cells[pivot+1..], None)?));
+        }
+        Ok(Some(changed))
+    }
+}
+
 // An interior key is a real row between its two children. Count it once
 // and check it against the table, even if the edit touches neither child.
 fn move_key(
     db: &crate::pager::Snapshot, root: u32, slot: usize, index: (u32, bool),
     id: i64, value: i64, entry: Entry, pack: Pack,
-) -> Check<Vec<(usize, Vec<u8>)>> {
+) -> Check<Changes> {
     let (page, descending) = index;
     if db.header.usable != 4096 { return Err("need 4096-byte index pages"); }
     if be32(&db.page(1)?, 44) != 4 { return Err("need schema format 4"); }
@@ -162,11 +237,25 @@ fn move_key(
     if parent.inner { check_keys(&parent, &mut dividers, entry)?; }
 
     let i = keys.iter().position(|k| k.1 == id).ok_or(mismatch)?;
-    let source = leaves.iter().position(|l| l.start <= i && i < l.end).ok_or("cannot update a promoted index key")?;
     let new = (value, id, keys[i].2);
     let dest = dividers.iter().position(|d| compare(&new, d, descending) == Ordering::Less).unwrap_or(dividers.len());
     let bytes = entry(value, id)?;
     if bytes.len() != entry(keys[i].0, id)?.len() { return Err("index key changed size"); }
+    let plan = IndexPlan { root: page, descending, leaves: &leaves, keys: &keys, dividers: &dividers, entry, pack };
+    let Some(source) = leaves.iter().position(|l| l.start <= i && i < l.end) else {
+        let j = dividers.iter().position(|k| k.1 == id).ok_or(mismatch)?;
+        if compare(&keys[i-1], &new, descending) == Ordering::Less
+            && compare(&new, &keys[i+1], descending) == Ordering::Less {
+            // The same-width key stays between both nonempty children.
+            // Preserve the left pointer and all original free space.
+            let at = dividers[j].2 + 4;
+            let mut p = raw;
+            p[at..at + bytes.len()].copy_from_slice(&bytes);
+            return Ok(vec![(offset(page), p)]);
+        }
+        if dest != j && dest != j+1 { return Err("cannot update a promoted index key"); }
+        return plan.balance(j, new)?.ok_or("the index move would split a leaf");
+    };
     if source == dest {
         // Only the original bytes and slot order change. Preserve every freeblock.
         let leaf = &leaves[source];
@@ -178,25 +267,36 @@ fn move_key(
         for (j, key) in part.iter().enumerate() {
             p[8 + 2*j..10 + 2*j].copy_from_slice(&(key.2 as u16).to_be_bytes());
         }
-        return Ok(vec![((leaf.page as usize - 1) * db.header.size, p)]);
+        return Ok(vec![(offset(leaf.page), p)]);
     }
 
-    // Crossing one or more dividers leaves the root intact. Repack just
-    // the two endpoints, refusing any move that needs a split or merge.
-    let mut changed = Vec::new();
-    for leaf in [&leaves[source], &leaves[dest]] {
-        let mut part = keys[leaf.start..leaf.end].to_vec();
-        if leaf.page == leaves[source].page {
-            part.remove(i - leaf.start);
-        } else {
-            part.push(new);
-            part.sort_unstable_by(|a, b| compare(a, b, descending));
-        }
-        let mut cells = Vec::new();
-        for (key, rowid, _) in part { cells.push(entry(key, rowid)?); }
-        changed.push(((leaf.page as usize - 1) * db.header.size, pack(&cells)?));
+    // Try the two endpoints first. A full destination may share a
+    // divider with the source, or need a third leaf to absorb the move.
+    let from = &leaves[source];
+    let to = &leaves[dest];
+    let mut remaining = keys[from.start..from.end].to_vec();
+    remaining.remove(i - from.start);
+    let removed = (offset(from.page), pack(&encode(&remaining, entry)?, None)?);
+    let mut receiving = keys[to.start..to.end].to_vec();
+    receiving.push(new);
+    receiving.sort_unstable_by(|a, b| compare(a, b, descending));
+    let cells = encode(&receiving, entry)?;
+    if cells.iter().map(|c| 2 + c.len()).sum::<usize>() <= 4088 {
+        return Ok(vec![removed, (offset(to.page), pack(&cells, None)?)]);
     }
-    Ok(changed)
+    // Try the side towards the source first. Include its deletion just
+    // once, inside the pair when adjacent and separately otherwise.
+    let mut neighbors = Vec::new();
+    if dest > 0 { neighbors.push(dest-1); }
+    if dest < dividers.len() { neighbors.push(dest); }
+    if source > dest { neighbors.reverse(); }
+    for j in neighbors {
+        if let Some(mut changed) = plan.balance(j, new)? {
+            if source != j && source != j+1 { changed.push(removed); }
+            return Ok(changed);
+        }
+    }
+    Err("the index move would split a leaf")
 }
 
 // Use the writer's checked round-trip encoder for all three lengths.

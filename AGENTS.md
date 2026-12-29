@@ -9,9 +9,9 @@ regressions, and Rattle checks the contracts we actually state. Keep the engine 
    The user's current request takes priority. Preserve concurrent work and inspect incoming commits before pushing.
 2. Read guides from the root down to each directory you will edit. The nearest guide refines its parents.
    `python3 tools/context.py src/tree.rt wire/src/lib.rt` lists the relevant guides for a cross-cutting task.
-3. Find the narrowest existing test and the caller. Before writing a new feature, check the equivalent Turso
-   helper and regression at the [pinned revision](third_party/turso/README.md). Try self-contained Rust directly.
-   If dependencies dominate, reuse its fixture or algorithm. Keep provenance and the MIT notice.
+3. Start each feature with Turso's [pinned implementation and regression](third_party/turso/README.md).
+   Try self-contained Rust directly. For code tied to its pager, VM or macros, port the algorithm and fixture.
+   Explain any departure beside the source link. Keep the MIT notice and check the local caller against SQLite.
 4. Start with a failing example or a precise contract. Compare with SQLite on a disposable, closed snapshot.
    [Development setup](CONTRIBUTING.md) covers cold builds. Keep `.local/` between runs and out of searches.
 

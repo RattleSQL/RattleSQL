@@ -272,18 +272,37 @@ def resize_faults(index=False):
     print(f"{label:9} {sites:2} calls   " + "   ".join(f"{name} × {n}" for name, n in counts.items()))
 
 
-def update_faults(cross=False):
-    # No database creation or setup writes. A move to a different child
-    # journals one additional page, skipping the unchanged index root.
+def update_pages(path, label):
+    # Each edit starts with a closed SQLite file. Moving to a full leaf
+    # changes the root and can involve a third child besides the endpoints.
+    if label == "update":
+        update_demo.build(path)
+        return 1, 2, 3
+    if label == "cross":
+        return test_index_cross.build(path)
+    if label == "adjacent":
+        # Fill seven more bytes on the left. Four remain for MOVE.
+        test_index_cross.build(path, count=600, free=False)
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("INSERT INTO tasks VALUES(0,3,NULL)")
+            db.commit()
+        return 1, 3, 6, 7, 8
+    if label == "distant":
+        # MOVE needs seven bytes on page nine. Only six remain, so
+        # ten must absorb a key before the move from eleven can fit.
+        test_index_cross.build(path, free=False)
+        return 1, 3, 8, 9, 10, 11
+    raise ValueError(label)
+
+
+def update_faults(label):
     counts = Counter()
     with TemporaryDirectory(prefix="rattlesql-update-fault-") as tmp:
         root = Path(tmp).resolve()
         path = root / "transfer.db"
-        if cross:
-            pages = test_index_cross.build(path)
-        else:
-            update_demo.build(path)
-            pages = (1, 2, 3)
+        pages = update_pages(path, label)
+        _, old = test_index_cross.scans(path)
+        new = sorted((3 if key == 1 else priority, key) for priority, key in old)
         original = path.read_bytes()
         calls = ["openat dir", "openat db", "fcntl db", f"pread64 db {len(original)}@0",
                  "openat journal", f"pwrite64 journal {4096 + 4104*len(pages) - 1}@1", *WRITE[4:],
@@ -309,16 +328,21 @@ def update_faults(cross=False):
                 image = folder / path.name
                 log = folder / "transfer.db-journal"
                 if calls.index("pwrite64 journal 1@0") < i and not committed:
-                    replay = crash.replay(crash.journal_frame(image.read_bytes(), log.read_bytes()))
+                    journal = log.read_bytes()
+                    crash.require(len(journal) == 4096 + 4104*len(pages), (call, error))
+                    crash.require(int.from_bytes(journal[8:12], "big") == len(pages), (call, error))
+                    for j, page in enumerate(pages):
+                        at = 4096 + 4104*j
+                        saved = page.to_bytes(4, "big") + original[4096*(page-1):4096*page]
+                        crash.require(journal[at:at+4100] == saved, (call, error, page))
+                    replay = crash.replay(crash.journal_frame(image.read_bytes(), journal))
                     crash.require(replay.returncode == 0 and replay.stdout == original, (call, error))
                 with closing(sqlite3.connect(image)) as db:
                     crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], (call, error))
-                    for hint in ("INDEXED BY queue", "NOT INDEXED"):
-                        rows = db.execute(f"SELECT priority FROM tasks {hint} WHERE id=1").fetchall()
-                        crash.require(rows == [(3 if committed else 7,)], (call, error, hint, rows))
+                expected = new if committed else old
+                crash.require(test_index_cross.scans(image) == [expected, expected], (call, error, label))
                 crash.require(image.read_bytes() == (changed if committed else original), (call, error))
                 counts[error] += 1
-    label = "cross" if cross else "update"
     print(f"{label:9} {len(calls):2} calls   " + "   ".join(f"{name} × {n}" for name, n in counts.items()))
 
 
@@ -428,8 +452,8 @@ def main():
     resize_faults()
     resize_faults(index=True)
     queue_faults()
-    update_faults()
-    update_faults(cross=True)
+    for label in ("update", "cross", "adjacent", "distant"):
+        update_faults(label)
     lost_reply_faults()
     shared_faults()
     print("Both engines recovered identical files. A failed directory sync after commit kept the new balances.")
