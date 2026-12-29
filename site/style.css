@@ -123,7 +123,7 @@ footer span { margin-right: auto; }
   border-radius: 6px; font: 550 .9rem Space, sans-serif; cursor: pointer; }
 #example-sql { color: var(--orange); margin-block: 1.6rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 #example-rows { white-space: pre-wrap; overflow-wrap: anywhere; }
-#outcomes { display: flex; gap: .5rem; justify-content: space-between; border-block: 1px solid var(--line);
+#outcomes { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: space-between; border-block: 1px solid var(--line);
   padding-block: 1.1rem; margin-block: 1.55rem 1.25rem; color: #aebcdd; }
 #outcomes strong { display: block; color: var(--cream); font: 600 1.08rem/1.6 Space, sans-serif; }
 #outcomes .pass { color: #80e6c7; }

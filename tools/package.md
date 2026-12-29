@@ -14,7 +14,7 @@
 - `make release-compare` runs archived builds without compiling main. Pin each download by digest
   and verify the SDK's CLI against its standalone release. Expand only the fixed application inputs
   for v0.1.0. Compare with the bound SQLite query and check the published SDK with real parameters.
-  Keep each release’s [counters](v0.2.2-work.json) fixed to the corresponding tag’s
+  Keep each release’s [counters](v0.3.0-work.json) fixed to the corresponding tag’s
   site/catalogue.json and site/workloads.json. Install each SDK separately and check the snapshots stay unchanged.
   When main changes a plan, verify both `make workloads` and `make release-compare` independently.
   Keep per-process peak RSS separate from logical page visits. Recheck [the table](../docs/release.md#comparing-releases).

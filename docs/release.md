@@ -1,4 +1,56 @@
-# RattleSQL v0.2.2
+# RattleSQL v0.3.0
+
+SQLite creates a queue of 100 jobs. RattleSQL moves one job from priority 7 to 3.
+Open the database in SQLite and the table and index agree on the new order.
+
+[Download for Linux x86-64](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.3.0) with AVX2.
+Choose one archive and the matching checksum. The adapters require glibc 2.34 or newer.
+
+| Archive | What you can try | SHA-256 |
+| --- | --- | --- |
+| [Standalone CLI](https://github.com/RattleSQL/RattleSQL/releases/download/v0.3.0/rattlesql-v0.3.0-linux-x86_64.tar.gz) | [Read a closed snapshot](https://github.com/RattleSQL/RattleSQL/blob/v0.3.0/docs/cli.md) | `d559b345242f1ec62a413842a2c53bdd0c6ee5afc7bbb521541d9cca5f25b79f` |
+| [SDK preview](https://github.com/RattleSQL/RattleSQL/releases/download/v0.3.0/rattlesql-sdk-preview-linux-x86_64.tar.gz) | [C, Python and Node.js](../bindings/README.md#offline-preview) | `3c340120707de1b5e2309ec79f2fc810cf93fc746cb82fbf050fb3c17e5eb294` |
+| [Update preview](https://github.com/RattleSQL/RattleSQL/releases/download/v0.3.0/rattlesql-update-preview-linux-x86_64.tar.gz) | [Move one job](update.md) | `00d05c95cfc9895183d51f678a125001d2f15031deb0f9ec806c5eca1a9525a5` |
+
+**Only the separate update preview can write. Use throwaway files.** The Python call requires
+`experimental=True` and the expected change counter. The example needs Python 3.10+ and a C compiler.
+The indexed edit requires a single index leaf and a replacement integer of the same encoded width.
+Leave recovery to SQLite. The CLI, SDK and Python wheel remain read-only.
+
+## Checks for v0.3.0
+
+All three archives come from [b8811a8](https://github.com/RattleSQL/RattleSQL/tree/v0.3.0).
+The [CLI build](https://github.com/RattleSQL/RattleSQL/actions/runs/52509971769) checked proofs and
+negative controls. The checked CLI and the extracted CLI each passed 740 tests with three skips
+on SQLite 3.45.1. The [SDK build](https://github.com/RattleSQL/RattleSQL/actions/runs/52513575664)
+reproduced the CLI. The [writer build](https://github.com/RattleSQL/RattleSQL/actions/runs/52513897812)
+reproduced both earlier archives and their checksums. We verified all six public downloads
+and ran the extracted examples again.
+
+The [queue demo](transactions.md#a-python-queue) matched SQLite 3.53.1 on 205 typed reads across 40 commits.
+On a shared Intel Xeon Platinum 8370C running Linux 6.18.64 and Python 3.12.14, the public download
+took 39.50 ms per commit at the median and 106.92 ms at the 95th percentile, including process startup.
+Three more writer processes peaked at 1,476, 1,476 and 2,492 KiB, excluding Python.
+These timings vary with host load. See the [measurement method](transactions.md#a-python-queue).
+
+At 12 stops on each of two fixtures, SQLite recovered the exact old or new file.
+The [disk model](transactions.md#any-commit-any-power-cut) proves the order of persistence calls.
+Correct edits, locks and recovery on a real filesystem still depend on tests.
+
+The [shadow adapter](../bindings/README.md#shadow-mode) lets SQLite serve an application while
+RattleSQL checks its reads. With a local build of the tagged source, `make application-shadow`
+reproduced all 2,193 SQLite 3.40.1 test outcomes across SQLAlchemy, Django and Wagtail.
+Of 9,388 SELECTs, 6,081 matched, 3,307 could not be compared and none differed.
+Compared with the [earlier sample](applications.md), SQLAlchemy had four more SQL refusals.
+The number of matches stayed the same.
+
+The [wheel job](https://github.com/RattleSQL/RattleSQL/actions/runs/52516873279/job/162476193581)
+checked that repackaging for PyPI preserved the SDK runtime byte for byte, then ran the
+[Python example](../bindings/pypi.md) in a clean environment. We also repacked the public SDK
+locally and ran that example and the [shadow example](../bindings/README.md#shadow-mode) on
+CPython 3.12.14 and 3.13.5. Both reported two matching reads across a rollback.
+
+## Previous release · v0.2.2
 
 [Download](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.2.2) for Linux x86-64 with AVX2.
 The standalone CLI runs directly on a closed SQLite snapshot. The experimental
@@ -127,29 +179,29 @@ matched the SHA-256 digests from the two builds.
 
 ## Comparing releases
 
-The four Linux releases ran the same SQL on the same snapshots.
-**All three v0.2.x releases matched SQLite on all 36 requests.** v0.1.0
+The five Linux releases ran the same SQL on the same snapshots.
+**Every release since v0.2.0 matched SQLite on all 36 requests.** v0.1.0
 matched four lookups and refused the other 32 before returning any rows.
 
-| Application | v0.1.0 | v0.2.0 | v0.2.1 | v0.2.2 |
-| --- | ---: | ---: | ---: | ---: |
-| [Chinook](../site/catalogue.json) | 3/16 | 16/16 | 16/16 | 16/16 |
-| [Issue tracker](../site/workloads.json) | 1/10 | 10/10 | 10/10 | 10/10 |
-| [Airport directory](../site/workloads.json) | 0/10 | 10/10 | 10/10 | 10/10 |
+| Application | v0.1.0 | v0.2.0 | v0.2.1 | v0.2.2 | v0.3.0 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Chinook](../site/catalogue.json) | 3/16 | 16/16 | 16/16 | 16/16 | 16/16 |
+| [Issue tracker](../site/workloads.json) | 1/10 | 10/10 | 10/10 | 10/10 | 10/10 |
+| [Airport directory](../site/workloads.json) | 0/10 | 10/10 | 10/10 | 10/10 | 10/10 |
 
 These are application examples. For a wider SQL sample, see the
 [358 Turso queries](dialect.md#reproduce).
 
 Run `make release-compare` on Linux x86-64 with AVX2, glibc 2.34+, a C compiler,
 pkg-config, Python with pip and venv, Node.js and npm. The test verifies the
-seven archive digests and installs all three SDKs offline. The v0.1.0 CLI predates
-parameters, so all four CLIs get SQL literals. SQLite gets the original bound
+nine archive digests and installs all four SDKs offline. The v0.1.0 CLI predates
+parameters, so all five CLIs get SQL literals. SQLite gets the original bound
 request. A mismatch in value, type or order fails the test. A second pass uses
 parameters through the CLI, Python and Node.js for each SDK release. Both
 drivers also check column names and run from paths and byte images.
-The records for [v0.2.0](../tools/v0.2.0-work.json), [v0.2.1](../tools/v0.2.1-work.json)
-and [v0.2.2](../tools/v0.2.2-work.json) preserve rows, page visits and records
-decoded per request. Every counter matched between v0.2.1 and v0.2.2.
+The records for [v0.2.0](../tools/v0.2.0-work.json), [v0.2.1](../tools/v0.2.1-work.json),
+[v0.2.2](../tools/v0.2.2-work.json) and [v0.3.0](../tools/v0.3.0-work.json) preserve rows,
+page visits and records decoded per request. Every counter matched from v0.2.1 through v0.3.0.
 The 16 Chinook requests visited 192 pages in total, the issue tracker 62
 and the airport directory 17,895. Repeated visits count each time.
 The [live results](https://rattlesql.dev/coverage.html) track the current reader.
@@ -158,20 +210,21 @@ The [live results](https://rattlesql.dev/coverage.html) track the current reader
 
 The [Linux probe](../tools/peak.c) takes the median of three fresh CLI
 processes per query. Peak resident memory includes the executable.
-Page visits exclude the schema. The four releases visited the same number
-of table pages on each query. The median peak for the million-row count
-changed by just 8 KiB between v0.2.1 and v0.2.2. The variation across the
-three processes was larger than that difference.
+Page visits exclude the schema. All five releases visited the same number
+of table pages on each query. For the million-row count, the median peak
+rose by 68 KiB from v0.2.2 to v0.3.0. The three v0.3.0 processes ranged
+from 2,084 to 3,096 KiB, so that difference is small compared with variation
+between runs of the same binary.
 
-| Query | Page visits | v0.1.0 peak KiB | v0.2.0 peak KiB | v0.2.1 peak KiB | v0.2.2 peak KiB |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Chinook track 1 | 2 | 384 | 1,612 | 3,072 | 2,144 |
-| Event 999,999 | 5 | 152 | 1,644 | 2,088 | 3,032 |
-| Count all events | 204,076 | 2,104 | 1,736 | 3,020 | 3,012 |
+| Query | Page visits | v0.1.0 peak KiB | v0.2.0 peak KiB | v0.2.1 peak KiB | v0.2.2 peak KiB | v0.3.0 peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chinook track 1 | 2 | 304 | 1,252 | 2,280 | 2,144 | 3,068 |
+| Event 999,999 | 5 | 188 | 1,196 | 2,152 | 2,144 | 3,012 |
+| Count all events | 204,076 | 2,184 | 1,372 | 2,152 | 2,144 | 2,212 |
 
 This run of `make release-compare` used SQLite 3.53.1, Linux 6.18.64 and an
 Intel Xeon Platinum 8370C. The [event table](../tools/footprint.py) has one
-million rows on 512-byte pages. All four CLIs counted cells without decoding
+million rows on 512-byte pages. All five CLIs counted cells without decoding
 records. Memory depends on the host and which executable pages become resident.
 
 The [earlier run](https://github.com/RattleSQL/RattleSQL/blob/v0.2.1/docs/release.md#page-visits-and-memory)
@@ -222,12 +275,12 @@ overflow columns, compact visited-page tracking and direct index inspection.
 
 ## Which build does what?
 
-| Capability | v0.1.0 | v0.2.x and main | Separate experiments |
+| Capability | v0.1.0 | v0.2.x, v0.3.0 and main readers | Separate experiments |
 | --- | --- | --- | --- |
 | Read a closed snapshot | CLI | CLI, C, Python and Node | [Backup helper](cli.md#make-a-snapshot) uses SQLite |
 | Run a SELECT | [Released subset](https://github.com/RattleSQL/RattleSQL/blob/v0.1.0/docs/cli.md) | [36 application queries](dialect.md) across CLI, Python and Node | [358 pinned statements](dialect.md#reproduce) tested with the CLI |
 | Create a database | No | No | [Fixed schemas](../writer/README.md) on stdout |
-| Edit and roll back | No | No | [Disposable files](transactions.md#reusing-a-database) with exclusive locks |
+| Edit and roll back | No | No | [One-row edits](update.md) with SQLite recovery on disposable files |
 | Hold a read lock | No | No | [Private indexed fixture](transactions.md#holding-a-read-lock) only |
 | Recover a WAL | No | No | [Captured bytes](wal.md) only |
 
@@ -246,7 +299,7 @@ of the experimental Python wheel and npm package. The two adapters are unproved.
 The test uses the executable and [backup helper](../examples/snapshot.py)
 extracted from the [offline preview](../bindings/README.md#offline-preview).
 Run `make preview` to build the current branch locally. To repeat a release comparison,
-run `make compatibility` from the corresponding v0.2.x tag.
+run `make compatibility` from the corresponding release tag with an SDK.
 
 | Probe | v0.1.0 CLI | Main CLI | Python and Node |
 | --- | --- | --- | --- |
@@ -299,7 +352,7 @@ copy to identical bytes. All four readers then see 70 + 30.
 hard link can hide the journal. The same test reproduces the incorrect
 30 + 30 through both links in the v0.1.0 executable.
 
-In v0.2.x and on main, [the reader](../src/pager.rt) checks the supplied name and the
+Since v0.2.0, [the reader](../src/pager.rt) checks the supplied name and the
 resolved target, matching the [SQLite symlink case](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/upstream/symlink.test#L98-L125).
 After recovery the symlink returns 70 + 30. Files with multiple hard links
 are refused even when clean. An in-memory image never carries a sidecar

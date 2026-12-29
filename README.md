@@ -9,7 +9,7 @@ Swap the engine for one whose rules are checked by mathematical proof, so they h
 inputs nobody thought to test.
 
 <!-- today -->
-> **In development.** The latest release answers queries on SQLite files that nothing else has open. Writing, crash recovery and sharing exist as prototypes that only touch throwaway files.
+> **In development.** The CLI and drivers read closed SQLite files. A separate experimental writer can update one row and its index in a throwaway database. SQLite handles recovery.
 <!-- /today -->
 
 **[rattlesql.dev](https://rattlesql.dev)** explains it with demos you can break.
@@ -51,7 +51,7 @@ on a model of a Linux disk. [Pull the plug](https://rattlesql.dev/#crash).
 | **Use it from your code** | ◐ Partly | ◐ Partly | ○ Not yet |
 | **Everything else SQLite does** | ○ Not yet | ○ Not yet | ○ Not yet |
 
-As of v0.2.2, 29 December 2026. [See what’s behind each answer](https://rattlesql.dev/#progress).
+As of v0.3.0, 29 December 2026. [See what’s behind each answer](https://rattlesql.dev/#progress).
 <!-- /progress -->
 
 ## Try it

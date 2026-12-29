@@ -33,7 +33,8 @@ Keep the workflows independent. Never grant deployment permissions to reader cod
 - [Release staging](stage.yml) runs only on manual dispatch from main. Require an ancestor of the event
   commit. Stage the CLI on an empty matching draft. Stage an optional SDK only when that draft contains
   exactly the CLI and checksum and both match a fresh build. Stage the separate update preview only
-  after reproducing all four CLI and SDK files. Never replace an asset. Scope GH_TOKEN to the upload step. Keep publication separate so the downloaded archives can be verified first.
+  after reproducing all four CLI and SDK files. Never replace an asset. Scope GH_TOKEN to the upload step.
+  Keep publication separate so the downloaded archives can be verified first.
 - [PyPI](pypi.yml) repacks the wheel of a published release and never compiles. PyPI trusts this file name and the
   `pypi` environment, so renaming either breaks uploads. Dispatch without `publish` to test. An upload can't be
   replaced, so only the owner asks for one and approves it. Never approve that deployment as an agent.

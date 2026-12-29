@@ -10,6 +10,9 @@ Test new syntax beyond those cases with small fixtures. Retain the [91 corpus ch
 
 ## Storage contracts
 
+- [v0.3.0](release.md#checks-for-v030) ships the writer separately. Run `make update-preview` and
+  `PYTHONPATH=examples python3 tools/check_release.py --update` against all three staged archives.
+  Keep the [35 resize faults and 28 interrupted queue faults](transactions.md#failed-system-calls).
 - [Moving a priority](transactions.md#moving-an-indexed-key) covers 12 stops on each of two SQLite files.
   Run `make crash-test crash-verify cursor-demo bindings-test update-preview` for ties, busy and stale writers.
 - [Resizing one note](transactions.md#changing-a-file-that-sqlite-made) covers 33 stops with both journal readers.
@@ -382,11 +385,11 @@ test_descending_group_bounds for [#1](https://github.com/RattleSQL/RattleSQL/iss
   Keep the first 52 queries and 269 rows. [Range counts](https://rattlesql.dev/coverage.html#title-range) use 2 pages.
   Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
   On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.
-- [Release comparison](release.md#comparing-releases) runs four CLIs on three applications.
-  v0.1.0 matches 4/36. All three v0.2.x releases match 36/36. Run `make release-compare` for SDK installation,
-  typed queries, page visits and peak RSS on the catalogue and one million events. The [v0.2.2 counters](../tools/v0.2.2-work.json)
-  match v0.2.1. The unassigned issue query decodes 133 records, down from 134 in v0.2.0.
+- [Release comparison](release.md#comparing-releases) runs five CLIs on three applications.
+  v0.1.0 matches 4/36. v0.2.0 through v0.3.0 match 36/36. Run `make release-compare` for SDK installation,
+  typed queries, page visits and peak RSS on the catalogue and one million events. The [v0.3.0 counters](../tools/v0.3.0-work.json)
+  match v0.2.1 and v0.2.2. The unassigned issue query decodes 133 records, down from 134 in v0.2.0.
 - [SDK upgrades](../bindings/README.md#upgrading-the-preview) test the public dev1 and local dev2 drivers
   on 16 Chinook reads across [71 snapshots](../bindings/README.md#two-readers-one-commit). Run make preview-upgrade.
-- Every v0.2.x release includes a separate SDK preview. Python is on [PyPI](https://pypi.org/project/RattleSQL/) since
+- Every release since v0.2.0 includes a separate SDK preview. Python is on [PyPI](https://pypi.org/project/RattleSQL/) since
   v0.2.2, and Node.js is on no registry. Track API and ABI changes explicitly.

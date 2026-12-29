@@ -5,10 +5,9 @@ Applications should be able to switch engines through a stable API and idiomatic
 The long-term test is a round trip. Write a transaction in either engine, reopen it in the other, compare
 the results, then repeat with a crash at every persistence boundary. Prove the invariants behind those tests.
 
-**Where we can lead.** Reads already match SQLite on hundreds of queries, but no application can save anything.
-Others have more SQL. A commit whose crash safety is proved is something we have not seen elsewhere, and the
-[order of our writes](docs/transactions.md#any-commit-any-power-cut) now is. Go deep on that one path until
-someone can save a row with it. Then widen.
+**Where we can lead.** An application can now update one indexed row in a throwaway SQLite file.
+The [proof](docs/transactions.md#any-commit-any-power-cut) covers the order of persistence calls on a disk model.
+Keep that order as edits touch more pages. Compare the file and the rows after every interrupted commit.
 
 **How we choose what to widen.** Let real applications tell us. Hundreds of hand-picked queries matched SQLite while
 v0.2.1 opened only 51 of the 116 tables that seven common tools create. One run of those tools showed it. Shadow mode
@@ -17,16 +16,13 @@ what it refused or got wrong. Users risk nothing, and "drop-in" becomes a number
 
 ## Now
 
-**M16 is active.** Change one row in a file SQLite made and keep it through a crash.
+**M18 is active.** Keep a multi-page index consistent through a one-row edit and a crash.
 Spend roughly 70% on that write path, 20% on proofs and [the Rattle Foundation](docs/foundation.md) and 10% on
 wrong answers. Add SQL syntax only when an application, an issue or the shadow list needs it, and name which.
-[v0.2.2](docs/release.md) is read-only. Keep the [writer](writer/README.md) and [crash tests](docs/transactions.md)
-on disposable files. Only canonical items batches support receipt replay. Leave recovery of the separate
-[one-row experiment](docs/update.md) to SQLite. Keep the writer out of the SDK and PyPI wheel.
-
-**Release in progress.** Stage v0.3.0 with the [update preview](docs/update.md) as a separate Linux archive.
-Repeat `make application-shadow` and follow the [staging guide](CONTRIBUTING.md#stage-a-linux-release).
-After GitHub publication, send the PyPI workflow to the owner for approval of the read-only wheel.
+[v0.3.0](docs/release.md) keeps the CLI and SDK read-only. Use the separate [update preview](docs/update.md)
+only on disposable files. Leave recovery to SQLite. Only canonical items batches support receipt replay.
+Keep the writer out of the Python wheel. Before each release repeat `make application-shadow` and follow
+the [staging guide](CONTRIBUTING.md#stage-a-linux-release). PyPI publication requires the owner's approval.
 
 **Next action.** Extend the integer edit in src/update.rt to a two-level index when the key stays on one leaf.
 Start with a failing SQLite case in transactions/test_index_update.py. Check signed rowid ties at both separators.
@@ -124,14 +120,11 @@ Keep the [checks that already pass](docs/checks.md) green. No SQLite fallback in
 - [ ] M15. Broader SQL on the same snapshots. Paused except for wrong answers and queries that a named
   application needs. [Every check so far](docs/checks.md#sql).
 
-- [ ] M16. Transactions beyond the fixed fixture.
-  - [Repeated splits](docs/transactions.md#repeated-index-splits) matched across 2,048 restarts and two boundaries.
-    Keep [35 resize faults and 28 interrupted queue faults](docs/transactions.md#failed-system-calls).
-  - [Named SQL scripts](docs/transactions.md#a-job-queue-with-a-named-index) cover 67 stops on a jobs queue.
-    [Shared priorities](docs/transactions.md#tied-priorities) cover 73 more. Both drivers read the interrupted split.
-    [DESC](docs/transactions.md#descending-priorities) adds 51 stops. Keep writes disposable until release review.
+- [x] M16. [Update one indexed row](docs/release.md#checks-for-v030) in a disposable SQLite file.
 
 - [ ] M17. Track compatibility and performance across releases. [Comparisons](docs/checks.md#releases-and-comparisons).
+
+- [ ] M18. Extend the one-row edit to [multi-page indexes](docs/transactions.md#moving-an-indexed-key).
 
 ## How to iterate
 

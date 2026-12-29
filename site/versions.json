@@ -3,7 +3,8 @@
     "v0.1.0",
     "v0.2.0",
     "v0.2.1",
-    "v0.2.2"
+    "v0.2.2",
+    "v0.3.0"
   ],
   "queries": [
     {
@@ -15,6 +16,7 @@
         ]
       ],
       "matches": [
+        true,
         true,
         true,
         true,
@@ -36,6 +38,7 @@
         false,
         true,
         true,
+        true,
         true
       ]
     },
@@ -54,6 +57,7 @@
         false,
         true,
         true,
+        true,
         true
       ]
     },
@@ -67,6 +71,7 @@
       ],
       "matches": [
         false,
+        true,
         true,
         true,
         true
@@ -87,6 +92,7 @@
         false,
         false,
         true,
+        true,
         true
       ]
     },
@@ -104,6 +110,7 @@
       "matches": [
         false,
         false,
+        true,
         true,
         true
       ]
@@ -133,6 +140,7 @@
         false,
         true,
         true,
+        true,
         true
       ]
     },
@@ -148,6 +156,7 @@
         false,
         true,
         true,
+        true,
         true
       ]
     },
@@ -161,6 +170,7 @@
       ],
       "matches": [
         false,
+        true,
         true,
         true,
         true
@@ -196,6 +206,7 @@
         false,
         false,
         true,
+        true,
         true
       ]
     },
@@ -212,6 +223,7 @@
       ],
       "matches": [
         false,
+        true,
         true,
         true,
         true
@@ -234,6 +246,7 @@
       "matches": [
         false,
         false,
+        true,
         true,
         true
       ]
@@ -259,6 +272,7 @@
         false,
         true,
         true,
+        true,
         true
       ]
     },
@@ -273,6 +287,7 @@
       ],
       "matches": [
         false,
+        true,
         true,
         true,
         true
@@ -290,6 +305,7 @@
         false,
         true,
         true,
+        true,
         true
       ]
     },
@@ -304,6 +320,7 @@
       "matches": [
         false,
         false,
+        true,
         true,
         true
       ]
@@ -331,6 +348,7 @@
       ],
       "matches": [
         false,
+        true,
         true,
         true,
         true
@@ -361,6 +379,7 @@
         false,
         true,
         true,
+        true,
         true
       ]
     },
@@ -383,6 +402,7 @@
       ],
       "matches": [
         false,
+        true,
         true,
         true,
         true
@@ -409,6 +429,7 @@
         false,
         false,
         true,
+        true,
         true
       ]
     },
@@ -422,6 +443,7 @@
       ],
       "matches": [
         false,
+        true,
         true,
         true,
         true
@@ -445,6 +467,7 @@
         false,
         false,
         true,
+        true,
         true
       ]
     },
@@ -459,6 +482,7 @@
       "matches": [
         false,
         false,
+        true,
         true,
         true
       ]
@@ -483,6 +507,7 @@
       "matches": [
         false,
         false,
+        true,
         true,
         true
       ]

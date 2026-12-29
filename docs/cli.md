@@ -1,7 +1,4 @@
-# RattleSQL CLI v0.3.0
-
-This release includes the features marked “on main” in this guide. Check the
-version with `./rattlesql --version` before running an example.
+# RattleSQL CLI
 
 Use a **trusted, closed, standalone SQLite 3 file**. The reader opens it
 read-only and performs no locking, checkpoint, repair or recovery. It cannot

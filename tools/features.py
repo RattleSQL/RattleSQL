@@ -74,6 +74,7 @@ BASELINES = {
     PREVIEW: {"Descending index", "View", "Union", "Recursive CTE", "Filtered sum",
               "Text", "JSON rows", "Date arithmetic", "Formatting"},
     PATCH: set(),
+    release_compare.SCHEMA_TAG: set(),
     LATEST: set(),
     TURSO: set(),
 }
@@ -167,17 +168,20 @@ def replay(results):
 
 
 def chart(results):
-    svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="760" height="381" viewBox="0 0 760 381" role="img" aria-labelledby="title desc">',
+    line = 70 + 41 * (len(RELEASES) + 1) - 14
+    height = line + 120
+    svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="760" height="{height}" viewBox="0 0 760 {height}" role="img" aria-labelledby="title desc">',
            '<title id="title">24 SQLite reads across releases</title>',
            '<desc id="desc">' + '. '.join(f'{tag} matched {24-len(gaps)}' for tag, gaps in results.items()) + '.</desc>',
-           '<rect width="760" height="381" rx="14" fill="#000621"/>',
+           f'<rect width="760" height="{height}" rx="14" fill="#000621"/>',
            '<g font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#ffecbc">',
-           '<path d="M24 261H736" stroke="#364468"/>',
+           f'<path d="M24 {line}H736" stroke="#364468"/>',
            '<text x="24" y="36" font-weight="bold">RattleSQL</text>',
            '<text x="734" y="36" text-anchor="end">Matched</text>']
     for i, group in enumerate(GROUPS):
         svg.append(f'<text x="{209+i*125}" y="36" text-anchor="middle">{group}</text>')
-    for (tag, gaps), y in zip(results.items(), (70, 111, 152, 193, 234, 289, 330), strict=True):
+    for index, (tag, gaps) in enumerate(results.items()):
+        y = 70 + index * 41 + (14 if index > len(RELEASES) else 0)
         color = "#ff823d" if tag == LATEST else "#ffecbc"
         svg.append(f'<g transform="translate(0 {y})" fill="{color}"><text x="24" y="7">{tag}</text>')
         for i, (name, _) in enumerate(CASES):
@@ -185,7 +189,7 @@ def chart(results):
             style = ' fill="none" stroke="#8591ae" stroke-width="1.5"' if name in gaps else ''
             svg.append(f'<rect x="{x}" y="-7" width="14" height="14" rx="3"{style}/>')
         svg.append(f'<text x="734" y="7" text-anchor="end" font-weight="bold">{24-len(gaps)} / 24</text></g>')
-    svg.append('<text x="24" y="365" font-size="19" fill="#bec9e2">Each square is one query. Empty squares are refusals.</text></g></svg>')
+    svg.append(f'<text x="24" y="{height-16}" font-size="19" fill="#bec9e2">Each square is one query. Empty squares are refusals.</text></g></svg>')
     return "\n".join(svg) + "\n"
 
 
@@ -199,17 +203,17 @@ def report(results):
              "feature, performance, writes, locking or recovery. See the [replacement goals](../PLAN.md#sqlite-replacement-gates)",
              "and the separate [application comparison](dialect.md#three-engines).", "",
              "Run `make features` on Linux x86-64. The [runner](../tools/features.py) creates a disposable",
-             "snapshot and verifies the four release archives and the pyturso wheel by SHA-256. It compares",
+             "snapshot and verifies the release archives and the pyturso wheel by SHA-256. It compares",
              "their results and the checked CLI with local SQLite. The original reference was SQLite 3.53.1.",
              "The SQLite build needs JSON support. Column labels are outside this check.", "",
              "## Can an application write?", "",
-             f"| Operation | RattleSQL public API | SQLite | {TURSO} |",
+             f"| Operation | RattleSQL SDK | SQLite | {TURSO} |",
              "| --- | --- | --- | --- |",
              "| Create a table and commit an insert | Read-only | Pass | Pass |",
              "| Roll back a transfer and reopen | Read-only | Pass | Pass |", "",
              "The Python drivers start with 100 credits, verify a pending 60/40 split and roll it back.",
              "Reopening must show only the original 100. Each driver uses its own temporary database.",
-             "RattleSQL tests its [experimental writer](transactions.md) separately on disposable files.",
+             "RattleSQL tests its [experimental writer](update.md) separately on disposable files.",
              "The read counts below exclude these operations.", "",
              "## Unmatched reads", "",
              " → ".join(f"**{tag}** {len(results[tag])}" for tag in (*RELEASES, "main")), ""]
