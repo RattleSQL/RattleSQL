@@ -21,10 +21,20 @@ It prints `[('Titan',)]`.
 - Give it a closed copy of a database you trust. It can't lock a file that an application is using, read a
   WAL or save changes. Python's `sqlite3.Connection.backup` makes a safe copy of a live database. If the
   application uses a WAL, run `PRAGMA journal_mode = DELETE` on the copy too.
-- It refuses SQL that it doesn't support. The [guide](https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md)
+- It refuses SQL that it doesn't support. The [guide](https://github.com/RattleSQL/RattleSQL/blob/v0.3.0/docs/cli.md)
   lists what works.
 - The proofs cover parts of the engine. They don't cover this Python adapter or all of SQL.
 - The Python API may change.
+
+## Compare your queries
+
+With Python 3.11+ and `sqlite3.Connection.serialize`, try
+`import rattlesql.shadow as sqlite3` on a disposable database. SQLite still
+runs the application and handles writes. RattleSQL reads a private copy.
+After fetching the rows, call `db.shadow_report()` for counts of matches,
+differences and queries it couldn't compare. See the
+[shadow guide](https://github.com/RattleSQL/RattleSQL/blob/v0.3.0/bindings/README.md#shadow-mode)
+for limits. The experimental writer is a separate download.
 
 See [rattlesql.dev](https://rattlesql.dev) for progress and
 [GitHub](https://github.com/RattleSQL/RattleSQL) for the source and issues.

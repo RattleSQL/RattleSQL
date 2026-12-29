@@ -1,4 +1,4 @@
-"""Stage a private Linux review bundle separately from the read-only SDK."""
+"""Stage the experimental Linux writer separately from the read-only SDK."""
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 from package import ROOT, license_files, shared_library, write_archive
 
-NAME = "rattlesql-update-review-linux-x86_64"
+NAME = "rattlesql-update-preview-linux-x86_64"
 EXECUTABLE = "bin/transactions"
 
 
@@ -49,7 +49,7 @@ def verify(folder, archive, files):
             if dest.read_bytes() != files[name]:
                 raise ValueError(f"changed entry {item.name}")
     if expected:
-        raise ValueError(f"missing review files {expected}")
+        raise ValueError(f"missing update files {expected}")
     env = dict(os.environ, PYTHONPATH=str(app), RATTLESQL_TX=str(app / EXECUTABLE))
     for key in ("RATTLESQL_LIB", "LD_LIBRARY_PATH", "PYTHONHOME"):
         env.pop(key, None)
@@ -64,7 +64,7 @@ def verify(folder, archive, files):
 
 
 def main():
-    dest = ROOT / ".local/review"
+    dest = ROOT / ".local/dist"
     dest.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=dest) as tmp:
         folder = Path(tmp)

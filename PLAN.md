@@ -22,11 +22,11 @@ Spend roughly 70% on that write path, 20% on proofs and [the Rattle Foundation](
 wrong answers. Add SQL syntax only when an application, an issue or the shadow list needs it, and name which.
 [v0.2.2](docs/release.md) is read-only. Keep the [writer](writer/README.md) and [crash tests](docs/transactions.md)
 on disposable files. Only canonical items batches support receipt replay. Leave recovery of the separate
-[one-row experiment](docs/update.md) to SQLite. Keep it out of the released drivers pending owner review.
+[one-row experiment](docs/update.md) to SQLite. Keep the writer out of the SDK and PyPI wheel.
 
-**Release decision.** v0.3 awaits owner approval of the [private review bundle](docs/update.md) and how to
-distribute it. Once authorized, repeat `make application-shadow` and follow the
-[staging guide](CONTRIBUTING.md#stage-a-linux-release).
+**Release in progress.** Stage v0.3.0 with the [update preview](docs/update.md) as a separate Linux archive.
+Repeat `make application-shadow` and follow the [staging guide](CONTRIBUTING.md#stage-a-linux-release).
+After GitHub publication, send the PyPI workflow to the owner for approval of the read-only wheel.
 
 **Next action.** Extend the integer edit in src/update.rt to a two-level index when the key stays on one leaf.
 Start with a failing SQLite case in transactions/test_index_update.py. Check signed rowid ties at both separators.

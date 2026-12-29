@@ -55,11 +55,21 @@ def main():
     path.parent.mkdir(parents=True, exist_ok=True)
     pack(path, entries(wheel, version), f"rattlesql-{version}.dist-info")
     with ZipFile(wheel) as before, ZipFile(path) as after:
-        for name in ("__init__.py", "librattlesql.so", "rattlesql.h"):
-            assert before.read(f"rattlesql/{name}") == after.read(f"rattlesql/{name}")
+        # Older releases predate the optional shadow adapter. Keep the
+        # complete runtime identical and exclude the separate writer.
+        runtime = {"rattlesql/" + name for name in ("__init__.py", "librattlesql.so", "rattlesql.h")}
+        shadow = "rattlesql/shadow.py" in before.namelist()
+        if shadow:
+            runtime.add("rattlesql/shadow.py")
+        for archive in (before, after):
+            if {p for p in archive.namelist() if ".dist-info/" not in p} != runtime:
+                raise ValueError("unexpected wheel contents")
+        for name in runtime:
+            if before.read(name) != after.read(name):
+                raise ValueError(f"repack changed {name}")
     if sys.platform == "linux":
         with TemporaryDirectory(prefix="rattlesql-pypi-") as clean:
-            verify(Path(clean), path, version)
+            verify(Path(clean), path, version, shadow=shadow)
     else:
         print("Skipped the installation check. It needs Linux x86-64.")
     print(path)

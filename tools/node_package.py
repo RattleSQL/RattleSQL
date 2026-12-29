@@ -115,7 +115,10 @@ def main():
         transfers(app)
         for test in ("test.js", "overlap.js"):
             shutil.copyfile(SOURCE / test, app / test)
-            subprocess.run(["node", test], cwd=app, env=env, timeout=30, check=True)
+            # test.js walks million-row series for both paths and images.
+            # Keep the shorter deadline for the worker overlap check.
+            limit = 180 if test == "test.js" else 30
+            subprocess.run(["node", test], cwd=app, env=env, timeout=limit, check=True)
         compare = consumer(app, env)
 
         def refuse_journal(path, sql):

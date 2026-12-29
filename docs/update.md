@@ -1,17 +1,19 @@
 # Move a job in a SQLite queue
 
-**Private v0.3 experiment for throwaway files only.** The released CLI, SDK and
-Python wheel are read-only. This review bundle adds a separate writer process.
+**Experimental write support for throwaway files only.** The CLI, SDK and
+Python wheel are read-only. The update preview adds a separate writer process.
 It is for Linux x86-64 with AVX2, glibc 2.34+, Python 3.10+ and a C compiler.
 Use a local filesystem with SQLite's usual POSIX locks and reliable syncs.
 
 From the checkout, `make update-demo` runs the example with the fast writer.
 `make update-preview` builds the writer with checks enabled and runs an extracted
-bundle. It places the archive and digest in `.local/review/` after the test.
-To repeat from that directory, unpack in a new private directory.
+bundle. It places the archive and digest in `.local/dist/` after the test.
+To try the prebuilt version, download the update preview and its checksum from
+[the v0.3.0 release](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.3.0).
+From the directory containing both files, unpack in a new private directory.
 
 ```sh
-name=rattlesql-update-review-linux-x86_64
+name=rattlesql-update-preview-linux-x86_64
 sha256sum -c "$name.tar.gz.sha256"
 work=$(mktemp -d)
 tar -xzf "$name.tar.gz" -C "$work"

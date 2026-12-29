@@ -3,7 +3,7 @@
 The [Rattle library](../src/lib.rt) exposes typed rows. These experimental
 C, Python and [Node.js](node/README.md) adapters use it in process.
 The engine has no SQLite dependency.
-[Download](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.2.2) the SDK preview
+[Download](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.3.0) the SDK preview
 for Linux x86-64 with AVX2 and glibc 2.34+, or build it from source.
 
 ```sh
@@ -28,17 +28,17 @@ by default. Set `RATTLESQL_LIB` to an absolute path to use a different build.
 
 ## Install from PyPI
 
-`pip install rattlesql` installs the Python driver of the latest release. See its [page](pypi.md) for an example and
+`pip install rattlesql` installs the latest Python driver published on PyPI. See its [page](pypi.md) for an example and
 the limits. It needs Linux x86-64 with AVX2, glibc 2.34+ and Python 3.10+.
 
 ## Offline preview
 
-The v0.2.2 preview includes the checked CLI, a SQLite backup helper, a
+The v0.3.0 preview includes the checked CLI, a SQLite backup helper, a
 sample database and all three drivers. The APIs and ABI may change.
 These packages keep their own development versions and need no registry.
 
 ```sh
-url=https://github.com/RattleSQL/RattleSQL/releases/download/v0.2.2
+url=https://github.com/RattleSQL/RattleSQL/releases/download/v0.3.0
 name=rattlesql-sdk-preview-linux-x86_64
 curl -fLO "$url/$name.tar.gz"
 curl -fLO "$url/$name.tar.gz.sha256"
@@ -488,17 +488,17 @@ Compatibility beyond these reads remains untested.
 
 ## Can Python save a row?
 
-The installed package is read-only. The [v0.3 review experiment](../docs/update.md)
+The installed package is read-only. The [v0.3 update preview](../docs/update.md)
 runs a separate writer on a private, throwaway SQLite file. It changes one
 priority and checks both the table and its index. See [the limits and crash results](../docs/transactions.md#moving-an-indexed-key).
 
 ## Shadow mode
 
 Which queries can RattleSQL answer for an application that uses SQLite?
-On main, try the opt-in Python module with a disposable application database.
+Try the opt-in Python module with a disposable application database.
 SQLite runs the application, including all writes. The native reader sees only
-a private copy. This experiment needs the [development wheel](#local-wheel)
-or a checkout and Python with `sqlite3.Connection.serialize` (usually 3.11+).
+a private copy. Use the v0.3.0 SDK wheel or a checkout, with Python's
+`sqlite3.Connection.serialize` (usually 3.11+). Here is a checkout example.
 
 ```sh
 make bindings

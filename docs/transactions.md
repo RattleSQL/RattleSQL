@@ -812,7 +812,7 @@ planning the update. It leaves a peer's commit in place.
 
 ### A Python queue
 
-The [review guide](update.md) keeps the opt-in call and writer process
+The [update guide](update.md) keeps the opt-in call and writer process
 separate from the released SDK. `make update-preview` runs the extracted
 [example](../transactions/update_demo.py) with a 12,288-byte SQLite file.
 The 40 commits move one job between two priorities. The SDK matched all
@@ -831,7 +831,7 @@ The [Linux probe](../tools/peak.c) measured peak resident memory in three
 additional child processes at 2,472, 2,440 and 2,508 KiB. This excludes
 the Python application. The checked writer's SHA-256 was
 `f9675ee8a3b33037e22c0ac5f300ceb3cc9f9a3606a4f0b6668a7a327521a403`.
-The [review build](../tools/update_preview.py) verifies the guide's small
+The [preview build](../tools/update_preview.py) verifies the guide's small
 example and the extracted files. It doesn't publish anything.
 
 ### When a commit returns busy

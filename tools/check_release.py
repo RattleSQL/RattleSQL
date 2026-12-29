@@ -5,11 +5,12 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 
+import update_preview
 from driver_preview import DIST, STEM, contents, verify
 from package import cli_files, cli_reference, license_files
 
 
-def check(directory, stem):
+def checked_archive(directory, stem):
     name = stem + ".tar.gz"
     archive = directory / name
     digest = sha256(archive.read_bytes()).hexdigest()
@@ -20,10 +21,15 @@ def check(directory, stem):
         if (directory / file).read_bytes() != (DIST / file).read_bytes():
             raise ValueError(f"{file} differs from staging")
     print(f"{digest}  {name}", flush=True)
+    return archive
+
+
+def check(directory, stem):
+    archive = checked_archive(directory, stem)
     entries = list(contents(archive, stem))
     files = dict(entries)
     if len(files) != len(entries):
-        raise ValueError(f"duplicate entry in {name}")
+        raise ValueError(f"duplicate entry in {archive.name}")
     for guide in ("README.md", "cli.md", "c/README.md"):
         if guide not in files:
             continue
@@ -39,7 +45,9 @@ def check(directory, stem):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, nargs="?", default=DIST)
-    directory = parser.parse_args().directory
+    parser.add_argument("--update", action="store_true", help="also check the separate update preview")
+    args = parser.parse_args()
+    directory = args.directory
     tag = cli_reference()
     if tag == "main":
         raise ValueError("expected a checked release build")
@@ -51,6 +59,10 @@ def main():
         raise ValueError("SDK preview has a different CLI or guide")
     with TemporaryDirectory() as tmp:
         verify(directory / (STEM + ".tar.gz"), Path(tmp))
+    if args.update:
+        archive = checked_archive(directory, update_preview.NAME)
+        with TemporaryDirectory() as tmp:
+            update_preview.verify(Path(tmp), archive, update_preview.inventory())
 
 
 if __name__ == "__main__":
