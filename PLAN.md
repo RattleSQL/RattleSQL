@@ -19,7 +19,7 @@ what it refused or got wrong. Users risk nothing, and "drop-in" becomes a number
 **M18 is active.** Keep a multi-page index consistent through a one-row edit and a crash.
 Spend roughly 70% on that write path, 20% on proofs and [the Rattle Foundation](docs/foundation.md) and 10% on
 wrong answers. Add SQL syntax only when an application, an issue or the shadow list needs it, and name which.
-[v0.3.0](docs/release.md) keeps the CLI and SDK read-only. Use the separate [update preview](docs/update.md)
+[v0.3.1](docs/release.md) keeps the CLI and SDK read-only. Use the separate [update preview](docs/update.md)
 only on disposable files. Leave recovery to SQLite. Only canonical items batches support receipt replay.
 Keep the writer out of the Python wheel. Before each release repeat `make application-shadow` and follow
 the [staging guide](CONTRIBUTING.md#stage-a-linux-release). The owner publishes the stable GitHub release.

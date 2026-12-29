@@ -75,6 +75,7 @@ BASELINES = {
               "Text", "JSON rows", "Date arithmetic", "Formatting"},
     PATCH: set(),
     release_compare.SCHEMA_TAG: set(),
+    release_compare.WRITER_TAG: set(),
     LATEST: set(),
     TURSO: set(),
 }

@@ -252,31 +252,23 @@ affected workflow on the original event. Check both registries after publication
 **Rehearsal.** This manual dispatch can only verify. It never requests a publishing token.
 
 ```sh
-gh workflow run distribute.yml --ref main -f version=v0.3.0
+gh workflow run distribute.yml --ref main -f version=v0.3.1
 ```
 
 Check all three runs in [Actions](https://github.com/RattleSQL/RattleSQL/actions). Both verify jobs
 should match the [published digests](docs/release.md) and both publish jobs should be skipped.
 Rehearsing an old tag with changed registry metadata can legitimately produce different bytes.
 
-**Owner setup.** In [Environments](https://github.com/RattleSQL/RattleSQL/settings/environments),
-allow only the branch `main` and no tags for `npm` and `pypi`. Remove the extra PyPI reviewer only
-after a successful rehearsal. Keep the PyPI publisher bound to `RattleSQL/RattleSQL`, `pypi.yml`
-and `pypi`. Neither workflow needs a registry secret.
+**Trusted publishers.** Keep both [environments](https://github.com/RattleSQL/RattleSQL/settings/environments)
+restricted to the branch `main` with no tags. The owner authorizes both uploads by publishing the stable
+release. PyPI trusts `RattleSQL/RattleSQL`, `pypi.yml`, environment `pypi`. The npm package trusts the
+same repository, `npm.yml`, environment `npm`, with **Allow npm publish**. Leave **Allow npm dist-tag** off.
+Neither workflow needs a registry secret.
 
-On [npm](https://www.npmjs.com/package/rattlesql), inspect **Settings → Trusted Publisher**.
-For `RattleSQL/RattleSQL`, `npm.yml`, environment `npm`, enable **Allow npm publish** and leave
-**Allow npm dist-tag** off. If npm requires replacing the staging entry, wait until release day.
-A [new publisher](https://docs.npmjs.com/trusted-publishers/) must publish within two days.
-Use the owner account with 2FA, check the exact entry before revoking it and leave other publishers alone.
-
-```sh
-npm trust list rattlesql
-# Only to replace a confirmed stage-only entry, with its actual ID
-npm trust revoke rattlesql --id="REPLACE_WITH_MATCHING_ID"
-npm trust github rattlesql --repo RattleSQL/RattleSQL --file npm.yml --env npm --allow-publish
-npm trust list rattlesql
-```
+These settings [published v0.3.1](docs/release.md#checks-for-v031). Leave working publishers in place.
+If one needs replacing, a [new npm publisher](https://docs.npmjs.com/trusted-publishers/) needs its
+first successful publish within two days. Allow time for registry caches to refresh before checking
+`npm view rattlesql version` and installing both drivers in fresh directories.
 
 For an offline check of the release rules and package contents, run
 `PYTHONPATH=examples:tools python3 -m unittest test_distribution test_npm_package`.

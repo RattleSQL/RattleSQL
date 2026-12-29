@@ -436,7 +436,7 @@
     <section id="releases" aria-labelledby="releases-title">
       <h2 id="releases-title">Release by release</h2>
       <p>Each release runs the same 24 queries on one sample database. A filled square means the values, types and row order matched SQLite. An empty square means the reader refused the query.</p>
-      <p>v0.3.0 also has a separate <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.3.0/docs/update.md">queue demo</a>.
+      <p>v0.3.1 also has a separate <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.3.1/docs/update.md">queue demo</a>.
         Move one job in a throwaway SQLite file, then check both the table and its index.</p>
       <div class="scores" aria-label="Matches out of 24 reads">
         <div><span>v0.1.0</span><div class="cells" aria-hidden="true"></div><strong>1 / 24</strong></div>
@@ -444,6 +444,7 @@
         <div><span>v0.2.1</span><div class="cells" aria-hidden="true"></div><strong>24 / 24</strong></div>
         <div><span>v0.2.2</span><div class="cells" aria-hidden="true"></div><strong>24 / 24</strong></div>
         <div><span>v0.3.0</span><div class="cells" aria-hidden="true"></div><strong>24 / 24</strong></div>
+        <div><span>v0.3.1</span><div class="cells" aria-hidden="true"></div><strong>24 / 24</strong></div>
       </div>
       <div class="replay">
       <div class="pick">
@@ -460,6 +461,7 @@
           <span>v0.2.1<strong class="pass">Match</strong></span>
           <span>v0.2.2<strong class="pass">Match</strong></span>
           <span>v0.3.0<strong class="pass">Match</strong></span>
+          <span>v0.3.1<strong class="pass">Match</strong></span>
         </div>
       </div>
       <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/features.md#reproduce-in-sqlite">Reproduce the 24 reads ↗</a>
@@ -468,7 +470,7 @@
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
       <p>On <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/features.md">24 fixed reads</a>,
-        v0.1.0 matched SQLite once, v0.2.0 matched 15 times and <a href="#releases">v0.2.1, v0.2.2 and v0.3.0 matched all 24</a>.
+        v0.1.0 matched SQLite once, v0.2.0 matched 15 times and <a href="#releases">v0.2.1 through v0.3.1 matched all 24</a>.
         The last gap was <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#recursive-integer-series">an integer series</a>.</p>
       <p>What did SQLAlchemy, Django and Wagtail ask SQLite to do?
         In one run, the reader matched 6,081 of 9,384 SELECTs.
