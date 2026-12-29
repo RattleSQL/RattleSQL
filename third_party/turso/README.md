@@ -8,6 +8,10 @@ The [runtime comparison](../../docs/dialect.md#three-engines) runs a separately 
 inputs. The [runner](../../tools/turso_compare.py) verifies both downloads and keeps the wheel
 outside RattleSQL packages.
 
+* SQLAlchemy's [DB-API switch](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/bindings/python/turso/sqlalchemy/dialect.py#L102-L106)
+  and [import check](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/bindings/python/tests/test_sqlalchemy.py#L57-L63)
+  illustrate where to substitute a driver. Our [runner](../../tools/application_shadow.py) changes only the
+  backend import in an offline copy to preserve SQLite's behavior. The upstream test suites come from PyPI.
 * [Type affinity](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/affinity.rs#L176-L211)
   checks for INT before text. [The tests](../../tests/test_types.py) use BIGINT and CHARINT from
   [Turso's comparison](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/affinity.rs#L678-L728)

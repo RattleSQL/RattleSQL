@@ -1,5 +1,8 @@
 # Chinook, application workloads and recorded results
 
+- Run `make application-shadow` before a release. Pin the image, test modules and package hashes together.
+  Compare test IDs and outcomes with ordinary sqlite3. Keep only masked shapes and fixed diagnostics.
+  Rank the full counts before truncating. A changed execution count alone can reflect upstream variation.
 - [Catalogue requests](../site/catalogue.json) are a fixed workload. Change a `matched` flag only
   after `make catalogue` reports a new match. Keep SQL and parameters identical across all consumers.
   Bind CLI NULL with `null`, empty text with `text:` and the word null with `text:null`. Keep the three distinct

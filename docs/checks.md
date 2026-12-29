@@ -35,8 +35,8 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   The local wheel passed on CPython 3.10–3.14. [PyPI](release.md) has the released one.
 - [Python shadow mode](../bindings/README.md#shadow-mode) compares typed rows on private copies.
   Run `make bindings-test bindings-wheel` for live WAL, rollback, cursor failures and value-free reports.
-- Run `make django-shadow` on [five Django suites](django.md). Rank native refusals apart from conversions,
-  incomplete fetches and Python functions. Investigate every completed comparison that differs.
+- Run `make application-shadow` before each release. Compare [three upstream suites](applications.md) with
+  ordinary sqlite3. Rank native refusals separately from Python functions and investigate every difference.
 - [Node.js and TypeScript](../bindings/node/README.md) use synchronous callbacks. Keep V8 on the Node thread.
   `make bindings-node` tests a local npm install, the same SQLite fixture and the 12 transfer stops.
 - [Local upgrades](../bindings/README.md#local-upgrades) test the last integer-only drivers against the new

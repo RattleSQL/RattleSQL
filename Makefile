@@ -139,6 +139,14 @@ bindings-test: bindings .local/transactions
 django-shadow: bindings
 	python3 tools/django_shadow.py
 
+.PHONY: application-shadow sqlalchemy-shadow wagtail-shadow
+application-shadow: bindings
+	python3 -m unittest discover -s tools -p test_application_shadow.py
+	python3 tools/application_shadow.py all
+
+sqlalchemy-shadow wagtail-shadow: bindings
+	python3 tools/application_shadow.py $(@:-shadow=)
+
 bindings-corpus: bindings build
 	PYTHONPATH=bindings python3 tools/corpus.py --bindings
 

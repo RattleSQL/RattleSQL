@@ -1,0 +1,98 @@
+# What did three Python projects ask SQLite to do?
+
+A two-table lookup accounted for **304 SQL refusals** in the SQLAlchemy
+tests. In Wagtail, the biggest gap came after a query ran. Python had
+converted values in 639 results, so we couldn't compare them directly.
+
+SQLite supplied every answer to the applications. On a private copy of
+each database, [shadow mode](../bindings/README.md#shadow-mode) checked
+the column names, types and values that the application actually fetched.
+It compared the sequence for an outer ORDER BY and counted duplicate rows
+otherwise. The counts include setup and introspection. They describe only
+the tests below.
+
+## Same tests, two drivers
+
+The [runner](../tools/application_shadow.py) runs each selection twice in
+fresh containers. On the second pass it changes just the SQLite backend's
+DB-API import on a disposable copy. Both passes must succeed and produce
+the same sorted test IDs and outcomes. Their SHA-256 fingerprints matched
+on all three projects.
+
+| Project | Selection | Passed | Skipped | Expected failures |
+| --- | --- | ---: | ---: | ---: |
+| [SQLAlchemy 2.1.10](../tools/sqlalchemy-shadow.lock) | Core select and query, ORM query, select-in and subquery relationships | 1,024 | 1 | 0 |
+| [Django 6.0.11](../tools/django-shadow.lock) | basic, lookup, aggregation, expressions, queries | 1,008 | 30 | 3 |
+| [Wagtail 8.1.1](../tools/wagtail-shadow.lock) | Page querysets, collections, locales and revisions with Django 6.0.11 | 127 | 0 | 0 |
+
+In one run **6,081 of 9,384 SELECTs matched**. None of the completed
+comparisons differed. The remaining 3,303 couldn't be compared. A passing
+upstream test can include many refusals or never execute a SELECT.
+
+| Outcome | SQLAlchemy | Django | Wagtail | With Python functions |
+| --- | ---: | ---: | ---: | ---: |
+| Matched | 1,305 | 663 | 4,113 | 0 |
+| Different | 0 | 0 | 0 | 0 |
+| Native SQL refusal | 928 | 411 | 155 | 174 |
+| Native bind refusal | 4 | 20 | 2 | 9 |
+| Python conversion | 0 | 230 | 639 | 0 |
+| Cursor left undrained | 44 | 211 | 392 | 0 |
+| Unsupported Python parameters | 0 | 54 | 10 | 7 |
+| Snapshot unavailable | 0 | 8 | 5 | 0 |
+| SELECTs | 2,281 | 1,597 | 5,316 | 190 |
+| Distinct masked shapes | 475 | 812 | 308 | 78 |
+
+The last column is separate. All 190 SELECTs containing a registered
+Python function came from Django. That includes infix REGEXP. The leading
+shapes were a less-than comparison with a function (21), the corresponding
+less-than-or-equal comparison (12) and REGEXP with two sort keys (10).
+See [Django's earlier results](django.md) for changes across reader builds.
+
+## Most frequent native refusals
+
+Rank the combined SQL and bind refusals by masked shape, breaking ties
+by the shape's text. Count Python functions separately. Each row abbreviates
+one shape. Identifiers and literal values are hidden, so different statements
+can fall into the same row. A shape alone doesn't identify the missing feature.
+
+| Shape | SQLAlchemy | Django | Wagtail |
+| --- | ---: | ---: | ---: |
+| Two columns, comma join, two equalities and a sort | 304 | 0 | 0 |
+| One column, equality and NOT LIKE with ESCAPE, sorted | 202 | 0 | 0 |
+| Five columns, parameter on the left of equality, sorted | 51 | 0 | 0 |
+| Three columns, parameter on the left of equality | 36 | 0 | 0 |
+| Three columns, two equalities, sorted | 19 | 0 | 0 |
+| Three columns, one equality, sorted | 19 | 0 | 0 |
+| Five columns, LIKE with ESCAPE, equality and lower bound, sorted | 0 | 0 | 8 |
+| The preceding shape with LIMIT | 0 | 0 | 8 |
+| Five columns, LIKE with ESCAPE and two sort keys | 0 | 8 | 0 |
+| Four columns, inner join and nested NOT EXISTS | 0 | 0 | 8 |
+
+Execution frequencies can vary. We fixed the Python hash seed and seeded
+SQLAlchemy's random batch size and offset test. A second run still saw
+298 and 49 refusals for the first and third shapes. Those eight fewer
+executions explain the entire difference between 2,281 and 2,273 SELECTs.
+Both runs matched 1,305 results and left 44 cursors undrained.
+
+## Repeat before a release
+
+Use Linux x86-64, Docker and the [build tools](../CONTRIBUTING.md).
+The first run downloads the pinned image and digest-checked packages.
+The tests run offline with read-only mounts and temporary storage.
+No application data or database from the host is required.
+
+```sh
+make bindings-test
+make application-shadow
+```
+
+For one project use `make sqlalchemy-shadow`, `make django-shadow` or
+`make wagtail-shadow`. Each successful comparison writes a local
+`.local/<project>-shadow/report.json` with all shape counts, the test
+fingerprint and the library digest. The combined command ranks all shapes
+from the current run before taking the top ten. It fails on a different
+answer, a changed test outcome or a project with no completed matches.
+
+Measured on 2026-12-29 with Python 3.12.16, SQLite 3.40.1 and the native
+library from [abb6237](https://github.com/RattleSQL/RattleSQL/tree/abb6237f215b11e149a37b5e292ed7f48f072c6952ff889edf56ee955a78020b)
+(SHA-256 `414a836077565af15c0e88d38c3cfcbb2dc6c382c79c8ad668d6a23593594e9f`).

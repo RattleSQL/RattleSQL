@@ -537,7 +537,7 @@ custom converters and connection-specific SQL settings can make a comparison
 inapplicable. This is a diagnostic for trusted inputs.
 
 Run `make bindings-test bindings-wheel` for cursor behavior, live WAL changes,
-uncommitted writes and [the installed import](../tools/python_wheel.py). See [the Django results](../docs/django.md).
+uncommitted writes and [the installed import](../tools/python_wheel.py). See [SQLAlchemy, Django and Wagtail](../docs/applications.md).
 
 ## Python cursors
 

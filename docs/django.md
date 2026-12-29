@@ -7,7 +7,7 @@ reader match 213 more results. Supporting
 [Django's EXISTS](#one-inner-row) added another two.
 
 We ran Django 6.0.11's own `basic`, `lookup`, `aggregation`, `expressions` and
-`queries` suites with its SQLite backend. The [runner](../tools/django_shadow.py)
+`queries` suites with its SQLite backend. The [runner](../tools/application_shadow.py)
 changes one import on a disposable copy and leaves the test expectations alone.
 SQLite supplied every answer. We used the same [shadow module](../bindings/README.md#shadow-mode)
 on main with three native libraries. The baseline came from the
@@ -118,7 +118,9 @@ place before any parameters in the filter or outer LIMIT.
 
 ## Repeat the run
 
-Use `make django-shadow` for the checkout's native library. This needs Docker
+Use `make django-shadow` for the checkout's native library. The runner now
+also checks the same tests with ordinary sqlite3. See the [three projects](applications.md)
+for the combined ranking. This needs Docker
 and downloads the pinned image and three digest-checked Python packages.
 Tests run without network access. To repeat the baseline from the repository root
 with the published native library, use a new directory under `.local`.
