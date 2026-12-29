@@ -230,55 +230,136 @@ impl IndexPlan<'_> {
         Ok(Some(changed))
     }
 
-    // Port the empty-trunk branch of Turso's pager. No pointer maps
-    // or chained freelists. Journal the old trunk like any other page.
+    // A free leaf can contain arbitrary stale data. Check all links,
+    // even in trunks we won't edit. Count each live and free page once.
+    fn ownership(&self, database: &Database, header: &[u8]) -> Check<()> {
+        let db = &database.db;
+        let bad = "cannot verify free page";
+        let invalid = "invalid freelist trunk";
+        let mut seen = std::collections::BTreeSet::new();
+        seen.insert(self.root);
+        for leaf in self.leaves { seen.insert(leaf.page); }
+        let mut next = be32(header, 32);
+        let mut left = be32(header, 36) as usize;
+        while next != 0 {
+            if left == 0 || next < 2 || next as usize > db.header.pages || !seen.insert(next) {
+                return Err(invalid);
+            }
+            let trunk = db.page(next)?;
+            let count = be32(&trunk, 4) as usize;
+            let end = wire::freelist_end(count);
+            if end == 0 || count >= left { return Err(invalid); }
+            for at in (8..end).step_by(4) {
+                let n = be32(&trunk, at);
+                if n < 2 || n as usize > db.header.pages || !seen.insert(n) { return Err(invalid); }
+            }
+            left -= 1 + count;
+            next = be32(&trunk, 0);
+        }
+        if left != 0 { return Err(invalid); }
+        let mut roots = vec![(1, false)];
+        let mut edited = false;
+        for row in &database.schema {
+            let [Value::Text(kind), _, _, Value::Integer(root), _] = &row.fields[..] else { return Err(bad); };
+            if *root == 0 && (kind == "trigger" || kind == "view") { continue; }
+            if *root < 2 || *root > db.header.pages as i64 { return Err(bad); }
+            let n = *root as u32;
+            if kind == "index" && n == self.root && !edited {
+                edited = true;
+            } else if kind == "index" {
+                roots.push((n, true));
+            } else if kind == "table" {
+                let tag = db.link(n)? >> 24;
+                roots.push((n, tag == 2 || tag == 10));
+            } else { return Err(bad); }
+        }
+        tree::check_ownership(db, seen, roots)
+    }
+
+    fn header(&self, database: &Database) -> Check<Vec<u8>> {
+        let header = database.db.page(1)?;
+        if be32(&header, 52) != 0 || be32(&header, 64) != 0 {
+            return Err("index changes require auto-vacuum off");
+        }
+        Ok(header)
+    }
+
+    // Port Turso's ReuseFreelistLeaf to a locked snapshot. Shift the
+    // remaining pointers left. An empty trunk is itself the next page.
     fn allocate(&self, database: &Database, changed: &mut Changes) -> Check<u32> {
         let db = &database.db;
-        let mut header = db.page(1)?;
+        let mut header = self.header(database)?;
         let head = be32(&header, 32);
         let count = be32(&header, 36);
-        if be32(&header, 52) != 0 || be32(&header, 64) != 0 || count > 1 {
-            return Err("index split needs at most one free page and no auto-vacuum");
-        }
         if count == 0 && head == 0 {
             if db.header.pages >= u32::MAX as usize { return Err("invalid index page number"); }
             return Ok((db.header.pages + 1) as u32);
         }
-        if count != 1 || head < 2 || head as usize > db.header.pages || db.page(head)?[..8] != [0; 8] {
-            return Err("invalid freelist trunk");
-        }
-        let bad = "cannot verify free page";
-        let mut seen = std::collections::BTreeSet::new();
-        seen.insert(self.root);
-        for leaf in self.leaves { seen.insert(leaf.page); }
-        if !seen.insert(head) { return Err(bad); }
-        let mut tables = vec![1];
-        let mut index = false;
-        for row in &database.schema {
-            let [Value::Text(kind), _, _, Value::Integer(root), _] = &row.fields[..] else { return Err(bad); };
-            if kind == "index" && !index && *root == self.root as i64 { index = true; }
-            else if kind == "table" && *root >= 2 && *root <= db.header.pages as i64 { tables.push(*root as u32); }
-            else { return Err(bad); }
-        }
-        tree::check_ownership(db, seen, tables)?;
-        header[32..40].fill(0);
+        self.ownership(database, &header)?;
+        let mut trunk = db.page(head)?;
+        let n = be32(&trunk, 4);
+        let added = if n == 0 {
+            header[32..36].copy_from_slice(&trunk[..4]);
+            head
+        } else {
+            let leaf = be32(&trunk, 8);
+            let end = wire::freelist_end(n as usize);
+            trunk.copy_within(12..end, 8);
+            trunk[4..8].copy_from_slice(&(n-1).to_be_bytes());
+            changed.push((offset(head), trunk));
+            leaf
+        };
+        header[36..40].copy_from_slice(&(count-1).to_be_bytes());
         changed.push((0, header));
-        Ok(head)
+        Ok(added)
+    }
+
+    // Return unused siblings as in Turso free_page. Reserve the final
+    // six pointer slots when writing for compatibility with older SQLite.
+    // An existing head can fill up partway through a two-child collapse.
+    fn release(&self, database: &Database, pages: &[u32], changed: &mut Changes) -> Check<()> {
+        let mut header = self.header(database)?;
+        self.ownership(database, &header)?;
+        let mut head = be32(&header, 32);
+        let count = be32(&header, 36);
+        let mut trunk = if head == 0 { Vec::new() } else { database.db.page(head)? };
+        for &page in pages {
+            let mut cleared = vec![0u8; 4096];
+            if head == 0 || be32(&trunk, 4) >= 1016 {
+                if head != 0 { changed.push((offset(head), trunk)); }
+                cleared[..4].copy_from_slice(&head.to_be_bytes());
+                head = page;
+                trunk = cleared;
+            } else {
+                let n = be32(&trunk, 4);
+                let at = wire::freelist_end(n as usize);
+                trunk[at..at+4].copy_from_slice(&page.to_be_bytes());
+                trunk[4..8].copy_from_slice(&(n+1).to_be_bytes());
+                changed.push((offset(page), cleared));
+            }
+        }
+        header[32..36].copy_from_slice(&head.to_be_bytes());
+        header[36..40].copy_from_slice(&(count + pages.len() as u32).to_be_bytes());
+        changed.push((0, header));
+        changed.push((offset(head), trunk));
+        Ok(())
     }
 
     // Turso balance_non_root installs the right link and then inserts the
     // separator with the left page number. The old leaf stays on the left.
-    fn split(&self, dest: usize, cells: &[Vec<u8>], added: u32) -> Check<Changes> {
-        let mut parent = self.parent()?;
+    fn split(&self, mut parent: Vec<Vec<u8>>, mut last: u32, dest: usize,
+             cells: &[Vec<u8>], added: u32) -> Check<Changes> {
         let pivot = partition(cells, cost(&parent), cells.len() / 2)
             .ok_or("the index move would split the root")?;
-        let mut last = self.leaves[parent.len()].page;
-        if dest == parent.len() {
+        let left = if dest == parent.len() {
+            let old = last;
             last = added;
+            old
         } else {
+            let old = be32(&parent[dest], 0);
             parent[dest][..4].copy_from_slice(&added.to_be_bytes());
-        }
-        let left = self.leaves[dest].page;
+            old
+        };
         let mut divider = left.to_be_bytes().to_vec();
         divider.extend_from_slice(&cells[pivot]);
         parent.insert(dest, divider);
@@ -288,6 +369,66 @@ impl IndexPlan<'_> {
             (offset(added), (self.pack)(&cells[pivot+1..], None)?),
         ])
     }
+
+    // Removing a singleton can leave a gap even when the receiving leaf
+    // has space. Fold its separator into the sibling toward the destination.
+    // Balance the pair if one page is too small. Otherwise its right page
+    // can fund a simultaneous split, or go back on the freelist.
+    fn singleton(&self, database: &Database, source: usize, dest: usize, new: Key,
+                 receiving: &[Vec<u8>]) -> Check<Changes> {
+        let j = if source < dest { source } else { source-1 };
+        let left = &self.leaves[j];
+        let right = &self.leaves[j+1];
+        let adjacent = dest == j || dest == j+1;
+        let mut keys = self.keys[left.start..right.end].to_vec();
+        keys.remove(self.leaves[source].start - left.start);
+        if adjacent {
+            keys.push(new);
+            keys.sort_unstable_by(|a, b| compare(a, b, self.descending));
+        }
+        let pair = encode(&keys, self.entry)?;
+        let mut parent = self.parent()?;
+        let mut last = self.leaves[parent.len()].page;
+        let mut changed = Vec::new();
+        let merge = cost(&pair) <= 4088;
+        if merge {
+            if parent.len() == 1 {
+                // Turso's shallower root. Keep the root number in sqlite_schema.
+                self.release(database, &[left.page, right.page], &mut changed)?;
+                changed.push((offset(self.root), (self.pack)(&pair, None)?));
+                return Ok(changed);
+            }
+            parent.remove(j);
+            if j == parent.len() { last = left.page; }
+            else { parent[j][..4].copy_from_slice(&left.page.to_be_bytes()); }
+            changed.push((offset(left.page), (self.pack)(&pair, None)?));
+        } else {
+            let other = cost(&parent) - 2 - parent[j].len();
+            let pivot = partition(&pair, other, left.end - left.start)
+                .ok_or("the index move would split the root")?;
+            parent[j].truncate(4);
+            parent[j].extend_from_slice(&pair[pivot]);
+            changed.push((offset(left.page), (self.pack)(&pair[..pivot], None)?));
+            changed.push((offset(right.page), (self.pack)(&pair[pivot+1..], None)?));
+        }
+        if !adjacent {
+            if cost(receiving) > 4088 {
+                let added = if merge {
+                    self.ownership(database, &self.header(database)?)?;
+                    right.page
+                } else { self.allocate(database, &mut changed)? };
+                let slot = if merge && dest > j { dest-1 } else { dest };
+                changed.extend(self.split(parent, last, slot, receiving, added)?);
+                return Ok(changed);
+            }
+            changed.push((offset(self.leaves[dest].page), (self.pack)(receiving, None)?));
+        }
+        if merge { self.release(database, &[right.page], &mut changed)?; }
+        if cost(&parent) > 4084 { return Err("the index move would split the root"); }
+        changed.push((offset(self.root), (self.pack)(&parent, Some(last))?));
+        Ok(changed)
+    }
+
 }
 
 fn cost(cells: &[Vec<u8>]) -> usize {
@@ -403,13 +544,14 @@ fn move_key(
     let plan = IndexPlan { root: page, descending, leaves: &leaves, keys: &keys, dividers: &dividers, entry, pack };
     let from = &leaves[source];
     let to = &leaves[dest];
-    let mut remaining = keys[from.start..from.end].to_vec();
-    remaining.remove(remove - from.start);
-    let removed = (offset(from.page), pack(&encode(&remaining, entry)?, None)?);
     let mut receiving = keys[to.start..to.end].to_vec();
     receiving.push(new);
     receiving.sort_unstable_by(|a, b| compare(a, b, descending));
     let cells = encode(&receiving, entry)?;
+    if from.end == from.start + 1 { return plan.singleton(database, source, dest, new, &cells); }
+    let mut remaining = keys[from.start..from.end].to_vec();
+    remaining.remove(remove - from.start);
+    let removed = (offset(from.page), pack(&encode(&remaining, entry)?, None)?);
     if cost(&cells) <= 4088 {
         let mut changed = vec![removed, (offset(to.page), pack(&cells, None)?)];
         if replaced {
@@ -436,7 +578,7 @@ fn move_key(
     }
     let mut changed = vec![removed];
     let added = plan.allocate(database, &mut changed)?;
-    changed.extend(plan.split(dest, &cells, added)?);
+    changed.extend(plan.split(plan.parent()?, leaves[dividers.len()].page, dest, &cells, added)?);
     Ok(changed)
 }
 

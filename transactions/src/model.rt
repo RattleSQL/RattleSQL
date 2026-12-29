@@ -4,7 +4,7 @@ use images::{Check, PAGE};
 use std::io::{Read, Write};
 
 fn image(pages: u8) -> Check<Vec<u8>> {
-    if pages < 3 || pages > 14 { return Err("expected 3 to 14 model pages"); }
+    if pages < 3 || pages > 16 { return Err("expected 3 to 16 model pages"); }
     let mut data = vec![0u8; pages as usize * PAGE];
     std::io::stdin().read_exact(&mut data).map_err(|_| "short model image")?;
     Ok(data)

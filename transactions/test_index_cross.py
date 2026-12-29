@@ -199,11 +199,20 @@ class CrossIndex(update.UpdateCase):
                 last = self.pages[-1]
                 before = self.path.read_bytes()
                 self.assertEqual(cells(before[(last-1)*4096:last*4096]), count - 468)
+                reference = self.sqlite_does(update_demo.MOVE)
+                steps = batches.complete(self.root, "commit", ["update", update_demo.MOVE])
                 if count == 469:
-                    self.refuse(update_demo.MOVE, "the index move would empty a leaf")
+                    # The source would be empty. Promote a new divider and
+                    # put the old one in the single slot on the right.
+                    self.assertEqual(steps[6:-3], [f"write-{p}" for p in (1, 3, 5, 6, 7)])
+                    after = self.path.read_bytes()
+                    self.assertEqual(len(after), len(before))
+                    self.assertEqual([cells(after[(n-1)*4096:n*4096]) for n in (5, 6, 7)], [1, 467, 1])
+                    copy = self.root / "reference.db"
+                    copy.write_bytes(reference)
+                    self.assertEqual(replay.scans(self.path), replay.scans(copy))
+                    self.assertEqual(update.typed(self.path, ("tasks",)), update.typed(copy, ("tasks",)))
                 else:
-                    reference = self.sqlite_does(update_demo.MOVE)
-                    batches.complete(self.root, "commit", ["update", update_demo.MOVE])
                     self.check_move(before, self.path, reference)
 
 

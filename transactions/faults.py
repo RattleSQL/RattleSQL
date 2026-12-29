@@ -18,6 +18,7 @@ import priority
 import test_index_cross
 import test_index_reuse
 import test_index_update
+import test_singleton
 import test_split_chain
 import test_update
 import update_demo
@@ -311,6 +312,14 @@ def update_case(path, label):
         return test_split_chain.build_spare(path), index_scans, test_split_chain.WRITES
     elif label in ("reuse", "free"):
         return test_index_reuse.build_reuse(path), index_scans, test_index_reuse.PAGES
+    elif label in ("leaf", "unleaf"):
+        return test_index_reuse.build_leaf(path), index_scans, test_index_reuse.LEAF_PAGES
+    elif label in ("merge", "unmerge"):
+        return test_singleton.build_merge(path), index_scans, test_singleton.MERGE_PAGES
+    elif label in ("collapse", "expand"):
+        return test_singleton.build_collapse(path), index_scans, test_singleton.COLLAPSE_PAGES
+    elif label in ("eight", "restore8"):
+        return test_singleton.build_eight(path), index_scans, test_singleton.EIGHT_PAGES
     elif label in ("split", "undo"):
         # Only the first five writes have corresponding old pages.
         return test_index_update.build_split(path), index_scans, (1, 4, 7, 8, 9, 10)
@@ -362,7 +371,7 @@ def update_faults(label):
         crash.require(original != changed and len(changed) == length, "wrong priority edit or length")
         crash.require(scans(clean / path.name) == [new, new], "wrong clean commit")
         mode, start = "commit", 0
-        if label in ("undo", "restore", "free"):
+        if label in ("undo", "restore", "free", "unleaf", "unmerge", "expand", "restore8"):
             # The commit cases already cover the first database sync.
             mode, start = "rollback", calls.index("fsync db") + 1
             calls = [*calls[:start], f"pread64 db {length}@0", "openat journal", f"pread64 journal {log_size}@0",
@@ -511,7 +520,8 @@ def main():
     resize_faults(index=True)
     queue_faults()
     for label in ("update", "cross", "adjacent", "distant", "remote", "triple", "outside", "restore",
-                  "split", "undo", "reuse", "free"):
+                  "split", "undo", "reuse", "free", "leaf", "unleaf", "merge", "unmerge", "collapse",
+                  "expand", "eight", "restore8"):
         update_faults(label)
     lost_reply_faults()
     shared_faults()

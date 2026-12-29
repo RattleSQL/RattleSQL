@@ -535,17 +535,12 @@ class IndexUpdate(update.UpdateCase):
                 self.check_scans(path)
                 self.assertEqual(path.read_bytes(), before)
 
-    def test_split_refusals(self):
-        for vacuum in (True, False):
-            with self.subTest(vacuum=vacuum):
-                self.path.unlink(missing_ok=True)
-                sql = build_split(self.path, vacuum=vacuum)
-                with closing(sqlite3.connect(self.path)) as db:
-                    if not vacuum:
-                        db.executescript("CREATE TABLE a(x); CREATE TABLE b(x); DROP TABLE a; DROP TABLE b;")
-                    self.assertEqual(db.execute("PRAGMA auto_vacuum").fetchone(), (2 if vacuum else 0,))
-                    self.assertEqual(db.execute("PRAGMA freelist_count").fetchone(), (0 if vacuum else 2,))
-                self.refuse(sql, "at most one free page and no auto-vacuum")
+    def test_auto_vacuum_split(self):
+        sql = build_split(self.path, vacuum=True)
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("PRAGMA auto_vacuum").fetchone(), (2,))
+            self.assertEqual(db.execute("PRAGMA freelist_count").fetchone(), (0,))
+        self.refuse(sql, "auto-vacuum")
 
     def test_other_sibling(self):
         # Move nine bytes from the full left leaf into the full middle one.

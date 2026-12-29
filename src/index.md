@@ -5,8 +5,10 @@
   After pairs, try three children around the destination. Charge both promotions and any outside
   replacement to the root. Remove the donor exactly once. Test both directions and the one-byte
   miss in [test_index_update.py](../transactions/test_index_update.py). Keep the old left link on split.
-  A zero prefix can belong to a live overflow page. Account for every page before reusing a trunk.
-  Test a forged link and a stale tail in [test_index_reuse.py](../transactions/test_index_reuse.py).
+  Repair an emptied child with its neighbor toward the destination. On merge remove the old separator,
+  fix the next link and adjust the destination slot before splitting. Test both edges in test_singleton.py.
+  Before freeing or taking a page, count every free and live page exactly once. Follow overflow even on
+  index dividers and skipped columns through the final zero. Test aliases in test_index_ownership.py.
 - Keep bound text and BLOB bytes owned by the statement. Compare only within a storage class under
   BINARY collation. Check index collation too. Reuse each spilled probe across both boundaries and
   output without weakening the repeated-page guard. Run `make bindings-test bindings-indexes`.

@@ -82,13 +82,13 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   Only replay the deliberate mutation on the disposable fixture after checking the failed shrink clause.
 - Run `make fault-test` for syscall changes. Check the baseline strace against the protocol before
   changing the expected file, offset or ordinal. For index resizes account for unchanged pages
-  two and four. In update_faults check every prefix. Save five pages on append, six on reuse and seven
-  for an outside donor. Only growth needs undo-size. Require evidence of injection.
+  two and four. In update_faults check every prefix. Count the changed trunk separately from its free
+  leaf. The remote split after a repair saves eight pages. Only growth needs undo-size. Verify injection.
 - `make power-test` enumerates a finite model. Keep an incorrect ordering that loses credits as a
   negative control. Revisit atomic sector size, checkpoints and sync assumptions when changing write order.
   For the flight log, vary persisted length separately from page bytes. Cover extension, truncation
-  and undo in each direction. Reuse sql_crash.index_resize for index splits. Check five, six and seven
-  persisted pages, including zero-filled extensions. Count repeated states separately from distinct images. Send only
+  and undo in each direction. Reuse sql_crash.index_resize for index splits. Check up to eight persisted
+  pages, including zero-filled extensions. Count repeated states separately from distinct images. Send only
   input images and flags to the wire model. For UPDATE only SQLite recovers files. Check the raw bytes
   and replay every published journal in memory, including a file with its old header and an untrimmed tail.
 - Check [indexed batches](test_batch.py) against independent parameterized SQL. Test inserts and deletes

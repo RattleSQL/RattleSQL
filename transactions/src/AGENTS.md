@@ -23,10 +23,10 @@ database path. Keep it out of the CLI and bindings. It runs in a private tempora
 - [update.rt](update.rt) plans only from locked bytes after rechecking identity, sidecars and the change counter.
   Allow one validated integer index up to two levels. Refuse other dependencies. Compare unindexed same-width
   edits byte for byte with SQLite. For index moves check both scans, integrity and untouched pages. Journal
-  changed old pages only. Check an append with wire::index_append. A reused trunk already exists.
-  Save its entire preimage and page one, even when the trunk precedes the table in write order.
-  Check both the journal count and the original length in faults.py. Keep test_index_cross.py and the Python
-  stop budget in sync. Compare each recovered file with the original or the exact clean commit.
+  changed old pages only. Check growth with wire::index_append. On reuse save the full preimage of every
+  changed trunk and leaf, even for pages cleared in the same edit. Verify offsets and counts in faults.py.
+  Keep test_singleton.py, test_index_cross.py and the Python stop budget in sync. Compare each recovered
+  file with the original or the exact clean commit.
 - The [shared reader](shared.rt) must acquire the pending byte before the shared range and
   release only the pending byte before reading. Check sidecars under lock, never recover.
   Both reads use the one read-only descriptor. Keep this mode out of the CLI and drivers.

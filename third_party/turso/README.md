@@ -59,11 +59,23 @@ outside RattleSQL packages.
   [Our split](../../src/update.rt) keeps the old leaf on the left and takes the feasible pivot
   nearest the midpoint. The [full-width test](../../transactions/test_split_chain.py) overfills Turso's
   [three-child window](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L3860-L3890) by one slot.
-* The [empty trunk branch](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/pager.rs#L6126-L6179)
-  removes the freelist head and decrements the count. Our in-memory planner accepts only a sole
-  empty trunk after checking ownership across the file. The [stale payload regression](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L15500-L15531)
+* Turso [pops empty trunks](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/pager.rs#L6168-L6196)
+  and [takes the first leaf](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/pager.rs#L6199-L6258)
+  by shifting later pointers left. We apply those changes to the locked image. SQLite can choose
+  a different leaf by proximity. The [stale payload regression](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L15500-L15531)
   fills an old page with 0xAB. [Our test](../../transactions/test_index_reuse.py) reuses it as an
   index leaf and checks that undo restores even the unused bytes.
+* For an empty child we port the [shallower root](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L5002-L5104)
+  and [free_page](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/pager.rs#L5894-L5941)
+  to [one indexed move](../../src/update.rt). We combine just two children, clear each freed page and reserve
+  six trunk slots for older SQLite. [test_singleton.py](../../transactions/test_singleton.py) adapts
+  [test_delete_balancing](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L15326-L15396)
+  by moving the last key instead of deleting its row.
+* Before taking or returning a page we follow Turso's [integrity walk](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L8737-L8875)
+  and [overflow accounting](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L8952-L9069)
+  on the snapshot. We check ownership and exact chain length without decoding unrelated records.
+  [The chain regression](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L13457-L13488)
+  also covers a spilled [index separator](../../transactions/test_index_ownership.py) here.
 * [Turso's coverage check](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L9214-L9254)
   counts every gap between disjoint spans. [check_space](../../src/tree.rt) uses a bitmap for the same total.
   In test_adjacent_fragments, SQLite leaves two adjacent two-byte gaps in both the table and the index.

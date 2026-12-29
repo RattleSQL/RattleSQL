@@ -42,7 +42,7 @@ impl<'a> Page<'a> {
         Ok(be32(cell, 0))
     }
 
-    fn entry(&self, i: usize) -> Check<(&[u8], usize)> {
+    pub(crate) fn entry(&self, i: usize) -> Check<(&[u8], usize)> {
         let cell = cell_at(self.bytes, self.slots, self.cells, i)?;
         let mut at = if self.inner { 4 } else { 0 };
         let len = varint(cell, &mut at)? as usize;

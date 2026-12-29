@@ -11,6 +11,7 @@ import batches
 import experimental
 import sequence
 import test_index_cross
+import test_singleton
 import rattlesql
 from update_demo import BACK, MOVE, READS, build, build_queue, check, counter
 
@@ -112,6 +113,26 @@ class ExperimentalUpdate(unittest.TestCase):
 
     def test_seven_writes(self):
         self.check_window(1699)
+
+    def test_eight_writes(self):
+        self.path.unlink()
+        sql = test_singleton.build_eight(self.path)
+        self.old = self.path.read_bytes()
+        self.reference.write_bytes(self.old)
+        self.token = counter(self.path)
+        reads = [("SELECT priority FROM tasks WHERE id=?", (test_singleton.BASE+743,)),
+                 ('SELECT priority,id FROM tasks INDEXED BY "by priority" WHERE priority=? ORDER BY priority,id',
+                  (test_singleton.BASE - 379*3,)),
+                 ("SELECT id,priority FROM tasks NOT INDEXED ORDER BY id", ())]
+        self.check_stops(17, sql, reads)
+        self.path.write_bytes(self.old)
+        self.assertTrue(self.change(sql))
+        self.token += 1
+        self.assertFalse(self.change(sql))
+        with closing(sqlite3.connect(self.reference)) as db:
+            db.execute(sql)
+            db.commit()
+        check(self.path, self.reference, reads)
 
     def test_split(self):
         self.check_window(1700)

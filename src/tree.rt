@@ -300,31 +300,65 @@ fn lower_bound(p: &[u8], slots: usize, cells: usize, inner: bool, target: i64) -
     Ok(low)
 }
 
-// A freelist trunk has no type byte. Even a live overflow page can
-// start with eight zero bytes. Account for every page before reuse.
-// The caller has already checked the sole index and marked its pages.
-pub(crate) fn check_ownership(db: &Snapshot, mut seen: std::collections::BTreeSet<u32>,
-                              mut tables: Vec<u32>) -> Check<()> {
+// Turso integrity_check counts overflow pages on both kinds of index
+// cells and on table leaves. Follow links only, including for skipped
+// columns. An early terminator and an extra page are equally invalid.
+fn claim_payload(db: &Snapshot, seen: &mut std::collections::BTreeSet<u32>,
+                 payload: &[u8], len: usize, index: bool) -> Check<()> {
     let bad = "cannot verify free page";
-    for &n in &tables {
+    let usable = db.header.usable;
+    if len > db.header.pages * usable { return Err(bad); }
+    let mut at = if index { wire::index_payload(usable, len) } else { wire::local_payload(usable, len) };
+    if at > payload.len() { return Err(bad); }
+    if at == len { return Ok(()); }
+    if at + 4 > payload.len() { return Err(bad); }
+    let mut n = be32(payload, at);
+    while at < len {
+        if n < 2 || n as usize > db.header.pages || !seen.insert(n) { return Err(bad); }
+        n = db.link(n)?;
+        at = wire::overflow_stop(at, len, usable);
+    }
+    if n != 0 { return Err(bad); }
+    Ok(())
+}
+
+// Account for every live and free page before changing the freelist.
+// The caller has already marked the edited integer index and free pages.
+// A WITHOUT ROWID table uses index pages throughout, including its root.
+pub(crate) fn check_ownership(db: &Snapshot, mut seen: std::collections::BTreeSet<u32>,
+                              mut roots: Vec<(u32, bool)>) -> Check<()> {
+    let bad = "cannot verify free page";
+    for &(n, _) in &roots {
         if !seen.insert(n) { return Err(bad); }
     }
-    while let Some(n) = tables.pop() {
-        let p = TablePage::parse(db.page(n)?, n)?;
-        if p.inner {
-            for i in 0..=p.cells {
-                let child = p.child(i)?;
-                if child < 2 || child as usize > db.header.pages || !seen.insert(child) { return Err(bad); }
-                tables.push(child);
+    while let Some((n, index)) = roots.pop() {
+        let bytes = db.page(n)?;
+        let mut push = |child: u32| -> Check<()> {
+            if child < 2 || child as usize > db.header.pages || !seen.insert(child) { return Err(bad); }
+            roots.push((child, index));
+            Ok(())
+        };
+        if index {
+            let p = crate::index::Page::parse(&bytes, n)?;
+            if p.inner {
+                for i in 0..=p.cells { push(p.child(i)?)?; }
+            }
+            for i in 0..p.cells {
+                let (payload, len) = p.entry(i)?;
+                claim_payload(db, &mut seen, payload, len, true)?;
             }
         } else {
-            for i in 0..p.cells {
-                let cell = cell_at(&p.bytes, p.slots, p.cells, i)?;
-                let mut at = 0;
-                let len = varint(cell, &mut at)?;
-                varint(cell, &mut at)?;
-                if len > db.header.usable as u64 || wire::local_payload(db.header.usable, len as usize) != len as usize
-                    || at + len as usize > cell.len() { return Err(bad); }
+            let p = TablePage::parse(bytes, n)?;
+            if p.inner {
+                for i in 0..=p.cells { push(p.child(i)?)?; }
+            } else {
+                for i in 0..p.cells {
+                    let cell = cell_at(&p.bytes, p.slots, p.cells, i)?;
+                    let mut at = 0;
+                    let len = varint(cell, &mut at)? as usize;
+                    varint(cell, &mut at)?;
+                    claim_payload(db, &mut seen, &cell[at..], len, false)?;
+                }
             }
         }
     }

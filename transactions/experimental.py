@@ -57,10 +57,10 @@ def update(path, sql, *, expected_counter, experimental=False):
     # Only the native child opens the database. Six stops precede the writes
     # and three follow them. A move can write the header, one table leaf,
     # the index root, three neighboring leaves and a separate donor.
-    # A split instead of redistribution uses fewer writes.
+    # Repairing a singleton and splitting elsewhere can also edit a trunk.
     try:
         result = subprocess.run([WRITER, "commit", "update", str(expected_counter), statement],
-                                cwd=path.parent, input=b"+" * 16, capture_output=True, timeout=30)
+                                cwd=path.parent, input=b"+" * 17, capture_output=True, timeout=30)
     except subprocess.TimeoutExpired as exc:
         raise OutcomeUnknown("writer timed out") from exc
     except OSError as exc:
