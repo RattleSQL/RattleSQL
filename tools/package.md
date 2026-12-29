@@ -37,6 +37,10 @@
 - `python_wheel.py` shares the pinned notice inventory. Keep wheels under .local/wheels/ and
   stage only after installation and removal in an isolated venv. Check `make bindings-wheel`.
   Preserve the platform tag and document CPU and glibc restrictions the tag cannot express.
+- [npm_package.py](npm_package.py) repacks the Node tarball from a [pinned SDK](release_compare.py).
+  Change only its manifest and [registry README](../bindings/node/npm.md). Check the installed bytes,
+  linked libraries and examples with `PYTHONPATH=examples python3 tools/npm_package.py v0.3.0 .local/npm`.
+  Keep the development package private. See [npm staging](../CONTRIBUTING.md#stage-a-nodejs-package).
 - `node_package.py` verifies the header archive before reading it, even from cache. Install the
   local package offline and without lifecycle scripts. Stage only after the external consumer passes.
   Run `make bindings-node` with RATTLESQL_TSC set for the additional type checks.

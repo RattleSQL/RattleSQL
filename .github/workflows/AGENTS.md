@@ -38,3 +38,6 @@ Keep the workflows independent. Never grant deployment permissions to reader cod
 - [PyPI](pypi.yml) repacks the wheel of a published release and never compiles. PyPI trusts this file name and the
   `pypi` environment, so renaming either breaks uploads. Dispatch without `publish` to test. An upload can't be
   replaced, so only the owner asks for one and approves it. Never approve that deployment as an agent.
+- [npm](npm.yml) accepts pinned SDK tags on main. Only the stage job gets OIDC, without a checkout.
+  Trust this file and the `npm` environment for staging only. Use a path starting with `./` for tarballs.
+  npm can interpret `dist/name.tgz` as a GitHub repository. Keep final approval on npm with the owner.

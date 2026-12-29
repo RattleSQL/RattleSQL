@@ -234,3 +234,41 @@ After publication, pin the published digests in [the release comparison](tools/r
 Run `make release-compare` against the public archives before updating [the measurements](docs/release.md#comparing-releases).
 Native drivers, package metadata and the SQLite version in the sample file can vary by build host.
 For an Actions build, use the SHA-256 from the staging job and verify the downloaded clients.
+
+## Stage a Node.js package
+
+Run [npm](.github/workflows/npm.yml) manually on main. Choose a published tag from
+[the SDK pins](tools/release_compare.py). The default `check` mode changes only the
+manifest and README, tests the installed package outside the checkout and runs
+`npm stage publish --dry-run` offline. It needs no npm credentials.
+
+To reproduce this on Linux x86-64 with AVX2, glibc 2.34+, Node 24.22.3 and npm 11.19.1, run
+
+```sh
+PYTHONPATH=examples python3 -m unittest discover -s tools -p test_npm_package.py
+PYTHONPATH=examples python3 tools/npm_package.py v0.3.0 .local/npm
+npm stage publish ./.local/npm/rattlesql-0.3.0.tgz --offline --dry-run --ignore-scripts --access public
+```
+
+**One-time setup by the npm owner.** A [trusted publisher](https://docs.npmjs.com/trusted-publishers/)
+requires an existing package. If the name is new, choose `bootstrap` for an unpublished candidate.
+Download and unzip the workflow artifact. Compare the tarball's SHA-256 with the run summary.
+In that directory, use an npm account with two-factor authentication and npm 11.15 or newer.
+
+```sh
+npm login
+npm stage publish ./rattlesql-0.3.0-rc.0.tgz --tag next --access public --ignore-scripts
+npm trust github rattlesql --repo RattleSQL/RattleSQL --file npm.yml --env npm --allow-stage-publish
+npm trust list rattlesql
+```
+
+[Staging a new name](https://docs.npmjs.com/staged-publishing/) creates a public `0.0.0-stage`
+placeholder. Leave the candidate unapproved. If the package already exists, check ownership
+and existing publishers before adding trust. Never grant direct publish or dist-tag access.
+
+**For each release**, choose `stage`. A separate job in the `npm` environment checks the
+tarball digest and uses GitHub OIDC to stage it with provenance. No npm token is stored.
+The owner reviews the version, source and contents in **Staged Packages** on npmjs.com
+and approves the final version with 2FA. Reject the unused candidate. Complete the first
+publication within two days of creating trust to avoid expiry. For a retry rerun all jobs
+so the artifact comes from the same attempt. Verify the public tarball against the staged digest.

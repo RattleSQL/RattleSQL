@@ -12,6 +12,8 @@ Test both byte images and paths, callback cancellation and errors with `make bin
 Pass even rejected parameters through tagged() in tools/node_package.py and unpack() in test.js.
 Otherwise BLOBs cannot cross JSON and large integers can silently change before validation.
 Use `make bindings-node-corpus` to compare SQLite types and names before any lossy JSON conversion.
+Keep the development manifest private. Only [the registry tool](../../tools/npm_package.py) changes it
+for npm. Exercise the [registry example](npm.md) after repacking the pinned SDK.
 Keep the native module local to the package, and check the staged copy away from the source tree.
 Resolve engine symbols at load time. Lazy binding can terminate Node on the first query when an
 older library wins the loader search. Exercise both version directions with `make bindings-upgrade`.

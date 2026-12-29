@@ -90,8 +90,9 @@ Keep the [checks that already pass](docs/checks.md) green. No SQLite fallback in
 - [ ] M8. Stabilize the application API and ship language drivers.
   - Exercise real transactions, typed parameters, error propagation, resource cleanup and cancellation
     through a shared binding conformance suite. Prove ownership boundaries where Rattle can express them.
-  - Python is [on PyPI](https://pypi.org/project/RattleSQL/). Pilot its DB-API and npm. Test upgrades on supported
-    platforms before declaring a stable ABI. Prioritize Rust, Go and other SDKs by demonstrated demand.
+  - Python is [on PyPI](https://pypi.org/project/RattleSQL/). Pilot its DB-API and
+    [npm staging](CONTRIBUTING.md#stage-a-nodejs-package). Test upgrades before declaring a stable ABI.
+    Prioritize Rust, Go and other SDKs by demonstrated demand.
   - [Upgrade CI](https://github.com/RattleSQL/RattleSQL/actions/runs/50621313393) passed both load orders.
     The foreign adapter is unproved. Write APIs still need real transactions and a compatibility policy.
 

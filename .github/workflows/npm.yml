@@ -1,0 +1,89 @@
+name: npm
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published SDK tag pinned in tools/release_compare.py
+        type: string
+        required: true
+      mode:
+        description: Check only, prepare the first unpublished candidate, or stage for owner review on npm
+        type: choice
+        options: [check, bootstrap, stage]
+        default: check
+        required: true
+
+permissions: {}
+
+jobs:
+  package:
+    if: github.repository == 'RattleSQL/RattleSQL' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ inputs.version }}
+      MODE: ${{ inputs.mode }}
+    outputs:
+      digest: ${{ steps.pack.outputs.digest }}
+    steps:
+      - name: Check out the exact public SHA-256 commit
+        run: |
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach "$GITHUB_SHA"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.22.3
+          package-manager-cache: false
+      - name: Check package metadata and archive handling
+        run: PYTHONPATH=examples python3 -m unittest discover -s tools -p test_npm_package.py
+      - name: Repack the pinned SDK, test a clean offline install and rehearse staging
+        id: pack
+        run: |
+          args=()
+          tag=()
+          if [[ "$MODE" == bootstrap ]]; then
+            args=(--bootstrap)
+            tag=(--tag next)
+          fi
+          PYTHONPATH=examples python3 tools/npm_package.py "$VERSION" dist "${args[@]}"
+          npm stage publish --offline --dry-run --ignore-scripts --access public "${tag[@]}" ./dist/*.tgz
+          digest=$(sha256sum dist/*.tgz | cut -d' ' -f1)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          sha256sum dist/*.tgz >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-${{ inputs.mode }}-${{ github.run_attempt }}
+          path: dist/*.tgz
+          if-no-files-found: error
+
+  stage:
+    needs: package
+    if: inputs.mode == 'stage' && github.repository == 'RattleSQL/RattleSQL' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.22.3
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-stage-${{ github.run_attempt }}
+          path: dist
+      - name: Stage the verified tarball for approval on npm
+        env:
+          VERSION: ${{ inputs.version }}
+          DIGEST: ${{ needs.package.outputs.digest }}
+        run: |
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          file="./dist/rattlesql-${VERSION#v}.tgz"
+          echo "$DIGEST  $file" | sha256sum -c -
+          npm stage publish "$file" --access public --ignore-scripts --provenance --registry=https://registry.npmjs.org/

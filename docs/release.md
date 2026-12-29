@@ -50,6 +50,11 @@ checked that repackaging for PyPI preserved the SDK runtime byte for byte, then 
 locally and ran that example and the [shadow example](../bindings/README.md#shadow-mode) on
 CPython 3.12.14 and 3.13.5. Both reported two matching reads across a rollback.
 
+The [published PyPI wheel](https://pypi.org/project/RattleSQL/0.3.0/#files) matched that repack byte for byte
+(SHA-256 `e9dd05bf3112916f603fc20265cadef45707fec4e37938e112e22a2839e4dbb1`).
+We downloaded it from PyPI and repeated both examples in fresh environments on both Python versions.
+Install the read-only driver with `python -m pip install rattlesql==0.3.0`.
+
 ## Previous release · v0.2.2
 
 [Download](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.2.2) for Linux x86-64 with AVX2.
