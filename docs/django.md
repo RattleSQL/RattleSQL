@@ -61,6 +61,31 @@ refusals, 72 unknown columns, 52 expected identifiers and 46 arithmetic errors.
 Another 317 native failures fell outside these categories. Together they cover
 942 native failures. The rest of the refusals arose in the Python comparison.
 
+## One inner row
+
+[The type tests](../tests/test_types.py) reduce the four-table count to three
+`bigint` foreign keys. On main those keys have integer affinity and keep their
+own storage. That lets a child match its parent while leaving `BIGINT PRIMARY KEY`
+distinct from SQLite's rowid.
+
+What else can block a related-row lookup? Try this smaller example with
+the parameter bound to 1.
+
+```sql
+CREATE TABLE a(id INTEGER PRIMARY KEY);
+CREATE TABLE b(k BIGINT);
+INSERT INTO a VALUES (2),(3);
+INSERT INTO b VALUES (NULL),(3),(3);
+SELECT a.id FROM a WHERE EXISTS (
+  SELECT ? AS flag FROM b u WHERE u.k=(a.id) LIMIT 1
+) ORDER BY a.id;
+```
+
+SQLite returns 3 once. The reader handles `SELECT 1 FROM b u WHERE u.k=a.id`
+inside EXISTS. Adding the parameter, alias, parentheses or LIMIT individually
+can still make it refuse. LIMIT 1 applies to each outer row. Stopping the inner
+scan after its first key would miss 3.
+
 ## Repeat the run
 
 Use `make django-shadow` for the checkout's native library. This needs Docker

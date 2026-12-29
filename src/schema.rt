@@ -21,7 +21,8 @@ pub struct Column {
     pub alias: bool,
     pub derived_rowid: bool, // provenance only, never a physical rowid
     pub real: bool,
-    pub integer: bool,
+    pub integer: bool, // affinity, including BIGINT and INTEGER(4)
+    pub bare_integer: bool, // only this declaration can alias the rowid
     pub decimal: bool,
     pub filterable: bool,
     pub byte_equality: bool,
@@ -66,14 +67,12 @@ fn declared_type(t: &mut Tokens<'_>) -> Check<(bool, bool, bool, bool, bool)> {
     }
     if name.is_empty() { return Ok((false, false, false, false, false)); }
     let has = |part: &str| name.contains(part);
-    let mut integer = name == "integer";
-    let int = has("int");
-    let text = !int && (has("char") || has("clob") || has("text"));
-    let blob = !int && !text && has("blob");
-    let real = !int && !text && !blob && (has("real") || has("floa") || has("doub"));
-    let decimal = !int && !text && !blob && !real && (name == "numeric" || name == "decimal");
+    let integer = has("int");
+    let text = !integer && (has("char") || has("clob") || has("text"));
+    let blob = !integer && !text && has("blob");
+    let real = !integer && !text && !blob && (has("real") || has("floa") || has("doub"));
+    let decimal = !integer && !text && !blob && !real && (name == "numeric" || name == "decimal");
     if t.eat("(") {
-        integer = false;
         for at in 0..2 {
             if !t.eat("-") { t.eat("+"); }
             t.next()?.parse::<u32>().map_err(|_| "expected type size")?;
@@ -147,7 +146,7 @@ fn table_key(t: &mut Tokens<'_>, cols: &mut [Column], keys: &mut Vec<(usize, boo
     // INTEGER PRIMARY KEY DESC exception. Composite keys never alias it.
     if keys.len() == 1 {
         let i = keys[0].0;
-        cols[i].alias = cols[i].integer;
+        cols[i].alias = cols[i].bare_integer;
     }
     Ok(override_collation)
 }
@@ -306,6 +305,12 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>,
     let before_type = t.rest;
     let (integer, real, text, blob, decimal) = declared_type(t)?;
     let raw_type = spelling(before_type, t);
+    // SQLite strips the quotes from a single type name. A second word or
+    // a size argument still disqualifies the column from aliasing rowid.
+    let mut ty = Tokens { rest: raw_type };
+    let first = if raw_type.is_empty() { String::new() } else { nm(&mut ty)? };
+    let declared_type_name = if ty.rest.is_empty() { first.as_str() } else { raw_type };
+    let bare_integer = declared_type_name.eq_ignore_ascii_case("integer");
     let mut hidden = 0;
     let mut default_sql = crate::Value::Null;
     // An untyped column has no affinity. Its values and the INTEGER
@@ -327,7 +332,7 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>,
             let desc = t.eat("desc");
             if !desc { t.eat("asc"); }
             t.eat("autoincrement");
-            alias = integer && !desc;
+            alias = bare_integer && !desc;
             keys.push((stored, desc));
         } else if t.eat("default") {
             if default.is_some() { return Err("multiple column defaults"); }
@@ -359,17 +364,18 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>,
     }
     if let Some(fields) = info {
         if hidden != 0 && default.is_some() { return Err("generated column with default"); }
-        let canonical = raw_type.to_ascii_uppercase();
+        let canonical = declared_type_name.to_ascii_uppercase();
         let declared = match canonical.as_str() {
             "INT" | "INTEGER" | "TEXT" | "REAL" | "BLOB" | "ANY" => canonical,
-            _ => raw_type.to_string(),
+            _ => declared_type_name.to_string(),
         };
         fields.push(Info { declared, required: not_null, default: default_sql, hidden, pk: 0 });
     }
     let byte_equality = collation == Some(Collation::Binary) && byte_column;
     let mut missing = default.unwrap_or(Missing::Null);
     if required || (not_null && matches!(missing, Missing::Null)) { missing = Missing::Required; }
-    Ok(Column { name, stored, missing, integer, alias, derived_rowid: false, real, decimal, filterable, collation, text, byte_equality })
+    Ok(Column { name, stored, missing, integer, bare_integer, alias, derived_rowid: false,
+                real, decimal, filterable, collation, text, byte_equality })
 }
 
 pub fn columns(ddl: &str) -> Check<Table> {

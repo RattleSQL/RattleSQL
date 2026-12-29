@@ -4926,7 +4926,8 @@ pub fn result_input(root: u32, left: String, names: &[String], domains: &[Domain
         let d = domains.get(i).ok_or("missing subquery domain")?;
         cols.push(crate::schema::Column {
             name: name.to_string(), stored: i, missing: crate::schema::Missing::Required, collation: d.collation, byte_equality: d.bytes,
-            filterable: d.numeric && !d.real, real: d.real, decimal: d.decimal, derived_rowid: d.rowid, integer: d.integer, text: d.text, alias: false,
+            filterable: d.numeric && !d.real, real: d.real, decimal: d.decimal, derived_rowid: d.rowid,
+            integer: d.integer, bare_integer: false, text: d.text, alias: false,
         });
     }
     Ok(Input { root, name: String::new(), left, table: Table { cols, leading: None }, result: true })

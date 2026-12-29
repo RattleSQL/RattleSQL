@@ -365,8 +365,10 @@ test_descending_group_bounds for [#1](https://github.com/RattleSQL/RattleSQL/iss
   Run `make window-scale window-filter-scale` to [widen frames](measurements.md#moving-counts) on 65,536 rows.
 
 - [Type names and defaults](cli.md#reading-rows-written-before-add-column) from ordinary schemas keep a table readable. Run
-  tests/test_types.py for 42 names, tests/test_added_columns.py for 19 default clauses and tests/test_app_schemas.py
+  tests/test_types.py for 46 declarations, tests/test_added_columns.py for 19 default clauses and tests/test_app_schemas.py
   for 31 tables modelled on Django, Rails, Laravel, SQLAlchemy, Prisma and desktop apps. v0.2.1 opens 15 of the 31.
+  Check [Django's four-table count](django.md), integer comparisons on indexed mixed types and quoted
+  INTEGER aliases in test_types. Keep the inline PRIMARY KEY DESC exception separate from table keys.
   Before a release run [frameworks.sh](../tools/frameworks.sh), which lets the real tools create their databases.
 
 ## Releases and comparisons

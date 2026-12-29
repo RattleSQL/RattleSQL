@@ -24,16 +24,16 @@ wrong answers. Add SQL syntax only when an application, an issue or the shadow l
 on disposable files. Existing-file and receipt modes remain restricted to the canonical items fixture
 until journal recovery, same-size updates and locking pass and the owner approves a release.
 
-**Next action.** Resolve the [Django comparison refusals](docs/django.md) in [schema.rt](src/schema.rt).
-Keep INTEGER affinity distinct from rowid eligibility for BIGINT foreign keys and INT primary keys.
-Compare the four-table DISTINCT count and mixed stored types with SQLite in tests/test_types.py.
+**Next action.** Handle [Django's EXISTS](docs/django.md#one-inner-row) in [sql.rt](src/sql.rt) and
+tests/test_join.py. Consume the projection parameter in order. Keep every matching inner key for LIMIT 1.
+Check duplicates, NULLs, later parameters and covering indexes. Keep LIMIT 0 and OFFSET unsupported.
 Run make test matrix bindings-test django-shadow. Investigate every different answer before widening again.
 
 **Queue.** When the next action is done, move the top item up and make it concrete. Split anything too big for
 one run. Add a discovery where it belongs in the order. Skip an item only if it is blocked, and say by what.
 
-1. Rank the next refusal across the [five Django suites](docs/django.md) and shrink a failing query.
-   Add SQLAlchemy and Wagtail next. Count Python functions separately and repeat before each release.
+1. Add SQLAlchemy and Wagtail to [the application comparisons](docs/django.md) in that order.
+   Count Python functions separately, rank refusals across all three and repeat before each release.
 2. Allow an indexed column by editing that index in the same commit. Keep the other refusals.
 3. Take SQLite's locks around that update. Return busy to a live SQLite reader or writer, and let it win.
    Recheck the change counter under the lock. Extend make cursor-demo and test_existing.py.

@@ -2849,6 +2849,11 @@ narrow the search. It prefers a [rowid lookup](#comparing-recordings).
 It skips this step for the right side of a LEFT JOIN and for the entire
 query if a RIGHT or FULL JOIN can introduce missing rows.
 
+On main you can join a [Django foreign key](django.md) declared `bigint`
+to an `INTEGER PRIMARY KEY`. SQLite gives both columns integer affinity.
+The join still requires stored integer keys or NULL. For example, a
+fractional value in a `bigint` column can cause a refusal.
+
 For a single equality key match INTEGER with INTEGER,
 BINARY text with BINARY text, or BLOB and untyped columns with each
 other. If two rows on the left match three on the right, all six pairs
@@ -4433,6 +4438,10 @@ databases. All 116 tables matched SQLite 3.46.1 on every row. v0.2.1 opened 51 o
 Any column type name works, as in SQLite. `BOOL`, `UUID` and `TIMESTAMP` get
 numeric affinity and `VARCHAR(255)` text, from the
 [letters in the name](https://sqlite.org/datatype3.html#determination_of_column_affinity).
+On main, `INT` anywhere in the name gives integer affinity, even in
+`CHARINT` and `FLOATING POINT`. Only `INTEGER` alone can name the rowid
+as a primary key. Quoting that name works. Adding a size such as
+`INTEGER(4)` or using inline `INTEGER PRIMARY KEY DESC` leaves a separate rowid.
 v0.2.1 refuses tables with names it doesn't know.
 
 Rowid tables support omitted defaults, `DEFAULT NULL`, signed 64-bit
