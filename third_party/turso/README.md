@@ -12,6 +12,10 @@ outside RattleSQL packages.
   and [import check](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/bindings/python/tests/test_sqlalchemy.py#L57-L63)
   illustrate where to substitute a driver. Our [runner](../../tools/application_shadow.py) changes only the
   backend import in an offline copy to preserve SQLite's behavior. The upstream test suites come from PyPI.
+* [Turso's operand swap test](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/expr/comparison.rs#L379-L417)
+  keeps equality symmetric. Its planner resolves collation and affinity before choosing a key.
+  [RattleSQL](../../src/sql.rt) applies that rule only to a bare left parameter and a column.
+  The [relationship test](../../tests/test_join.py) uses the order emitted by SQLAlchemy.
 * [Type affinity](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/affinity.rs#L176-L211)
   checks for INT before text. [The tests](../../tests/test_types.py) use BIGINT and CHARINT from
   [Turso's comparison](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/affinity.rs#L678-L728)
@@ -19,8 +23,12 @@ outside RattleSQL packages.
   substring search and separates affinity from rowid eligibility.
 * Turso checks [the insertion slot](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L3507-L3525)
   and tests [reinsertion after deletion](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L13094-L13124)
-  against duplicate keys. Its cursor needs a pager. The [single-leaf test](../../transactions/test_index_update.py)
-  instead deletes scattered rows in SQLite, moves a key through ties and compares the full table and index.
+  against duplicate keys. Its cursor needs a pager. Our [tests](../../transactions/test_index_update.py)
+  use SQLite to fragment pages and move a key through ties. The [crossing test](../../transactions/test_index_cross.py)
+  keeps promoted entries in the root and packs only the two affected leaves.
+* [Turso's coverage check](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L9214-L9254)
+  counts every gap between disjoint spans. [check_space](../../src/tree.rt) uses a bitmap for the same total.
+  In test_adjacent_fragments, SQLite leaves two adjacent two-byte gaps in both the table and the index.
 * [Leaf defragmentation](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L10457-L10635)
   moves cells in place via PageContent. [The update test](../../transactions/test_update.py) adapts
   [the three-cell case](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L14032-L14069)

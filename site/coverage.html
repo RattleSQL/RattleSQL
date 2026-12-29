@@ -438,6 +438,9 @@
       <p>Each release runs the same 24 queries on one sample database. A filled square means the values, types and row order matched SQLite. An empty square means the reader refused the query.</p>
       <p>v0.3.1 also has a separate <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.3.1/docs/update.md">queue demo</a>.
         Move one job in a throwaway SQLite file, then check both the table and its index.</p>
+      <p>On main, a job can move between index pages. Stop halfway and a copy without its journal
+        can show the job twice or lose it.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#moving-an-indexed-key">How did SQLite recover all 26 times?</a></p>
       <div class="scores" aria-label="Matches out of 24 reads">
         <div><span>v0.1.0</span><div class="cells" aria-hidden="true"></div><strong>1 / 24</strong></div>
         <div><span>v0.2.0</span><div class="cells" aria-hidden="true"></div><strong>15 / 24</strong></div>
@@ -473,8 +476,8 @@
         v0.1.0 matched SQLite once, v0.2.0 matched 15 times and <a href="#releases">v0.2.1 through v0.3.1 matched all 24</a>.
         The last gap was <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#recursive-integer-series">an integer series</a>.</p>
       <p>What did SQLAlchemy, Django and Wagtail ask SQLite to do?
-        In one run, the reader matched 6,081 of 9,384 SELECTs.
-        The other 3,303 could not be compared.
+        On main, the reader matched 6,576 of 9,439 SELECTs. That includes 348 matches for a two-table SQLAlchemy query pattern.
+        The other 2,863 could not be compared.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md">See which queries stopped where</a>.</p>
       <p>RattleSQL matched SQLite on <strong>450 parameterized queries</strong>.
         Turso 0.8.4 matched 448. The two differences involve

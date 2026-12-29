@@ -1,8 +1,9 @@
 # What did three Python projects ask SQLite to do?
 
-A two-table lookup accounted for **304 SQL refusals** in the SQLAlchemy
-tests. In Wagtail, the biggest gap came after a query ran. Python had
-converted values in 639 results, so we couldn't compare them directly.
+RattleSQL matched SQLite on **all 348 executions** of a two-table
+query shape in the SQLAlchemy tests. The previous release refused
+every request with that shape. The most common remaining refusal
+involves `NOT LIKE … ESCAPE`.
 
 SQLite supplied every answer to the applications. On a private copy of
 each database, [shadow mode](../bindings/README.md#shadow-mode) checked
@@ -23,11 +24,18 @@ WHERE ? = l.owner AND t.id = l.tag
 ORDER BY t.id;
 ```
 
-Give owner 7 links to tags 2, 1 and 2. Binding 7 returns tags 1, 2 and 2 in
-that order. Binding an absent owner or NULL gives an empty result.
+Give owner 7 three links, to tags 2, 1 and 2. Binding 7 returns tags
+1, 2 and 2 in that order. Binding an absent owner or NULL gives an empty result.
 The reader uses the column's comparison rules and keeps each parameter
 in its original slot. The change covers a bare parameter and a column
 with `=` or `==` in a filter.
+
+In the [v0.3.1 run](release.md), the same masked shape appeared 274 times
+and every execution was refused. Across all 475 SQLAlchemy shapes, 11
+went from SQL refusals only to matches only. Those shapes accounted
+for 413 refusals then and 493 matches now. Execution counts vary even
+with the same test IDs, so the change in total matches alone doesn't
+measure how many requests the fix covers.
 
 ## Same tests, two drivers
 
@@ -43,21 +51,21 @@ on all three projects.
 | [Django 6.0.11](../tools/django-shadow.lock) | basic, lookup, aggregation, expressions, queries | 1,008 | 30 | 3 |
 | [Wagtail 8.1.1](../tools/wagtail-shadow.lock) | Page querysets, collections, locales and revisions with Django 6.0.11 | 127 | 0 | 0 |
 
-In one run **6,081 of 9,384 SELECTs matched**. None of the completed
-comparisons differed. The remaining 3,303 couldn't be compared. A passing
+In one run **6,576 of 9,439 SELECTs matched**. None of the completed
+comparisons differed. The remaining 2,863 couldn't be compared. A passing
 upstream test can include many refusals or never execute a SELECT.
 
 | Outcome | SQLAlchemy | Django | Wagtail | With Python functions |
 | --- | ---: | ---: | ---: | ---: |
-| Matched | 1,305 | 663 | 4,113 | 0 |
+| Matched | 1,800 | 663 | 4,113 | 0 |
 | Different | 0 | 0 | 0 | 0 |
-| Native SQL refusal | 928 | 411 | 155 | 174 |
+| Native SQL refusal | 488 | 411 | 155 | 174 |
 | Native bind refusal | 4 | 20 | 2 | 9 |
 | Python conversion | 0 | 230 | 639 | 0 |
 | Cursor left undrained | 44 | 211 | 392 | 0 |
 | Unsupported Python parameters | 0 | 54 | 10 | 7 |
 | Snapshot unavailable | 0 | 8 | 5 | 0 |
-| SELECTs | 2,281 | 1,597 | 5,316 | 190 |
+| SELECTs | 2,336 | 1,597 | 5,316 | 190 |
 | Distinct masked shapes | 475 | 812 | 308 | 78 |
 
 The last column is separate. All 190 SELECTs containing a registered
@@ -75,22 +83,27 @@ can fall into the same row. A shape alone doesn't identify the missing feature.
 
 | Shape | SQLAlchemy | Django | Wagtail |
 | --- | ---: | ---: | ---: |
-| Two columns, comma join, two equalities and a sort | 304 | 0 | 0 |
 | One column, equality and NOT LIKE with ESCAPE, sorted | 202 | 0 | 0 |
-| Five columns, parameter on the left of equality, sorted | 51 | 0 | 0 |
-| Three columns, parameter on the left of equality | 36 | 0 | 0 |
-| Three columns, two equalities, sorted | 19 | 0 | 0 |
-| Three columns, one equality, sorted | 19 | 0 | 0 |
+| Three columns, comma join in a subquery, two more joins and a sort | 12 | 0 | 0 |
 | Five columns, LIKE with ESCAPE, equality and lower bound, sorted | 0 | 0 | 8 |
 | The preceding shape with LIMIT | 0 | 0 | 8 |
 | Five columns, LIKE with ESCAPE and two sort keys | 0 | 8 | 0 |
 | Four columns, inner join and nested NOT EXISTS | 0 | 0 | 8 |
+| Three columns, equality and a long IN list | 0 | 0 | 8 |
+| Five columns, joined subquery and another join, sorted | 8 | 0 | 0 |
+| Two columns, inner join and a long IN list | 0 | 0 | 8 |
+| Four columns, lower bounds joined by OR, sorted with LIMIT | 0 | 7 | 0 |
 
-Execution frequencies can vary. We fixed the Python hash seed and seeded
-SQLAlchemy's random batch size and offset test. A second run still saw
-298 and 49 refusals for the first and third shapes. Those eight fewer
-executions explain the entire difference between 2,281 and 2,273 SELECTs.
-Both runs matched 1,305 results and left 44 cursors undrained.
+SQLAlchemy's SQLite dialect uses this form to list application tables.
+
+```sql
+SELECT name FROM sqlite_master
+WHERE type = 'table' AND name NOT LIKE 'sqlite~_%' ESCAPE '~'
+ORDER BY name;
+```
+
+The escape makes the underscore literal. This should exclude
+`sqlite_sequence` and keep `sqliteXdemo`. RattleSQL refuses the escape clause.
 
 ## Repeat before a release
 
@@ -112,5 +125,5 @@ from the current run before taking the top ten. It fails on a different
 answer, a changed test outcome or a project with no completed matches.
 
 Measured on 2026-12-29 with Python 3.12.16, SQLite 3.40.1 and the native
-library from [abb6237](https://github.com/RattleSQL/RattleSQL/tree/abb6237f215b11e149a37b5e292ed7f48f072c6952ff889edf56ee955a78020b)
-(SHA-256 `414a836077565af15c0e88d38c3cfcbb2dc6c382c79c8ad668d6a23593594e9f`).
+reader with [parameter-first equality](https://github.com/RattleSQL/RattleSQL/tree/5a550f37ab3e1dc02d03b20e094365803f39c4d27e1cb8d2695eecf636703827)
+(SHA-256 `c6458a63afa17f50cf6b21099f22c483c9a79dc8bc4a571d0dfcf8a66f55d659`).

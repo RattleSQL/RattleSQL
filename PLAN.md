@@ -16,7 +16,7 @@ what it refused or got wrong. Users risk nothing, and "drop-in" becomes a number
 
 ## Now
 
-**M18 is active.** Keep a multi-page index consistent through a one-row edit and a crash.
+**M19 is active.** Edit a row stored in the root of a two-level index and handle a full destination leaf.
 Spend roughly 70% on that write path, 20% on proofs and [the Rattle Foundation](docs/foundation.md) and 10% on
 wrong answers. Add SQL syntax only when an application, an issue or the shadow list needs it, and name which.
 [v0.3.1](docs/release.md) keeps the CLI and SDK read-only. Use the separate [update preview](docs/update.md)
@@ -24,18 +24,20 @@ only on disposable files. Leave recovery to SQLite. Only canonical items batches
 Keep the writer out of the Python wheel. Before each release repeat `make application-shadow` and follow
 the [staging guide](CONTRIBUTING.md#stage-a-linux-release). The owner publishes the stable GitHub release.
 
-**Next action.** Extend the integer edit in src/update.rt to a two-level index when the key stays on one leaf.
-Start with a failing SQLite case in transactions/test_index_update.py. Check signed rowid ties at both separators.
-Refuse promoted keys and moves across a separator. Keep unrelated pages byte-identical. At every stop check
-the table and forced index after SQLite recovery with `make crash-test crash-verify`.
+**Next action.** In transactions/test_index_update.py, promote a priority with room on both sides.
+In src/update.rt allow a same-width edit that still sorts strictly between the adjacent child entries.
+Check signed rowid ties for ASC and DESC. Preserve both links and every leaf byte. Refuse a crossing.
+Run `make crash-test crash-verify` and compare both scans after SQLite recovery at every stop.
 
 **Queue.** When the next action is done, move the top item up and make it concrete. Split anything too big for
 one run. Add a discovery where it belongs in the order. Skip an item only if it is blocked, and say by what.
 
-1. Move an existing key across a separator when both leaves have room. Check the root and both children,
-   repeat the fault injections and extend the Python tests to cover additional page writes.
-2. Reduce the most frequent [SQLAlchemy refusal](docs/applications.md) to a two-table SELECT.
-   Pin empty matches, duplicates and parameter order before widening the reader.
+1. Exchange a promoted key with a neighboring leaf entry when the replacement fits both pages.
+   Check the root, both children, all journal records and the Python stop budget with `make fault-test bindings-test`.
+2. When a target leaf is full, redistribute through one separator into a sibling with room.
+   Keep allocation out of the first case. Check the slot and cell byte budget and a one-byte miss.
+3. Cover SQLAlchemy schema reflection's [NOT LIKE with ESCAPE](docs/applications.md) in src/sql.rt and src/filter.rt.
+   Keep sqliteXdemo, hide sqlite_sequence, test bound escapes and NULL, then repeat `make application-shadow`.
 
 ## SQLite replacement gates
 
@@ -125,7 +127,8 @@ Keep the [checks that already pass](docs/checks.md) green. No SQLite fallback in
 
 - [ ] M17. Track compatibility and performance across releases. [Comparisons](docs/checks.md#releases-and-comparisons).
 
-- [ ] M18. Extend the one-row edit to [multi-page indexes](docs/transactions.md#moving-an-indexed-key).
+- [x] M18. [Move a leaf key across a two-level index](docs/transactions.md#moving-an-indexed-key) with crash tests.
+- [ ] M19. Update promoted entries and redistribute keys between siblings without changing the file size.
 
 ## How to iterate
 
