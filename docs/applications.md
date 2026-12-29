@@ -11,6 +11,24 @@ It compared the sequence for an outer ORDER BY and counted duplicate rows
 otherwise. The counts include setup and introspection. They describe only
 the tests below.
 
+## Loading a relationship
+
+SQLAlchemy 2.1.10 can put a parameter first when it loads an item's keywords
+through a link table. This [reduced example](../tests/test_join.py) now runs on main.
+
+```sql
+SELECT t.id, t.name
+FROM tags t, links l
+WHERE ? = l.owner AND t.id = l.tag
+ORDER BY t.id;
+```
+
+Give owner 7 links to tags 2, 1 and 2. Binding 7 returns tags 1, 2 and 2 in
+that order. Binding an absent owner or NULL gives an empty result.
+The reader uses the column's comparison rules and keeps each parameter
+in its original slot. The change covers a bare parameter and a column
+with `=` or `==` in a filter.
+
 ## Same tests, two drivers
 
 The [runner](../tools/application_shadow.py) runs each selection twice in

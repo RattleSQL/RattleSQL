@@ -250,6 +250,11 @@ Each use of text or a BLOB counts toward a shared 16 MiB limit.
 `make turso-compare` checks three examples (six rows) against SQLite and
 pyturso 0.8.4 through the CLI, Python and Node.
 
+On main, a parameter can also come first in a WHERE equality.
+For example, SQLAlchemy uses `? = link.owner` when loading a relationship.
+The same type and collation rules apply as for `link.owner = ?`.
+A NULL parameter matches no rows. See the [two-table example](applications.md#loading-a-relationship).
+
 ### Offset-only reads
 
 To skip the first two albums and keep the rest, bind `4, -1, 2` in order.

@@ -106,6 +106,9 @@ Manual runs also install the verified v0.2.0 SDK and check both library versions
 
 ## SQL
 
+- [SQLAlchemy relationship loads](applications.md#loading-a-relationship) use `? = column`.
+  In tests/test_join.py, keep test_relationship_parameter for duplicate links, missing rows, NULL and slot order.
+
 Keep views, recursive series and [graphs](cli.md#following-edges). Keep ties and reverse scans in
 test_descending_group_bounds for [#1](https://github.com/RattleSQL/RattleSQL/issues/1).
 

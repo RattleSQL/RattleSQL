@@ -10,6 +10,8 @@
   NULL. Keep correlated membership standalone until it too can return UNKNOWN. Test both layouts.
   Resolve both operands of column comparisons in the source scope. Bind physical fields once,
   preserving a hidden rowid and each side's REAL affinity. Keep both operands even in COUNT(*).
+  For a bare `? = column`, use the column's comparison rules. Keep the original parameter position
+  and leave `? = ?` to constant evaluation. Check test_relationship_parameter in tests/test_join.py.
   Compare mixed storage classes at the signed and floating-point boundaries in `tests/test_predicates.py`.
   Avoid rowid pruning under NOT, OR or CASE. A conditional equality cannot drive a join probe.
   Only a required IS or IS NOT DISTINCT FROM can probe NULL keys. Visit every match and charge

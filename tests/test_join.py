@@ -18,12 +18,13 @@ class JoinTests(DatabaseCase):
                            ('two', 1, 2), ('three', 5, 7), ('absent', 0, 9),
                            ('nil', NULL, 10), ('max', 9223372036854775807, 11);""", 512)
 
-    def compare(self, *queries):
+    def compare(self, *queries, params=()):
+        args = ["null" if p is None else "text:" + p if isinstance(p, str) else str(p) for p in params]
         with closing(sqlite3.connect(self.file)) as db:
             for sql in queries:
-                with self.subTest(sql=sql):
-                    expected = [list(row) for row in db.execute(sql)]
-                    rows = [json.loads(line) for line in self.cli(sql).splitlines()]
+                with self.subTest(sql=sql, params=params):
+                    expected = [list(row) for row in db.execute(sql, params)]
+                    rows = [json.loads(line) for line in self.cli(sql, *args).splitlines()]
                     self.assertEqual(rows, expected)
                     for row, reference in zip(rows, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, reference)))
@@ -320,6 +321,29 @@ class JoinTests(DatabaseCase):
         # LIMIT must not truncate it or reset the budget for the next step.
         self.assertIn("pair limit", self.cli("SELECT x.id FROM t x CROSS JOIN t y JOIN t z ON z.id=x.id LIMIT 1",
                                               error=True))
+
+    def test_relationship_parameter(self):
+        # SQLAlchemy loads a collection through a link table with the
+        # parent's key on the left. Repeated links must survive the lookup.
+        self.create("""CREATE TABLE tags(id INTEGER PRIMARY KEY, name TEXT);
+                       CREATE TABLE links(owner INTEGER, tag INTEGER);
+                       CREATE INDEX owners ON links(owner);
+                       INSERT INTO tags VALUES(1,'a'),(2,'b'),(3,'c');""")
+        sql = "SELECT t.id,t.name FROM tags t,links l WHERE ? = l.owner AND t.id = l.tag ORDER BY t.id"
+        self.compare(sql, params=(7,))
+        with closing(sqlite3.connect(self.file)) as db:
+            db.execute("INSERT INTO links VALUES(7,2),(8,3),(7,1),(7,2),(NULL,3),(7,NULL)")
+            db.commit()
+        for owner in (7, 8, 9, None):
+            self.compare(sql, "SELECT tag FROM links WHERE NOT (? == owner) ORDER BY tag", params=(owner,))
+        self.compare("SELECT ?2,t.id FROM tags t,links l WHERE ?1=l.owner AND t.id=l.tag "
+                     "AND ?2=t.name ORDER BY t.id LIMIT ?3", params=(7, 'b', 1))
+        self.compare("SELECT id FROM tags WHERE ?=rowid OR id=3 ORDER BY id", params=(1,))
+        self.compare("SELECT id FROM tags WHERE ?=? AND ?=name", params=(1, 1, 'a'))
+        self.cli(sql, error=True)
+        self.cli(sql, "7", "8", error=True)
+        self.cli(sql, "text:7", error=True)
+        self.cli("SELECT x.id FROM tags x,tags y WHERE ?=id", "1", error=True)
 
     def test_lookup_and_group(self):
         self.compare("SELECT title,name FROM a JOIN b ON a.id=b.k ORDER BY b.id",

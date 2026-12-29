@@ -1367,6 +1367,13 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
         let cmp = ComparisonOp::parse(op).ok_or("expected an ordering operator")?;
         return Ok(Test::TextBound(cmp, text_bound(t, params, next)?));
     }
+    comparison(t, domain, op, params, next, booleans)
+}
+
+fn comparison(t: &mut Tokens<'_>, domain: &Domain, op: &str, params: &[Cell<'_>],
+              next: &mut usize, booleans: bool) -> Prepared<Test> {
+    let numeric = domain.numeric || domain.decimal;
+    let bytes = domain.bytes;
     let equality = op == "=" || op == "==";
     if !equality && !matches!(op, ">" | ">=" | "<" | "<=" | "!=" | "<>") {
         return Err(PrepareError::Sql("expected a comparison operator"));
@@ -1487,6 +1494,7 @@ fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
         Err(_) if scalar::starts(t, booleans) => None,
         other => other?,
     };
+    let mut rhs = Tokens { rest: t.rest };
     if let Some((key, op)) = operation {
         t.rest = probe.rest;
         *next = used;
@@ -1495,6 +1503,14 @@ fn term(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
     } else if t.eat("(") {
         conditions(t, table, visible, params, next, program, depth + 1)?;
         t.expect(")")?;
+    } else if rhs.eat("?") && (rhs.eat("=") || rhs.eat("==")) && !scalar::starts(&rhs, booleans) {
+        // A bare parameter has no affinity or collation. Bind ? = column
+        // like column = ?, consuming the parameter only at its original slot.
+        let key = key_slot(&mut rhs, table, visible, KeyUse::Input)?;
+        let test = comparison(t, &domain(table, key), "=", params, next, booleans)?;
+        t.rest = rhs.rest;
+        let slot = if key == table.cols.len() { None } else { Some(key) };
+        program.push(Step::Compare(slot, test));
     } else if scalar::starts(t, booleans) {
         // Preserve the constant evaluator's wider arithmetic and lazy
         // conversions. Retry CASE and function calls with a column operand.
