@@ -55,6 +55,14 @@ The [published PyPI wheel](https://pypi.org/project/RattleSQL/0.3.0/#files) matc
 We downloaded it from PyPI and repeated both examples in fresh environments on both Python versions.
 Install the read-only driver with `python -m pip install rattlesql==0.3.0`.
 
+The [npm tarball](https://www.npmjs.com/package/rattlesql/v/0.3.0) matched the
+[staged package](https://github.com/RattleSQL/RattleSQL/actions/runs/52544070811) byte for byte
+(SHA-256 `5c62017fd23892d8a963144fc7000ce59d8a325d8539293cf66fd4343a445769`).
+We installed it with scripts disabled and checked file and image queries, 64-bit integers,
+cancellation and write refusals on Node.js 22.23.5 and 24.22.3. The [example](../bindings/node/npm.md)
+returned Titan. TypeScript 5.9.3 checked the declarations in strict mode and `npm audit signatures`
+verified the registry signature and provenance. Install with `npm install rattlesql@0.3.0`.
+
 ## Previous release · v0.2.2
 
 [Download](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.2.2) for Linux x86-64 with AVX2.

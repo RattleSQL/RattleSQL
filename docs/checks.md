@@ -392,5 +392,6 @@ test_descending_group_bounds for [#1](https://github.com/RattleSQL/RattleSQL/iss
 - [SDK upgrades](../bindings/README.md#upgrading-the-preview) test the public dev1 and local dev2 drivers
   on 16 Chinook reads across [71 snapshots](../bindings/README.md#two-readers-one-commit). Run make preview-upgrade.
 - Every release since v0.2.0 includes a separate SDK preview. Python is on [PyPI](https://pypi.org/project/RattleSQL/) since
-  v0.2.2. [npm staging](../CONTRIBUTING.md#stage-a-nodejs-package) checks the Node package offline before upload.
-  Track API and ABI changes explicitly.
+  v0.2.2 and Node.js is on [npm](https://www.npmjs.com/package/rattlesql) since v0.3.0. The
+  [distribution rehearsal](../CONTRIBUTING.md#publish-the-read-only-packages) checks both installed packages
+  and compares their bytes with the registries. Track API and ABI changes explicitly.

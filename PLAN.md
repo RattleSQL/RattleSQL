@@ -22,7 +22,7 @@ wrong answers. Add SQL syntax only when an application, an issue or the shadow l
 [v0.3.0](docs/release.md) keeps the CLI and SDK read-only. Use the separate [update preview](docs/update.md)
 only on disposable files. Leave recovery to SQLite. Only canonical items batches support receipt replay.
 Keep the writer out of the Python wheel. Before each release repeat `make application-shadow` and follow
-the [staging guide](CONTRIBUTING.md#stage-a-linux-release). PyPI publication requires the owner's approval.
+the [staging guide](CONTRIBUTING.md#stage-a-linux-release). The owner publishes the stable GitHub release.
 
 **Next action.** Extend the integer edit in src/update.rt to a two-level index when the key stays on one leaf.
 Start with a failing SQLite case in transactions/test_index_update.py. Check signed rowid ties at both separators.
@@ -90,8 +90,8 @@ Keep the [checks that already pass](docs/checks.md) green. No SQLite fallback in
 - [ ] M8. Stabilize the application API and ship language drivers.
   - Exercise real transactions, typed parameters, error propagation, resource cleanup and cancellation
     through a shared binding conformance suite. Prove ownership boundaries where Rattle can express them.
-  - Python is [on PyPI](https://pypi.org/project/RattleSQL/). Pilot its DB-API and
-    [npm staging](CONTRIBUTING.md#stage-a-nodejs-package). Test upgrades before declaring a stable ABI.
+  - Pilot [Python DB-API](https://pypi.org/project/RattleSQL/) and [Node.js](https://www.npmjs.com/package/rattlesql)
+    drivers. Test upgrades before declaring a stable ABI.
     Prioritize Rust, Go and other SDKs by demonstrated demand.
   - [Upgrade CI](https://github.com/RattleSQL/RattleSQL/actions/runs/50621313393) passed both load orders.
     The foreign adapter is unproved. Write APIs still need real transactions and a compatibility policy.

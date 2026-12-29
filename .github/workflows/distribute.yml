@@ -1,0 +1,63 @@
+name: Release packages
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published stable tag to rehearse without uploading (vMAJOR.MINOR.PATCH)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    if: >-
+      github.repository == 'RattleSQL/RattleSQL' &&
+      ((github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ github.event.release.tag_name || inputs.version }}
+    steps:
+      - name: Check out the exact public SHA-256 commit and its ancestry
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main "$GITHUB_SHA"
+          git checkout --detach "$GITHUB_SHA"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.22.3
+          package-manager-cache: false
+      - name: Test release checks and package handling
+        run: PYTHONPATH=examples:tools python3 -m unittest test_distribution test_npm_package
+      - name: Verify the published tag, SDK and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: PYTHONPATH=examples python3 tools/distribution.py prepare "$VERSION" dist
+      - name: Repack the Node reader, test an offline install and rehearse publication
+        run: |
+          PYTHONPATH=examples python3 tools/npm_package.py "$VERSION" dist --release dist/release.json
+          npm publish ./dist/*.tgz --offline --cache "$(mktemp -d)" --dry-run --access public --ignore-scripts
+      - name: Repack the Python reader and check a clean installation
+        run: |
+          python3 tools/pypi_wheel.py "$VERSION" "$RUNNER_TEMP/source.whl" dist
+          pipx run twine==6.2.0 check --strict dist/*.whl
+      - name: Run the example from the PyPI page
+        run: |
+          sed -n '/^```python$/,/^```$/p' bindings/pypi.md | sed '1d;$d' > "$RUNNER_TEMP/example.py"
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --no-index dist/*.whl
+          cd "$RUNNER_TEMP"
+          [[ "$(venv/bin/python -I example.py)" == "[('Titan',)]" ]]
+      - run: sha256sum dist/* | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-${{ github.run_attempt }}
+          path: dist/
+          if-no-files-found: error

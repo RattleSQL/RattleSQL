@@ -42,7 +42,8 @@ def entries(wheel, version):
         elif name == f"{old}/METADATA":
             head = swap(r"^Name: .*$", "Name: RattleSQL", data.decode())
             head = swap(r"^Version: .*$", f"Version: {version}", head).rstrip("\n")
-            data = f"{head}\n{HEADERS}\n{(ROOT / 'bindings/pypi.md').read_text()}".encode()
+            page = (ROOT / "bindings/pypi.md").read_text().replace("/blob/main/", f"/blob/v{version}/")
+            data = f"{head}\n{HEADERS}\n{page}".encode()
         yield name.replace(old, f"rattlesql-{version}.dist-info", 1), data
 
 

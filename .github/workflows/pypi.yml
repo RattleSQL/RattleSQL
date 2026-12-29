@@ -1,66 +1,25 @@
 name: PyPI
 on:
-  workflow_dispatch:
-    inputs:
-      version:
-        description: Published release to package (vMAJOR.MINOR.PATCH)
-        type: string
-        required: true
-      publish:
-        description: Upload to PyPI once the owner approves. Leave off to test the wheel only
-        type: boolean
-        default: false
+  workflow_run:
+    workflows: [Release packages]
+    types: [completed]
 
 permissions: {}
 
 jobs:
-  wheel:
-    if: github.repository == 'RattleSQL/RattleSQL' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+  verify:
+    uses: ./.github/workflows/verify-package.yml
     permissions:
+      actions: read
       contents: read
-    env:
-      VERSION: ${{ inputs.version }}
-    steps:
-      - name: Check out the exact public SHA-256 commit
-        run: |
-          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          git init --object-format=sha256 .
-          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
-          git checkout --detach "$GITHUB_SHA"
-      - name: Take the tested wheel from the published release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          [[ "$(gh release view "$VERSION" --json isDraft --jq .isDraft)" == false ]]
-          name=rattlesql-sdk-preview-linux-x86_64
-          gh release download "$VERSION" -D "$RUNNER_TEMP" -p "$name.tar.gz" -p "$name.tar.gz.sha256"
-          cd "$RUNNER_TEMP"
-          sha256sum -c "$name.tar.gz.sha256"
-          tar -xzf "$name.tar.gz"
-          (cd "$name" && sha256sum --quiet -c SHA256SUMS)
-      - name: Give it the release version and check a clean installation
-        run: |
-          python3 tools/pypi_wheel.py "$VERSION" "$RUNNER_TEMP"/rattlesql-sdk-preview-linux-x86_64/*.whl dist
-          pipx run twine==6.2.0 check --strict dist/*
-      - name: Run the example from the PyPI page
-        run: |
-          sed -n '/^```python$/,/^```$/p' bindings/pypi.md | sed '1d;$d' > "$RUNNER_TEMP/example.py"
-          python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install --no-index dist/*.whl
-          cd "$RUNNER_TEMP"
-          [[ "$(venv/bin/python -I example.py)" == "[('Titan',)]" ]]
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: pypi-${{ github.run_attempt }}
-          path: dist/*.whl
-          if-no-files-found: error
+    with:
+      registry: pypi
 
   publish:
-    needs: wheel
-    if: inputs.publish
+    needs: verify
+    if: >-
+      github.ref == 'refs/heads/main' && github.event.workflow_run.event == 'release' &&
+      needs.verify.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:
@@ -68,11 +27,19 @@ jobs:
       url: https://pypi.org/project/RattleSQL/
     permissions:
       id-token: write
+    env:
+      FILE: ${{ needs.verify.outputs.file }}
+      DIGEST: ${{ needs.verify.outputs.digest }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: pypi-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.verify.outputs.artifact }}
+          merge-multiple: true
           path: dist
+      - name: Verify the exact upload
+        run: |
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ && $(find dist -type f | wc -l) == 1 ]]
+          echo "$DIGEST  ./dist/$FILE" | sha256sum -c -
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           print-hash: true

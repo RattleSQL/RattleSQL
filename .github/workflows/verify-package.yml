@@ -1,0 +1,79 @@
+name: Verify release package
+on:
+  workflow_call:
+    inputs:
+      registry:
+        required: true
+        type: string
+    outputs:
+      publish:
+        value: ${{ jobs.verify.outputs.publish }}
+      file:
+        value: ${{ jobs.verify.outputs.file }}
+      digest:
+        value: ${{ jobs.verify.outputs.digest }}
+      artifact:
+        value: ${{ jobs.verify.outputs.artifact }}
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'RattleSQL/RattleSQL' && github.ref == 'refs/heads/main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/distribute.yml' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.event == 'release' || github.event.workflow_run.event == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
+      file: ${{ steps.check.outputs.file }}
+      digest: ${{ steps.check.outputs.digest }}
+      artifact: ${{ steps.save.outputs.artifact-id }}
+    steps:
+      - name: Check out the exact public SHA-256 commit and its ancestry
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main "$GITHUB_SHA"
+          git checkout --detach "$GITHUB_SHA"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: Require a successful package job from main history, ignoring skipped prereleases
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          REVISION: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.name == "prepare") | .conclusion')
+          if [[ "$result" == skipped ]]; then exit 0; fi
+          [[ "$result" == success && "$REVISION" =~ ^[0-9a-f]{64}$ ]]
+          git merge-base --is-ancestor "$REVISION" origin/main
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.source.outputs.ready == 'true'
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+          name: packages-${{ github.event.workflow_run.run_attempt }}
+          path: packages
+      - name: Check the release and registry without executing downloaded code
+        id: check
+        if: steps.source.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REGISTRY: ${{ inputs.registry }}
+        run: PYTHONPATH=examples python3 tools/distribution.py verify "$REGISTRY" packages
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: save
+        if: steps.source.outputs.ready == 'true'
+        with:
+          name: ${{ inputs.registry }}-${{ github.run_attempt }}
+          path: packages/${{ steps.check.outputs.file }}
+          if-no-files-found: error

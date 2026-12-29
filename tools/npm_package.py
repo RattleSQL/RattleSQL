@@ -82,11 +82,22 @@ def verify(app, archive, files, snapshot):
         raise ValueError("npm reader changed the snapshot")
 
 
-def prepare(tag, dest, bootstrap=False):
-    if tag not in PREVIEWS or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
-        raise ValueError("expected a pinned SDK release")
-    version = tag[1:] + ("-rc.0" if bootstrap else "")
-    sdk = sdk_archive(tag, PREVIEWS[tag][1])
+def prepare(tag, dest, release=None):
+    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+        raise ValueError("expected a stable SDK release")
+    if release is None:
+        if tag not in PREVIEWS:
+            raise ValueError("expected a pinned SDK release")
+        digest = PREVIEWS[tag][1]
+    else:
+        record = json.loads(release.read_text())
+        if record["tag"] != tag or not re.fullmatch(r"[a-f0-9]{64}", record["sdk"]):
+            raise ValueError("wrong release record")
+        digest = record["sdk"]
+        if tag in PREVIEWS and digest != PREVIEWS[tag][1]:
+            raise ValueError("SDK differs from its historical pin")
+    version = tag[1:]
+    sdk = sdk_archive(tag, digest)
     data = dict(contents(sdk, STEM))
     node, = (item for name, item in data.items() if name.endswith(".tgz"))
     files = registry_files(unpack(node), tag, version)
@@ -106,6 +117,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tag")
     parser.add_argument("destination", type=Path)
-    parser.add_argument("--bootstrap", action="store_true", help="prepare an initial staged candidate")
+    parser.add_argument("--release", type=Path, help="SDK digest checked against the release event")
     args = parser.parse_args()
-    prepare(args.tag, args.destination, args.bootstrap)
+    prepare(args.tag, args.destination, args.release)

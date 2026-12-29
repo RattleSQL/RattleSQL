@@ -180,6 +180,8 @@ def moons(page, url):
     archive = f"{release}latest/download/{sdk}.tar.gz"
     assert page.locator("#run p a[href*='/download/']").evaluate_all(
         "(links) => links.map(a => a.href)") == [archive, archive + ".sha256"]
+    assert page.locator('#run a[href="https://www.npmjs.com/package/rattlesql"]').is_visible()
+    assert "npm install rattlesql" in page.inner_text("#run")
     assert page.inner_text(".install code").startswith("$ pip install rattlesql\n")
     assert page.inner_text(".example:visible samp") == '[128, null, "Titan", "Saturn"]'
     press(page, "#raw", "ArrowRight")

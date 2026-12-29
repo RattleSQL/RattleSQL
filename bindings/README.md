@@ -31,6 +31,11 @@ by default. Set `RATTLESQL_LIB` to an absolute path to use a different build.
 `pip install rattlesql` installs the latest Python driver published on PyPI. See its [page](pypi.md) for an example and
 the limits. It needs Linux x86-64 with AVX2, glibc 2.34+ and Python 3.10+.
 
+## Install from npm
+
+Run `npm install rattlesql` on Linux x86-64 with AVX2, glibc 2.34+ and Node.js 22+.
+The [example](node/npm.md) reads a closed SQLite file and returns integers as JavaScript `bigint` values.
+
 ## Offline preview
 
 The v0.3.0 preview includes the checked CLI, a SQLite backup helper, a

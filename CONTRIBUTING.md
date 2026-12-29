@@ -226,49 +226,55 @@ again after publication. Alternatively, dispatch the same workflow with `update=
 `sdk=false` after staging the SDK. It reproduces all four earlier files before attaching
 the writer and its checksum. The [update example](docs/update.md) uses only disposable files.
 
-The [PyPI workflow](.github/workflows/pypi.yml) takes the Python wheel from a published release, gives it the
-release's version and tests it. The library stays the same byte for byte. With `publish=true` it then
-waits for the owner's approval and uploads through PyPI's trusted publishing, so there is no token to keep.
-
 After publication, pin the published digests in [the release comparison](tools/release_compare.py).
 Run `make release-compare` against the public archives before updating [the measurements](docs/release.md#comparing-releases).
 Native drivers, package metadata and the SQLite version in the sample file can vary by build host.
 For an Actions build, use the SHA-256 from the staging job and verify the downloaded clients.
 
-## Stage a Node.js package
+## Publish the read-only packages
 
-Run [npm](.github/workflows/npm.yml) manually on main. Choose a published tag from
-[the SDK pins](tools/release_compare.py). The default `check` mode changes only the
-manifest and README, tests the installed package outside the checkout and runs
-`npm stage publish --dry-run` offline. It needs no npm credentials.
+Publishing a stable GitHub release authorizes **both** registry uploads. Before publishing, verify
+the draft, its full commit on main, its SDK and the two trusted publishers below. The owner
+(`uburuntu`, GitHub ID `6163085`) clicks **Publish release** on the reviewed draft. A repository
+`GITHUB_TOKEN` can suppress the release event. Drafts and prereleases do not distribute packages.
 
-To reproduce this on Linux x86-64 with AVX2, glibc 2.34+, Node 24.22.3 and npm 11.19.1, run
+[Release packages](.github/workflows/distribute.yml) checks the tag and release against the event,
+verifies the SDK digest, checksum and manifest, then repacks both readers without compiling.
+It tests clean installs and the examples before either upload can start. The writer stays separate.
+The [npm](.github/workflows/npm.yml) and [PyPI](.github/workflows/pypi.yml) workflows run from main.
+Each [checks](.github/workflows/verify-package.yml) the source run, public release and registry
+before handing a single file to a job with OIDC and no checkout. Matching uploads are skipped.
+Stop and investigate if the same version has different bytes. For a transient failure, rerun the
+affected workflow on the original event. Check both registries after publication.
+
+**Rehearsal.** This manual dispatch can only verify. It never requests a publishing token.
 
 ```sh
-PYTHONPATH=examples python3 -m unittest discover -s tools -p test_npm_package.py
-PYTHONPATH=examples python3 tools/npm_package.py v0.3.0 .local/npm
-npm stage publish ./.local/npm/rattlesql-0.3.0.tgz --offline --dry-run --ignore-scripts --access public
+gh workflow run distribute.yml --ref main -f version=v0.3.0
 ```
 
-**One-time setup by the npm owner.** A [trusted publisher](https://docs.npmjs.com/trusted-publishers/)
-requires an existing package. If the name is new, choose `bootstrap` for an unpublished candidate.
-Download and unzip the workflow artifact. Compare the tarball's SHA-256 with the run summary.
-In that directory, use an npm account with two-factor authentication and npm 11.15 or newer.
+Check all three runs in [Actions](https://github.com/RattleSQL/RattleSQL/actions). Both verify jobs
+should match the [published digests](docs/release.md) and both publish jobs should be skipped.
+Rehearsing an old tag with changed registry metadata can legitimately produce different bytes.
+
+**Owner setup.** In [Environments](https://github.com/RattleSQL/RattleSQL/settings/environments),
+allow only the branch `main` and no tags for `npm` and `pypi`. Remove the extra PyPI reviewer only
+after a successful rehearsal. Keep the PyPI publisher bound to `RattleSQL/RattleSQL`, `pypi.yml`
+and `pypi`. Neither workflow needs a registry secret.
+
+On [npm](https://www.npmjs.com/package/rattlesql), inspect **Settings → Trusted Publisher**.
+For `RattleSQL/RattleSQL`, `npm.yml`, environment `npm`, enable **Allow npm publish** and leave
+**Allow npm dist-tag** off. If npm requires replacing the staging entry, wait until release day.
+A [new publisher](https://docs.npmjs.com/trusted-publishers/) must publish within two days.
+Use the owner account with 2FA, check the exact entry before revoking it and leave other publishers alone.
 
 ```sh
-npm login
-npm stage publish ./rattlesql-0.3.0-rc.0.tgz --tag next --access public --ignore-scripts
-npm trust github rattlesql --repo RattleSQL/RattleSQL --file npm.yml --env npm --allow-stage-publish
+npm trust list rattlesql
+# Only to replace a confirmed stage-only entry, with its actual ID
+npm trust revoke rattlesql --id="REPLACE_WITH_MATCHING_ID"
+npm trust github rattlesql --repo RattleSQL/RattleSQL --file npm.yml --env npm --allow-publish
 npm trust list rattlesql
 ```
 
-[Staging a new name](https://docs.npmjs.com/staged-publishing/) creates a public `0.0.0-stage`
-placeholder. Leave the candidate unapproved. If the package already exists, check ownership
-and existing publishers before adding trust. Never grant direct publish or dist-tag access.
-
-**For each release**, choose `stage`. A separate job in the `npm` environment checks the
-tarball digest and uses GitHub OIDC to stage it with provenance. No npm token is stored.
-The owner reviews the version, source and contents in **Staged Packages** on npmjs.com
-and approves the final version with 2FA. Reject the unused candidate. Complete the first
-publication within two days of creating trust to avoid expiry. For a retry rerun all jobs
-so the artifact comes from the same attempt. Verify the public tarball against the staged digest.
+For an offline check of the release rules and package contents, run
+`PYTHONPATH=examples:tools python3 -m unittest test_distribution test_npm_package`.

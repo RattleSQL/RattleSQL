@@ -40,7 +40,8 @@
 - [npm_package.py](npm_package.py) repacks the Node tarball from a [pinned SDK](release_compare.py).
   Change only its manifest and [registry README](../bindings/node/npm.md). Check the installed bytes,
   linked libraries and examples with `PYTHONPATH=examples python3 tools/npm_package.py v0.3.0 .local/npm`.
-  Keep the development package private. See [npm staging](../CONTRIBUTING.md#stage-a-nodejs-package).
+  Keep the development package private. [Distribution](distribution.py) verifies the release before repacking.
+  Test the [manual rehearsal](../CONTRIBUTING.md#publish-the-read-only-packages) without uploads.
 - `node_package.py` verifies the header archive before reading it, even from cache. Install the
   local package offline and without lifecycle scripts. Stage only after the external consumer passes.
   Run `make bindings-node` with RATTLESQL_TSC set for the additional type checks.

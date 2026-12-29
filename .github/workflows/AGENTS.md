@@ -35,9 +35,9 @@ Keep the workflows independent. Never grant deployment permissions to reader cod
   exactly the CLI and checksum and both match a fresh build. Stage the separate update preview only
   after reproducing all four CLI and SDK files. Never replace an asset. Scope GH_TOKEN to the upload step.
   Keep publication separate so the downloaded archives can be verified first.
-- [PyPI](pypi.yml) repacks the wheel of a published release and never compiles. PyPI trusts this file name and the
-  `pypi` environment, so renaming either breaks uploads. Dispatch without `publish` to test. An upload can't be
-  replaced, so only the owner asks for one and approves it. Never approve that deployment as an agent.
-- [npm](npm.yml) accepts pinned SDK tags on main. Only the stage job gets OIDC, without a checkout.
-  Trust this file and the `npm` environment for staging only. Use a path starting with `./` for tarballs.
-  npm can interpret `dist/name.tgz` as a GitHub repository. Keep final approval on npm with the owner.
+- [Release packages](distribute.yml) tests both read-only packages without OIDC. Manual dispatch from main
+  is a rehearsal. Only an owner-published stable release authorizes distribution. [Verify](verify-package.yml)
+  the run, tag and digests on main without executing downloaded code. Keep OIDC in checkout-free upload jobs.
+- Keep [npm](npm.yml) and [PyPI](pypi.yml) file and environment names fixed for trusted publishing.
+  Use `./dist/` for npm tarballs. Bare `dist/name.tgz` can resolve as a GitHub repository.
+  Follow the [rehearsal](../../CONTRIBUTING.md#publish-the-read-only-packages) after changes.
