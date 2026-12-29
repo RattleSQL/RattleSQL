@@ -12,7 +12,7 @@ import experimental
 import sequence
 import test_index_cross
 import rattlesql
-from update_demo import BACK, MOVE, READS, SPLIT, SPLIT_READS, build, build_split, check, counter
+from update_demo import BACK, MOVE, READS, build, build_queue, check, counter
 
 
 class ExperimentalUpdate(unittest.TestCase):
@@ -107,25 +107,34 @@ class ExperimentalUpdate(unittest.TestCase):
         test_index_cross.build(self.path, free=False)
         self.check_move(15)
 
+    def test_three_leaves(self):
+        self.check_window(1400)
+
+    def test_seven_writes(self):
+        self.check_window(1699)
+
     def test_split(self):
+        self.check_window(1700)
+
+    def check_window(self, jobs):
         self.path.unlink()
-        build_split(self.path)
+        _, sql, reads, writes = build_queue(self.path, jobs)
         self.old = self.path.read_bytes()
         self.reference.write_bytes(self.old)
         self.token = counter(self.path)
-        self.check_stops(15, SPLIT, SPLIT_READS)
+        self.check_stops(len(writes) + 9, sql, reads)
 
         self.path.write_bytes(self.old)
-        self.assertTrue(self.change(SPLIT))
-        self.assertEqual(self.path.stat().st_size, len(self.old) + 4096)
+        self.assertTrue(self.change(sql))
+        self.assertEqual(self.path.stat().st_size, len(self.old) + (4096 if jobs == 1700 else 0))
         with self.assertRaises(experimental.Stale):
-            self.change(SPLIT)
+            self.change(sql)
         self.token += 1
-        self.assertFalse(self.change(SPLIT))
+        self.assertFalse(self.change(sql))
         with closing(sqlite3.connect(self.reference)) as db:
-            db.execute(SPLIT)
+            db.execute(sql)
             db.commit()
-        check(self.path, self.reference, SPLIT_READS)
+        check(self.path, self.reference, reads)
 
     def check_move(self, stops):
         self.old = self.path.read_bytes()

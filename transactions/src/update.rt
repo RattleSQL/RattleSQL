@@ -19,7 +19,7 @@ pub fn plan(image: &[u8], query: &str) -> Check<Option<Changes>> {
         Patch::Bytes(at, bytes, index) => {
             for (base, page) in index {
                 // A split can append one leaf at EOF, after all existing pages.
-                // A freelist or pointer map needs its own allocation protocol.
+                // A reused trunk and page one are full in-file patches.
                 if page.len() != PAGE || base % PAGE != 0 || after.len() != image.len() {
                     return Err("invalid index patch");
                 }

@@ -16,7 +16,10 @@ import sequence
 import sql_crash
 import priority
 import test_index_cross
+import test_index_reuse
 import test_index_update
+import test_split_chain
+import test_update
 import update_demo
 
 # Invocation order, path, and (for positioned calls) byte count and offset.
@@ -299,9 +302,15 @@ def update_case(path, label):
         # ten must absorb a key before the move from eleven can fit.
         test_index_cross.build(path, free=False)
         pages = 1, 3, 8, 9, 10, 11
-    elif label == "remote":
-        # The third leaf supplies a replacement for the last separator.
-        return test_index_update.build_remote(path), index_scans, (1, 7, 8, 9, 10, 11)
+    elif label in ("remote", "triple"):
+        # Without room in the middle leaf both dividers must move.
+        sql = test_index_update.build_remote(path, spare=label == "remote")
+        return sql, index_scans, (1, 7, 8, 9, 10, 11)
+    elif label in ("outside", "restore"):
+        # A fourth leaf supplies the replacement for a remote divider.
+        return test_split_chain.build_spare(path), index_scans, test_split_chain.WRITES
+    elif label in ("reuse", "free"):
+        return test_index_reuse.build_reuse(path), index_scans, test_index_reuse.PAGES
     elif label in ("split", "undo"):
         # Only the first five writes have corresponding old pages.
         return test_index_update.build_split(path), index_scans, (1, 4, 7, 8, 9, 10)
@@ -353,12 +362,12 @@ def update_faults(label):
         crash.require(original != changed and len(changed) == length, "wrong priority edit or length")
         crash.require(scans(clean / path.name) == [new, new], "wrong clean commit")
         mode, start = "commit", 0
-        if label == "undo":
-            # The split already tests the commit through the first database sync.
+        if label in ("undo", "restore", "free"):
+            # The commit cases already cover the first database sync.
             mode, start = "rollback", calls.index("fsync db") + 1
             calls = [*calls[:start], f"pread64 db {length}@0", "openat journal", f"pread64 journal {log_size}@0",
                      *(f"pwrite64 db 4096@{4096*(page-1)}" for page in saved),
-                     f"ftruncate db {len(original)}", *FINISH]
+                     *([f"ftruncate db {len(original)}"] if length > len(original) else []), *FINISH]
             rollback = crash.fork(root, "rollback")
             attempt(rollback, mode, args, calls, None)
             crash.require((rollback / path.name).read_bytes() == original, "wrong clean rollback")
@@ -383,13 +392,7 @@ def update_faults(label):
                     crash.require(not log.exists(), "journal survived unlink")
                 elif calls.index("pwrite64 journal 1@0") < i:
                     journal = log.read_bytes()
-                    crash.require(len(journal) == log_size, (call, error))
-                    crash.require(int.from_bytes(journal[8:12], "big") == len(saved), (call, error))
-                    crash.require(int.from_bytes(journal[16:20], "big") * 4096 == len(original), (call, error))
-                    for j, page in enumerate(saved):
-                        at = 4096 + 4104*j
-                        record = page.to_bytes(4, "big") + original[4096*(page-1):4096*page]
-                        crash.require(journal[at:at+4100] == record, (call, error, page))
+                    test_update.check_journal(journal, original, saved)
                     replay = crash.replay(crash.journal_frame(image.read_bytes(), journal))
                     crash.require(replay.returncode == 0 and replay.stdout == original, (call, error))
                 with closing(sqlite3.connect(image)) as db:
@@ -507,7 +510,8 @@ def main():
     resize_faults()
     resize_faults(index=True)
     queue_faults()
-    for label in ("update", "cross", "adjacent", "distant", "remote", "split", "undo"):
+    for label in ("update", "cross", "adjacent", "distant", "remote", "triple", "outside", "restore",
+                  "split", "undo", "reuse", "free"):
         update_faults(label)
     lost_reply_faults()
     shared_faults()

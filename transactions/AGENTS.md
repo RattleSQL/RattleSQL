@@ -82,8 +82,8 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   Only replay the deliberate mutation on the disposable fixture after checking the failed shrink clause.
 - Run `make fault-test` for syscall changes. Check the baseline strace against the protocol before
   changing the expected file, offset or ordinal. For index resizes account for unchanged pages
-  two and four. In update_faults compare each interrupted prefix before recovery. A split saves five old pages
-  and writes six. Check length before and after undo-size. Never accept a failure without evidence of injection.
+  two and four. In update_faults check every prefix. Save five pages on append, six on reuse and seven
+  for an outside donor. Only growth needs undo-size. Require evidence of injection.
 - `make power-test` enumerates a finite model. Keep an incorrect ordering that loses credits as a
   negative control. Revisit atomic sector size, checkpoints and sync assumptions when changing write order.
   For the flight log, vary persisted length separately from page bytes. Cover extension, truncation
@@ -115,8 +115,8 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   after recovery. Run make rank-demo and test_retry_after_sqlite_recovery for the held reader.
 - A new operation needs a checkpoint, an expected state and a regression on each side of the commit point.
   Keep the command output, public examples and the recovery contract in sync.
-- For the [queue replays](priority.py), keep both inputs in update_demo. Run `make crash-test` to compare
-  [redistribution](../site/priority.json) and [growth](../site/split.json) with eight kills each. Review
+- Keep [queue inputs](priority.py) in update_demo. Compare [eight kills](../site/priority.json) and
+  [three larger queues](../site/split.json) with `make crash-test`. An outside donor adds a ninth cut. Review
   `python3 transactions/priority.py --json` with and without `--split` before replacing them. A growing file
   can claim an unwritten page. Inspect its raw length before reopening with the journal.
 - Regenerate [one crash](../site/transfer.json) with `python3 transactions/crash.py --json` and

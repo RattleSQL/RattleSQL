@@ -22,23 +22,6 @@ READS = [
 MOVE = "UPDATE tasks SET priority=3 WHERE id=1"
 BACK = "UPDATE tasks SET priority=7 WHERE id=1"
 
-# Both full leaves lack two bytes for the incoming ten-byte entry.
-SPLIT = "UPDATE tasks SET priority=3773 WHERE id=2225"
-SPLIT_READS = [READS[0], (READS[1][0], (2225,)), (READS[2][0], (3773,)),
-               (READS[3][0], (7448,)), READS[4]]
-
-
-def build_split(path):
-    # Load before indexing so that SQLite promotes job 2225 to the root.
-    # Two leading leaves each hold 408 ten-byte entries and eight free bytes.
-    with closing(sqlite3.connect(path)) as db:
-        db.executescript("""PRAGMA page_size=4096;
-            CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INTEGER NOT NULL, body TEXT);""")
-        db.executemany("INSERT INTO tasks VALUES(?,?,NULL)",
-                       ((1000+i, 3773+3*i) for i in range(1400)))
-        db.execute("CREATE INDEX queue ON tasks(priority)")
-        db.commit()
-
 
 def build(path):
     with closing(sqlite3.connect(path)) as db:
@@ -63,6 +46,34 @@ def build_tree(path, direction, count, free):
         db.commit()
         root, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='queue'").fetchone()
     return root
+
+
+def build_queue(path, jobs):
+    if jobs == 1100:
+        build_tree(path, "ASC", jobs, False)
+        return 1, MOVE, READS, [1, 3, 8, 9, 10, 11]
+
+    # Load before indexing to put the moving job in the root. Removing
+    # job 1900 after indexing frees one slot in the third leaf only.
+    job, pages = {
+        1400: (2225, [1, 6, 7, 8, 9, 10]),
+        1699: (2634, [1, 7, 8, 9, 10, 11, 12]),
+        1700: (2634, [1, 7, 8, 9, 12, 14]),
+    }[jobs]
+    count = 1400 if jobs == 1400 else 1700
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""PRAGMA page_size=4096;
+            CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INTEGER NOT NULL, body TEXT);""")
+        db.executemany("INSERT INTO tasks VALUES(?,?,NULL)",
+                       ((1000+i, 3773+3*i) for i in range(count)))
+        db.execute("CREATE INDEX queue ON tasks(priority)")
+        if jobs == 1699:
+            db.execute("DELETE FROM tasks WHERE id=1900")
+        db.commit()
+    old = 3773 + 3 * (job - 1000)
+    reads = [READS[0], (READS[1][0], (job,)), (READS[2][0], (3773,)),
+             (READS[3][0], (old,)), READS[4]]
+    return job, f"UPDATE tasks SET priority=3773 WHERE id={job}", reads, pages
 
 
 def counter(path):
@@ -136,18 +147,10 @@ def run(folder):
     memory(folder, path, reference)
 
 
-def full_leaf(folder, split=False):
-    # Each timed edit starts from the same 1,100-job image. A reverse
-    # edit would leave the destination with a different amount of space.
+def full_leaf(folder, jobs):
+    # A reverse edit can leave the destination with different free space.
     path, reference = folder / "transfer.db", folder / "sqlite.db"
-    if split:
-        build_split(path)
-        sql, reads = SPLIT, SPLIT_READS
-        pages = [1, 6, 7, 8, 10, 12]
-    else:
-        build_tree(path, "ASC", 1100, False)
-        sql, reads = MOVE, READS
-        pages = [1, 3, 8, 9, 10, 11]
+    _, sql, reads, pages = build_queue(path, jobs)
     before = path.read_bytes()
     token = counter(path)
     reference.write_bytes(before)
@@ -156,6 +159,9 @@ def full_leaf(folder, split=False):
         db.execute(sql)
         db.commit()
     reference_size = reference.stat().st_size
+    size = len(before) + (4096 if jobs == 1700 else 0)
+    if reference_size != size:
+        raise AssertionError("unexpected SQLite size")
     times = []
     for _ in range(20):
         path.write_bytes(before)
@@ -163,15 +169,13 @@ def full_leaf(folder, split=False):
         changed = experimental.update(path, sql, expected_counter=token, experimental=True)
         times.append((perf_counter_ns() - start) / 1e6)
         after = path.read_bytes()
-        size = len(before) + (4096 if split else 0)
         if not changed or len(after) != size or counter(path) != token + 1:
             raise AssertionError("unexpected commit size or change counter")
         writes = [1+i//4096 for i in range(0, size, 4096) if before[i:i+4096] != after[i:i+4096]]
         if writes != pages:
             raise AssertionError(f"expected writes to {pages}, changed {writes}")
         check(path, reference, reads)
-    label = "Split · 1,400 jobs" if split else "Full leaf · 1,100 jobs"
-    print(f"{label} · {len(before)} → {size} bytes · SQLite {reference_size} bytes · changed pages {pages}")
+    print(f"{jobs:,} jobs · {len(before)} → {size} bytes · SQLite {reference_size} bytes · changed pages {pages}")
     print(f"{len(times)} fresh copies · {(len(times)+1)*len(reads)} SDK reads agreed with SQLite")
     print(f"Commit including child startup · median {median(times):.2f} ms · p95 {sorted(times)[18]:.2f} ms")
 
@@ -179,7 +183,6 @@ def full_leaf(folder, split=False):
 if __name__ == "__main__":
     with TemporaryDirectory(prefix="rattlesql-update-demo-") as tmp:
         run(Path(tmp))
-    with TemporaryDirectory(prefix="rattlesql-full-leaf-") as tmp:
-        full_leaf(Path(tmp))
-    with TemporaryDirectory(prefix="rattlesql-split-") as tmp:
-        full_leaf(Path(tmp), split=True)
+    for jobs in (1100, 1400, 1699, 1700):
+        with TemporaryDirectory(prefix="rattlesql-full-leaf-") as tmp:
+            full_leaf(Path(tmp), jobs)

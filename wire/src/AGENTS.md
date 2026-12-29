@@ -11,8 +11,8 @@ Read the [parent guide](../AGENTS.md) and search for `wire::` in the reader befo
 - `midpoint` bounds a half-open interval. `local_payload` returns local bytes, excluding the four-byte
   overflow pointer. `overflow_stop` returns the exclusive end, never the size of the next chunk.
   Use it for both links and whole pages. Check [the traversal](../../src/tree.rt) when changing these conventions.
-- `index_partition` checks two 4 KiB leaf budgets and the parent. Supply slot bytes in both leaf sums and
-  omit the promoted record entirely. Pass its encoded length without its slot or link. Check test_redistribute.
+- `index_partition` and `index_triple` charge slots in every leaf sum. Exclude promoted records entirely.
+  Pass their lengths without slots or links. Include all other dividers at their new sizes. Run test_root_budget.
 - `index_append` checks the exact EOF offset in a nonempty 4 KiB image with room for one page.
   The caller checks page size, freelist and auto-vacuum separately. Run test_update_limit at 64 MiB.
 - `parameter_bytes` distinguishes an empty value at the buffer end from a bad range. Keep the exact

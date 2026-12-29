@@ -300,6 +300,38 @@ fn lower_bound(p: &[u8], slots: usize, cells: usize, inner: bool, target: i64) -
     Ok(low)
 }
 
+// A freelist trunk has no type byte. Even a live overflow page can
+// start with eight zero bytes. Account for every page before reuse.
+// The caller has already checked the sole index and marked its pages.
+pub(crate) fn check_ownership(db: &Snapshot, mut seen: std::collections::BTreeSet<u32>,
+                              mut tables: Vec<u32>) -> Check<()> {
+    let bad = "cannot verify free page";
+    for &n in &tables {
+        if !seen.insert(n) { return Err(bad); }
+    }
+    while let Some(n) = tables.pop() {
+        let p = TablePage::parse(db.page(n)?, n)?;
+        if p.inner {
+            for i in 0..=p.cells {
+                let child = p.child(i)?;
+                if child < 2 || child as usize > db.header.pages || !seen.insert(child) { return Err(bad); }
+                tables.push(child);
+            }
+        } else {
+            for i in 0..p.cells {
+                let cell = cell_at(&p.bytes, p.slots, p.cells, i)?;
+                let mut at = 0;
+                let len = varint(cell, &mut at)?;
+                varint(cell, &mut at)?;
+                if len > db.header.usable as u64 || wire::local_payload(db.header.usable, len as usize) != len as usize
+                    || at + len as usize > cell.len() { return Err(bad); }
+            }
+        }
+    }
+    if seen.len() != db.header.pages { return Err(bad); }
+    Ok(())
+}
+
 struct TablePage {
     bytes: Vec<u8>,
     cells: usize,

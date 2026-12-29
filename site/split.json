@@ -1,63 +1,203 @@
 {
-  "jobs": 1400,
-  "job": 2225,
-  "sqlitePages": 11,
-  "stops": [
+  "queues": [
     {
-      "step": "write-1",
-      "header": 12,
-      "pages": 11,
-      "recoveredPages": 11,
-      "priority": 7448
+      "jobs": 1400,
+      "job": 2225,
+      "beforePages": 11,
+      "sqlitePages": 11,
+      "stops": [
+        {
+          "step": "write-1",
+          "header": 11,
+          "pages": 11,
+          "recoveredPages": 11,
+          "priority": 7448
+        },
+        {
+          "step": "write-6",
+          "header": 11,
+          "pages": 11,
+          "recoveredPages": 11,
+          "priority": 7448
+        },
+        {
+          "step": "write-7",
+          "header": 11,
+          "pages": 11,
+          "recoveredPages": 11,
+          "priority": 7448
+        },
+        {
+          "step": "write-8",
+          "header": 11,
+          "pages": 11,
+          "recoveredPages": 11,
+          "priority": 7448
+        },
+        {
+          "step": "write-9",
+          "header": 11,
+          "pages": 11,
+          "recoveredPages": 11,
+          "priority": 7448
+        },
+        {
+          "step": "write-10",
+          "header": 11,
+          "pages": 11,
+          "recoveredPages": 11,
+          "priority": 7448
+        },
+        {
+          "step": "synced",
+          "header": 11,
+          "pages": 11,
+          "recoveredPages": 11,
+          "priority": 7448
+        },
+        {
+          "step": "commit",
+          "header": 11,
+          "pages": 11,
+          "recoveredPages": 11,
+          "priority": 3773
+        }
+      ]
     },
     {
-      "step": "write-6",
-      "header": 12,
-      "pages": 11,
-      "recoveredPages": 11,
-      "priority": 7448
+      "jobs": 1699,
+      "job": 2634,
+      "beforePages": 13,
+      "sqlitePages": 13,
+      "stops": [
+        {
+          "step": "write-1",
+          "header": 13,
+          "pages": 13,
+          "recoveredPages": 13,
+          "priority": 8675
+        },
+        {
+          "step": "write-7",
+          "header": 13,
+          "pages": 13,
+          "recoveredPages": 13,
+          "priority": 8675
+        },
+        {
+          "step": "write-8",
+          "header": 13,
+          "pages": 13,
+          "recoveredPages": 13,
+          "priority": 8675
+        },
+        {
+          "step": "write-9",
+          "header": 13,
+          "pages": 13,
+          "recoveredPages": 13,
+          "priority": 8675
+        },
+        {
+          "step": "write-10",
+          "header": 13,
+          "pages": 13,
+          "recoveredPages": 13,
+          "priority": 8675
+        },
+        {
+          "step": "write-11",
+          "header": 13,
+          "pages": 13,
+          "recoveredPages": 13,
+          "priority": 8675
+        },
+        {
+          "step": "write-12",
+          "header": 13,
+          "pages": 13,
+          "recoveredPages": 13,
+          "priority": 8675
+        },
+        {
+          "step": "synced",
+          "header": 13,
+          "pages": 13,
+          "recoveredPages": 13,
+          "priority": 8675
+        },
+        {
+          "step": "commit",
+          "header": 13,
+          "pages": 13,
+          "recoveredPages": 13,
+          "priority": 3773
+        }
+      ]
     },
     {
-      "step": "write-7",
-      "header": 12,
-      "pages": 11,
-      "recoveredPages": 11,
-      "priority": 7448
-    },
-    {
-      "step": "write-8",
-      "header": 12,
-      "pages": 11,
-      "recoveredPages": 11,
-      "priority": 7448
-    },
-    {
-      "step": "write-10",
-      "header": 12,
-      "pages": 11,
-      "recoveredPages": 11,
-      "priority": 7448
-    },
-    {
-      "step": "write-12",
-      "header": 12,
-      "pages": 12,
-      "recoveredPages": 11,
-      "priority": 7448
-    },
-    {
-      "step": "synced",
-      "header": 12,
-      "pages": 12,
-      "recoveredPages": 11,
-      "priority": 7448
-    },
-    {
-      "step": "commit",
-      "header": 12,
-      "pages": 12,
-      "recoveredPages": 12,
-      "priority": 3773
+      "jobs": 1700,
+      "job": 2634,
+      "beforePages": 13,
+      "sqlitePages": 14,
+      "stops": [
+        {
+          "step": "write-1",
+          "header": 14,
+          "pages": 13,
+          "recoveredPages": 13,
+          "priority": 8675
+        },
+        {
+          "step": "write-7",
+          "header": 14,
+          "pages": 13,
+          "recoveredPages": 13,
+          "priority": 8675
+        },
+        {
+          "step": "write-8",
+          "header": 14,
+          "pages": 13,
+          "recoveredPages": 13,
+          "priority": 8675
+        },
+        {
+          "step": "write-9",
+          "header": 14,
+          "pages": 13,
+          "recoveredPages": 13,
+          "priority": 8675
+        },
+        {
+          "step": "write-12",
+          "header": 14,
+          "pages": 13,
+          "recoveredPages": 13,
+          "priority": 8675
+        },
+        {
+          "step": "write-14",
+          "header": 14,
+          "pages": 14,
+          "recoveredPages": 13,
+          "priority": 8675
+        },
+        {
+          "step": "synced",
+          "header": 14,
+          "pages": 14,
+          "recoveredPages": 13,
+          "priority": 8675
+        },
+        {
+          "step": "commit",
+          "header": 14,
+          "pages": 14,
+          "recoveredPages": 14,
+          "priority": 3773
+        }
+      ]
     }
   ]
 }

@@ -1,4 +1,4 @@
-"""Split a full three-leaf window, then let both writers use the new child."""
+"""Redistribute or split a three-leaf window, then let both writers edit it."""
 from contextlib import closing
 import json
 import sqlite3
@@ -13,6 +13,17 @@ import test_update as update
 
 BASE = 2**60
 PAGE = 4096
+WRITES = (1, 8, 9, 10, 11, 12, 13)
+
+
+def build_spare(path, direction="ASC"):
+    # The third leaf can take a key, but the fourth separator's donor
+    # is outside the first three children and must be written separately.
+    _, step = index.indexed_rows(path, direction, range(BASE, BASE+744), priority=BASE)
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("DELETE FROM tasks WHERE id=?", (BASE+400,))
+        db.commit()
+    return f"UPDATE tasks SET priority={BASE-409*step} WHERE id={BASE+742}"
 
 
 class SplitChain(update.UpdateCase):
@@ -28,7 +39,6 @@ class SplitChain(update.UpdateCase):
         self.assertEqual(unpack_from(">I", root, 8), (children[-1],))
         slots = unpack_from(f">{len(dividers)}H", root, 12)
         # Check the four-byte left links and both eight-byte integers.
-        # The old first separator now points to the appended page.
         for pos, left, row in zip(slots, children, dividers):
             self.assertEqual(unpack_from(">I4Bqq", root, pos),
                              (left, 19, 3, 6, 6, self.priority(row), BASE + row))
@@ -73,6 +83,80 @@ class SplitChain(update.UpdateCase):
             output = subprocess.check_output([crash.READER, self.path, *query], timeout=10)
             self.assertEqual([tuple(json.loads(line)) for line in output.splitlines()], expected)
         return expected
+
+    def check_spare(self, before, path, reference, torn=False):
+        if torn:
+            with closing(sqlite3.connect(path)) as db:
+                self.assertNotEqual(index.ordered(db, 'INDEXED BY "by priority"'),
+                                    index.ordered(db, "NOT INDEXED"))
+            return
+        after = path.read_bytes()
+        self.assertEqual(len(after), 14*PAGE)
+        self.assertEqual(after[:8*PAGE], reference[:8*PAGE])
+        self.assertEqual(after[13*PAGE:], before[13*PAGE:])
+        self.layout(after, (184, 370, 557, 741), (10, 11, 12, 13, 14), (185, 185, 185, 183, 1))
+        copy = self.root / "reference.db"
+        copy.write_bytes(reference)
+        self.assertEqual(self.scans(path), self.scans(copy))
+
+    def undo_spare(self, sql):
+        old = self.path.read_bytes()
+        partial = bytearray((self.root / self.direction / "transfer.db").read_bytes())
+        steps = batches.complete(self.root, "rollback", ["update", sql])
+        self.assertEqual(steps[6:14], [*(f"write-{n}" for n in WRITES), "synced"])
+        undo = ["recover-locked", "verified", *(f"undo-{n}" for n in WRITES),
+                "undo-synced", "undo-delete", "recovered"]
+        self.assertEqual(steps[14:], undo)
+        self.assertEqual(self.path.read_bytes(), old)
+        self.assertFalse(self.log.exists())
+        for cut in undo:
+            with self.subTest(rollback=cut):
+                folder = update.batches_copy(self.root, self.direction + "-" + cut)
+                batches.interrupt(folder, "rollback", ["update", sql], steps, cut)
+                path, log = folder / "transfer.db", folder / "transfer.db-journal"
+                image = path.read_bytes()
+                if cut.startswith("undo-") and cut.split("-")[1].isdigit():
+                    end = PAGE * int(cut.split("-")[1])
+                    partial[end-PAGE:end] = old[end-PAGE:end]
+                self.assertEqual(image, partial)
+                if cut in undo[:-2]:
+                    journal = log.read_bytes()
+                    update.check_journal(journal, old, WRITES)
+                    replay = crash.replay(crash.journal_frame(image, journal))
+                    self.assertEqual(replay.returncode, 0, replay.stderr)
+                    self.assertEqual(replay.stdout, old)
+                else:
+                    self.assertFalse(log.exists())
+                self.scans(path)
+                self.assertEqual(path.read_bytes(), old)
+
+    def test_spare(self):
+        for self.direction in ("ASC", "DESC"):
+            with self.subTest(direction=self.direction):
+                self.path.unlink(missing_ok=True)
+                sql = build_spare(self.path, self.direction)
+                self.step = 3 if self.direction == "ASC" else -3
+                self.layout(self.path.read_bytes(), (185, 371, 557, 742),
+                            (10, 11, 12, 13, 14), (185, 185, 184, 184, 1))
+                self.interrupt(self.direction, sql, index.TABLES, self.check_spare,
+                               recovered=self.scans, index_pages=5)
+                self.undo_spare(sql)
+
+                inode = self.path.stat().st_ino
+                steps = batches.complete(self.root, "commit", ["update", sql])
+                self.assertEqual(steps[6:-3], [f"write-{n}" for n in WRITES])
+                balanced = self.readers()
+                # SQLite takes the key back to the donor leaf. RattleSQL
+                # can move it to the first leaf again without growing.
+                with closing(sqlite3.connect(self.path)) as db:
+                    self.assertEqual(db.execute(self.move(742, 605)).rowcount, 1)
+                    db.commit()
+                middle = self.readers()
+                self.assertEqual([k for p, k in middle if p == self.priority(605)], [BASE+605, BASE+742])
+                batches.complete(self.root, "commit", ["update", sql])
+                self.assertEqual(self.readers(), balanced)
+                self.assertEqual(self.path.stat().st_ino, inode)
+                self.assertEqual(self.path.stat().st_size, 14*PAGE)
 
     def test_fourth_separator(self):
         # Turso's balance_non_root takes the first three children for a

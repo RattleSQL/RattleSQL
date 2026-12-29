@@ -58,6 +58,18 @@ def leaf_start(image, marker):
     return image.index(marker) // 4096 * 4096
 
 
+def check_journal(log, old, saved):
+    # Only pre-existing pages belong in the rollback journal. Compare
+    # every byte of each original page before letting SQLite recover.
+    crash.require(len(log) == 4096 + 4104*len(saved), "wrong journal length")
+    crash.require(int.from_bytes(log[8:12], "big") == len(saved), "wrong record count")
+    crash.require(int.from_bytes(log[16:20], "big") * 4096 == len(old), "wrong original length")
+    for j, page in enumerate(saved):
+        at = 4096 + 4104*j
+        record = page.to_bytes(4, "big") + old[4096*(page-1):4096*page]
+        crash.require(log[at:at+4100] == record, f"wrong undo record for page {page}")
+
+
 class UpdateCase(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory(prefix="rattlesql-update-")
@@ -138,22 +150,25 @@ class UpdateCase(unittest.TestCase):
         self.assertEqual(steps[:6], ["ready", "locked", "draft", "records", "published", "armed"])
         self.assertEqual(steps[-3:], ["synced", "commit", "durable"])
         self.assertEqual(len(steps), 11 + (index_pages if index_check else 0))
+        writes = [1 + i//4096 for i in range(0, len(new), 4096) if old[i:i+4096] != new[i:i+4096]]
+        self.assertEqual(steps[6:-3], [f"write-{n}" for n in writes])
+        saved = [n for n in writes if n*4096 <= len(old)]
+        partial = bytearray(old)
         states = set()
         for cut in steps:
             with self.subTest(cut=cut):
                 folder = batches_copy(self.root, label + "-" + cut)
-                with crash.child(folder, "commit", "update", sql) as process:
-                    for step in steps:
-                        crash.step(process, step)
-                        if step == cut:
-                            crash.kill(process)
-                            break
-                        crash.resume(process)
+                batches.interrupt(folder, "commit", ["update", sql], steps, cut)
+                if cut.startswith("write-"):
+                    end = 4096 * int(cut.split("-")[1])
+                    partial[end-4096:end] = new[end-4096:end]
+                image = (folder / "transfer.db").read_bytes()
+                self.assertEqual(image, partial)
                 # Capture the pair before SQLite opens it and removes the journal.
                 # The pipe gets neither the UPDATE nor the original database.
                 if cut in steps[2:-2]:
-                    image = (folder / "transfer.db").read_bytes()
                     log = (folder / "transfer.db-journal").read_bytes()
+                    check_journal(log, old, saved)
                     replay = crash.replay(crash.journal_frame(image, log))
                     if cut in ("draft", "records"):
                         self.assertEqual(image, old)

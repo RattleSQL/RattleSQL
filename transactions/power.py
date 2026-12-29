@@ -13,7 +13,9 @@ import batches
 import crash
 import shrink
 import sql_crash
+import test_index_reuse
 import test_index_update
+import test_split_chain
 
 SECTOR = 4096
 
@@ -65,7 +67,7 @@ def outcomes(frames, undo):
     final = frames["durable"].db
     draft = frames["records"].log
     hot = frames["armed"].log
-    crash.require(len(hot) in (16408, 20512, 24616) and hot[1:] == draft[1:] and draft[0] == 0, "bad activation")
+    crash.require(len(hot) in (16408, 20512, 24616, 28720, 32824) and hot[1:] == draft[1:] and draft[0] == 0, "bad activation")
     crash.require(start != final and frames["synced"] == Image(final, hot), "missing database sync")
     for name, snapshot in frames.items():
         step = name.split()[0]
@@ -238,15 +240,25 @@ def resize(shrinking, split=False):
         return counts, len(seen)
 
 
-def split_frames(root):
+def update_frames(root, kind="split"):
     path = root / "transfer.db"
-    sql = test_index_update.build_split(path)
+    if kind == "reuse":
+        sql = test_index_reuse.build_reuse(path)
+        saved = writes = test_index_reuse.PAGES
+    elif kind == "three leaves":
+        sql = test_split_chain.build_spare(path)
+        saved = writes = test_split_chain.WRITES
+    else:
+        sql = test_index_update.build_split(path)
+        saved = (1, 4, 7, 8, 9)
+        writes = (*saved, 10)
     args = ["update", sql]
-    saved = (1, 4, 7, 8, 9)
     steps = ["ready", "locked", "draft", "records", "published", "armed",
-             *(f"write-{n}" for n in saved), "write-10", "synced"]
-    restore = ["recover-locked", "verified", *(f"undo-{n}" for n in saved),
-               "undo-size", "undo-synced", "undo-delete", "recovered"]
+             *(f"write-{n}" for n in writes), "synced"]
+    restore = ["recover-locked", "verified", *(f"undo-{n}" for n in saved)]
+    if kind == "split":
+        restore.append("undo-size")
+    restore.extend(["undo-synced", "undo-delete", "recovered"])
     # An UPDATE has no restart receipt. Capture a real explicit rollback,
     # then commit on the restored file. Use the rollback capture through
     # sync so the journal keeps its original random seed throughout undo.
@@ -257,17 +269,26 @@ def split_frames(root):
     frames = {step: rollback[step] for step in steps}
     frames.update(commit=commit["commit"], durable=commit["durable"])
     start, final = frames["ready"].db, frames["durable"].db
-    crash.require((len(start), len(final)) == (9 * SECTOR, 10 * SECTOR), "expected a 9-to-10 split")
-    crash.require(rollback["undo-9"].db == start + final[-SECTOR:], "missing untrimmed tail")
-    crash.require(rollback["undo-size"].db == start and rollback["recovered"] == Image(start, None),
-                  "rollback did not restore original bytes")
+    crash.require(len(frames["armed"].log) == SECTOR + len(saved) * (SECTOR + 8), "wrong journal size")
+    if kind == "reuse":
+        crash.require(len(start) == len(final) == 10 * SECTOR, "unexpected growth")
+        crash.require(start[32:40] != final[32:40] == bytes(8), "trunk not claimed")
+        crash.require(rollback["undo-10"].db == start, "trunk not restored")
+    elif kind == "three leaves":
+        crash.require(len(start) == len(final) == 14 * SECTOR, "unexpected growth")
+        crash.require(rollback["undo-13"].db == start, "missing donor undo")
+    else:
+        crash.require((len(start), len(final)) == (9 * SECTOR, 10 * SECTOR), "expected a 9-to-10 split")
+        crash.require(rollback["undo-9"].db == start + final[-SECTOR:], "missing untrimmed tail")
+        crash.require(rollback["undo-size"].db == start, "missing truncation")
+    crash.require(rollback["recovered"] == Image(start, None), "rollback did not restore original bytes")
     return sql, frames, {step: rollback[step] for step in restore}
 
 
-def update_split():
+def update_index(kind):
     with TemporaryDirectory(prefix="rattlesql-update-power-") as tmp:
         root = Path(tmp)
-        sql, frames, undo = split_frames(root)
+        sql, frames, undo = update_frames(root, kind)
         start, final = frames["ready"].db, frames["durable"].db
         reference = root / "reference.db"
         reference.write_bytes(start)
@@ -282,7 +303,7 @@ def update_split():
             folder = root / str(i)
             materialize(folder, image)
             try:
-                crash.require(prediction(frames, cut, image) == expected, "wrong split prediction")
+                crash.require(prediction(frames, cut, image) == expected, "wrong UPDATE prediction")
                 # Only a published journal has an independent byte replay.
                 # SQLite alone opens and recovers the actual file pair.
                 if image.log == frames["armed"].log:
@@ -299,10 +320,12 @@ def update_split():
                     crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "bad index")
                 crash.require(path.read_bytes() == expected, "wrong recovered bytes or length")
             except Exception as exc:
-                raise AssertionError(f"UPDATE split case {i}, after {cut}") from exc
+                raise AssertionError(f"UPDATE case {i}, after {cut}") from exc
             counts[cut] += 1
             seen.add(image)
-        crash.require((sum(counts.values()), len(counts), len(seen), replays) == (432, 26, 227, 292),
+        totals = {"split": (432, 26, 227, 292), "three leaves": (1040, 28, 643, 516),
+                  "reuse": (528, 26, 323, 260)}[kind]
+        crash.require((sum(counts.values()), len(counts), len(seen), replays) == totals,
                       (counts, len(seen), replays))
         return counts, len(seen), replays
 
@@ -310,7 +333,7 @@ def update_split():
 def broken_split(checked, broken):
     with TemporaryDirectory(prefix="rattlesql-bad-split-") as tmp:
         root = Path(tmp)
-        _, frames, _ = split_frames(root)
+        _, frames, _ = update_frames(root)
         start, final = frames["ready"].db, frames["durable"].db
         # Length and the first nine pages reached disk, but page ten did
         # not. Early journal deletion exposes a zero-filled index child.
@@ -336,6 +359,28 @@ def broken_split(checked, broken):
                 print(f"{name:7} model   {len(result)//SECTOR} pages · job -2 priority {priority} · {status}")
 
 
+def broken_balance(checked, broken):
+    with TemporaryDirectory(prefix="rattlesql-bad-balance-") as tmp:
+        root = Path(tmp)
+        _, frames, _ = update_frames(root, "three leaves")
+        start, final = frames["ready"].db, frames["durable"].db
+        # The table reached storage. Every index page is still old.
+        dirty = frames["write-8"].db
+        crash.require(dirty in database_images(start, final), "unreachable balance witness")
+        for binary, name, expected in ((checked, "checked", start), (broken, "broken", dirty)):
+            result = predict(binary, start, final, dirty, False, True)
+            crash.require(result == expected, "unexpected balance witness")
+            path = root / (name + ".db")
+            path.write_bytes(result)
+            with closing(sqlite3.connect(path)) as db:
+                def priority(hint):
+                    return next(p for p, k in test_index_update.ordered(db, hint) if k == test_split_chain.BASE+742)
+                table = priority("NOT INDEXED")
+                index = priority('INDEXED BY "by priority"')
+                crash.require((table == index) == (name == "checked"), "unexpected priority comparison")
+                print(f"{name:7} model   job {test_split_chain.BASE+742} · table {table} · index {index}")
+
+
 def broken_order(checked, broken):
     with TemporaryDirectory(prefix="rattlesql-bad-order-") as tmp:
         root = Path(tmp)
@@ -355,6 +400,7 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["--contrast"]:
         broken_order(*sys.argv[2:])
         broken_split(*sys.argv[2:])
+        broken_balance(*sys.argv[2:])
         raise SystemExit(0)
     counts, distinct = exercise()
     print(f"SQLite {sqlite3.sqlite_version} · model with {SECTOR}-byte atomic sectors")
@@ -365,7 +411,8 @@ if __name__ == "__main__":
         print(f"{name}: {sum(cases.values())} cases at {len(cases)} boundaries · {states} distinct disk images")
     print("Typed batches and receipts also recovered every SQL index split and collapse image.")
     print("Both engines matched the byte model. Every transfer kept 100 credits.")
-    cases, states, replays = update_split()
-    print(f"UPDATE split: {sum(cases.values())} cases at {len(cases)} boundaries · {states} distinct disk images")
-    print(f"SQLite recovery matched the byte model. RattleSQL replayed {replays} published journals in memory.")
+    for kind in ("split", "three leaves", "reuse"):
+        cases, states, replays = update_index(kind)
+        print(f"UPDATE {kind}: {sum(cases.values())} cases at {len(cases)} boundaries · {states} distinct disk images")
+        print(f"SQLite recovery matched the byte model. RattleSQL replayed {replays} published journals in memory.")
     print("Control: omit the database sync before unlink and just 60 credits survive.")

@@ -149,10 +149,10 @@ class CrossIndex(update.UpdateCase):
                 self.assertTrue({3, 4} <= writes <= {3, 4, 5, 6}, writes)
 
     def test_split_replay(self):
-        replay.check(replay.record(self.root, split=True))
-
-    def test_split_replay(self):
-        replay.check(replay.record(self.root, split=True))
+        data = replay.record(self.root, split=True)
+        self.assertEqual([(q["jobs"], q["beforePages"], q["sqlitePages"], len(q["stops"]))
+                          for q in data["queues"]], [(1400, 11, 11, 8), (1699, 13, 13, 9), (1700, 13, 14, 8)])
+        replay.check(data)
 
     def test_queue_replay(self):
         replay.check(replay.record(self.root))

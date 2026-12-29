@@ -2,10 +2,11 @@
 
 - For [one indexed update](update.rt), compare every key and signed rowid with the table, including
   one real entry per root separator. DESC reverses only the column. Preserve the root on an ordinary crossing.
-  For distant root edits remove the predecessor from its old leaf exactly once, even when that leaf
-  also absorbs a key. Charge both changed dividers to the parent. A split keeps the old left link and
-  redirects the next link or the rightmost pointer. Test both directions and the one-byte root miss in
-  [test_index_update.py](../transactions/test_index_update.py) and [test_index_cross.py](../transactions/test_index_cross.py).
+  After pairs, try three children around the destination. Charge both promotions and any outside
+  replacement to the root. Remove the donor exactly once. Test both directions and the one-byte
+  miss in [test_index_update.py](../transactions/test_index_update.py). Keep the old left link on split.
+  A zero prefix can belong to a live overflow page. Account for every page before reusing a trunk.
+  Test a forged link and a stale tail in [test_index_reuse.py](../transactions/test_index_reuse.py).
 - Keep bound text and BLOB bytes owned by the statement. Compare only within a storage class under
   BINARY collation. Check index collation too. Reuse each spilled probe across both boundaries and
   output without weakening the repeated-page guard. Run `make bindings-test bindings-indexes`.

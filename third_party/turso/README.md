@@ -48,18 +48,22 @@ outside RattleSQL packages.
 * [balance_non_root](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4230-L4440)
   gathers siblings with the intervening index record, removes its child pointer and accounts for slots
   as the divider moves. The upstream state machine also operates a pager and allocates pages.
-  [Our planner](../../src/update.rt) applies that algorithm to two leaves in memory. It tries each
-  divider position, choosing the closest feasible one to preserve untouched children. The existing
+  [Our planner](../../src/update.rt) tries pairs first, then takes Turso's three siblings at the
+  left edge, right edge or around the target. It uses prefix sums in memory to find two promotions
+  with the least combined movement that also leave room in the parent. The existing
   [commit path](../../transactions/src/update.rt) owns the journal. The [page-count regression](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/btree-interior-divider-page-size.sqltest#L3-L24)
   becomes a [4 KiB integer index](../../transactions/test_index_update.py) with an exact fit and a one-byte miss.
-* When the pair cannot fit, Turso [allocates through the pager](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4618-L4639),
+* To split a leaf, Turso [allocates through the pager](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4618-L4639),
   [fixes the right link](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4710-L4734)
   and [attaches the left page to the new divider](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4819-L4849).
-  [Our split](../../src/update.rt) keeps the old leaf on the left and appends a new right leaf.
-  It chooses the feasible pivot nearest the midpoint. Trying just one neighbor at a time
-  can [cost a page](../../docs/transactions.md#when-the-index-grows) when a larger group has space.
-  The [full-width test](../../transactions/test_split_chain.py) also overfills Turso's
+  [Our split](../../src/update.rt) keeps the old leaf on the left and takes the feasible pivot
+  nearest the midpoint. The [full-width test](../../transactions/test_split_chain.py) overfills Turso's
   [three-child window](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L3860-L3890) by one slot.
+* The [empty trunk branch](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/pager.rs#L6126-L6179)
+  removes the freelist head and decrements the count. Our in-memory planner accepts only a sole
+  empty trunk after checking ownership across the file. The [stale payload regression](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L15500-L15531)
+  fills an old page with 0xAB. [Our test](../../transactions/test_index_reuse.py) reuses it as an
+  index leaf and checks that undo restores even the unused bytes.
 * [Turso's coverage check](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L9214-L9254)
   counts every gap between disjoint spans. [check_space](../../src/tree.rt) uses a bitmap for the same total.
   In test_adjacent_fragments, SQLite leaves two adjacent two-byte gaps in both the table and the index.

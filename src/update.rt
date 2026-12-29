@@ -8,7 +8,7 @@ use crate::format::{be16, be32};
 
 // File offset and either an in-place edit or complete cells in key order.
 pub enum Patch {
-    Bytes(usize, Vec<u8>, Vec<(usize, Vec<u8>)>), // changed secondary index pages
+    Bytes(usize, Vec<u8>, Vec<(usize, Vec<u8>)>), // changed index pages and any freelist header
     Leaf(usize, Vec<Vec<u8>>),
 }
 
@@ -133,6 +133,43 @@ fn partition(cells: &[Vec<u8>], other: usize, original: usize) -> Option<usize> 
     best
 }
 
+// Turso balance_non_root takes the first three siblings at the left
+// edge, the last three at the right and one on each side otherwise.
+// Caller has at least two dividers. See third_party/turso/README.md.
+fn first_divider(dest: usize, last: usize) -> usize {
+    if dest == 0 { 0 } else if dest == last { last - 2 } else { dest - 1 }
+}
+
+// Prefix sums include the two-byte slots. Skip both promoted cells in
+// the leaf totals. Unlike a greedy fill, trying the feasible boundaries
+// also finds smaller dividers when the parent is almost full.
+fn triple(cells: &[Vec<u8>], other: usize, first: usize, second: usize) -> Option<(usize, usize)> {
+    let n = cells.len();
+    if n < 5 { return None; }
+    let mut bytes = vec![0];
+    for (i, cell) in cells.iter().enumerate() { bytes.push(bytes[i] + 2 + cell.len()); }
+    // The rightmost child puts a lower bound on the second divider.
+    let mut start = 3;
+    while start < n-1 && bytes[n] - bytes[start+1] > 4088 { start += 1; }
+    let mut best = None;
+    let mut distance = usize::MAX;
+    for a in 1..n-3 {
+        if bytes[a] > 4088 { break; }
+        for b in start.max(a+2)..n-1 {
+            let middle = bytes[b] - bytes[a+1];
+            if middle > 4088 { break; }
+            let delta = a.abs_diff(first) + b.abs_diff(second);
+            if delta < distance && wire::index_triple(bytes[a], middle, bytes[n] - bytes[b+1],
+                                                       other, cells[a].len(), cells[b].len()) {
+                best = Some((a, b));
+                if delta == 0 { return best; }
+                distance = delta;
+            }
+        }
+    }
+    best
+}
+
 struct IndexPlan<'a> {
     root: u32,
     descending: bool,
@@ -154,41 +191,84 @@ impl IndexPlan<'_> {
         Ok(cells)
     }
 
-    // Collect two children and the intervening record in index order.
-    // Child pointers belong to slots in the parent, never to leaf records.
-    fn balance(&self, j: usize, remove: usize, new: Key) -> Check<Option<Changes>> {
-        let left = &self.leaves[j];
-        let right = &self.leaves[j+1];
-        let mut pair = self.keys[left.start..right.end].to_vec();
-        // When the old key was in the root, remove can be its predecessor.
-        if left.start <= remove && remove < right.end { pair.remove(remove - left.start); }
-        pair.push(new);
-        pair.sort_unstable_by(|a, b| compare(a, b, self.descending));
-        let cells = encode(&pair, self.entry)?;
-
+    // Collect two or three children and the intervening records in
+    // index order. Child pointers belong to parent slots, not leaf records.
+    fn balance(&self, j: usize, count: usize, remove: usize, new: Key) -> Check<Option<Changes>> {
+        let group = &self.leaves[j..j+count];
+        let start = group[0].start;
+        let end = group[count-1].end;
+        let mut keys = self.keys[start..end].to_vec();
+        // A replacement in the parent may come from this same group.
+        if start <= remove && remove < end { keys.remove(remove - start); }
+        keys.push(new);
+        keys.sort_unstable_by(|a, b| compare(a, b, self.descending));
+        let cells = encode(&keys, self.entry)?;
         let mut parent = self.parent()?;
-        let other = cost(&parent) - 2 - parent[j].len();
-        parent[j].truncate(4);
-        let Some(pivot) = partition(&cells, other, left.end - left.start) else { return Ok(None); };
-        parent[j].extend_from_slice(&cells[pivot]);
+        let other = cost(&parent) - cost(&parent[j..j+count-1]);
+        let first = group[0].end - start;
+        let pivots = if count == 2 {
+            let Some(a) = partition(&cells, other, first) else { return Ok(None); };
+            vec![a]
+        } else {
+            let Some((a, b)) = triple(&cells, other, first, group[1].end - start) else { return Ok(None); };
+            vec![a, b]
+        };
+        for (i, &pivot) in pivots.iter().enumerate() {
+            parent[j+i].truncate(4);
+            parent[j+i].extend_from_slice(&cells[pivot]);
+        }
         let last = self.leaves[self.dividers.len()].page;
         let mut changed = vec![(offset(self.root), (self.pack)(&parent, Some(last))?)];
-        // An exchange with the parent may leave the other child untouched.
-        if pair[..pivot] != self.keys[left.start..left.end] {
-            changed.push((offset(left.page), (self.pack)(&cells[..pivot], None)?));
-        }
-        if pair[pivot+1..] != self.keys[right.start..right.end] {
-            changed.push((offset(right.page), (self.pack)(&cells[pivot+1..], None)?));
+        let mut lo = 0;
+        for (i, leaf) in group.iter().enumerate() {
+            let hi = if i < pivots.len() { pivots[i] } else { cells.len() };
+            if keys[lo..hi] != self.keys[leaf.start..leaf.end] {
+                changed.push((offset(leaf.page), (self.pack)(&cells[lo..hi], None)?));
+            }
+            lo = hi + 1;
         }
         Ok(Some(changed))
     }
 
+    // Port the empty-trunk branch of Turso's pager. No pointer maps
+    // or chained freelists. Journal the old trunk like any other page.
+    fn allocate(&self, database: &Database, changed: &mut Changes) -> Check<u32> {
+        let db = &database.db;
+        let mut header = db.page(1)?;
+        let head = be32(&header, 32);
+        let count = be32(&header, 36);
+        if be32(&header, 52) != 0 || be32(&header, 64) != 0 || count > 1 {
+            return Err("index split needs at most one free page and no auto-vacuum");
+        }
+        if count == 0 && head == 0 {
+            if db.header.pages >= u32::MAX as usize { return Err("invalid index page number"); }
+            return Ok((db.header.pages + 1) as u32);
+        }
+        if count != 1 || head < 2 || head as usize > db.header.pages || db.page(head)?[..8] != [0; 8] {
+            return Err("invalid freelist trunk");
+        }
+        let bad = "cannot verify free page";
+        let mut seen = std::collections::BTreeSet::new();
+        seen.insert(self.root);
+        for leaf in self.leaves { seen.insert(leaf.page); }
+        if !seen.insert(head) { return Err(bad); }
+        let mut tables = vec![1];
+        let mut index = false;
+        for row in &database.schema {
+            let [Value::Text(kind), _, _, Value::Integer(root), _] = &row.fields[..] else { return Err(bad); };
+            if kind == "index" && !index && *root == self.root as i64 { index = true; }
+            else if kind == "table" && *root >= 2 && *root <= db.header.pages as i64 { tables.push(*root as u32); }
+            else { return Err(bad); }
+        }
+        tree::check_ownership(db, seen, tables)?;
+        header[32..40].fill(0);
+        changed.push((0, header));
+        Ok(head)
+    }
+
     // Turso balance_non_root installs the right link and then inserts the
-    // separator with the left page number. Here we can grow the file only
-    // at EOF. The old leaf stays on the left, even for a descending index.
-    fn split(&self, dest: usize, cells: &[Vec<u8>], pages: usize) -> Check<Changes> {
-        if pages >= u32::MAX as usize { return Err("invalid index page number"); }
-        let added = (pages + 1) as u32;
+    // separator with the left page number. The old leaf stays on the left.
+    fn split(&self, dest: usize, cells: &[Vec<u8>], added: u32) -> Check<Changes> {
         let mut parent = self.parent()?;
         let pivot = partition(cells, cost(&parent), cells.len() / 2)
             .ok_or("the index move would split the root")?;
@@ -217,9 +297,10 @@ fn cost(cells: &[Vec<u8>]) -> usize {
 // An interior key is a real row between its two children. Count it once
 // and check it against the table, even if the edit touches neither child.
 fn move_key(
-    db: &crate::pager::Snapshot, root: u32, slot: usize, index: (u32, bool),
+    database: &Database, root: u32, slot: usize, index: (u32, bool),
     id: i64, value: i64, entry: Entry, pack: Pack,
 ) -> Check<Changes> {
+    let db = &database.db;
     let (page, descending) = index;
     if db.header.usable != 4096 { return Err("need 4096-byte index pages"); }
     if be32(&db.page(1)?, 44) != 4 { return Err("need schema format 4"); }
@@ -292,7 +373,7 @@ fn move_key(
         }
         if dest == j || dest == j+1 {
             let plan = IndexPlan { root: page, descending, leaves: &leaves, keys: &keys, dividers: &dividers, entry, pack };
-            if let Some(changed) = plan.balance(j, i, new)? { return Ok(changed); }
+            if let Some(changed) = plan.balance(j, 2, i, new)? { return Ok(changed); }
         }
         // Adapt Turso's interior deletion (MIT, see third_party/turso).
         // Promote the predecessor, or the successor if the left child
@@ -339,20 +420,23 @@ fn move_key(
         }
         return Ok(changed);
     }
-    // Try the side towards the source first. Include its deletion just
-    // once, inside the pair when adjacent and separately otherwise.
+    // Try pairs towards the source first, then Turso's three-child
+    // window before allocating. Apply a separate deletion only when
+    // the donor is outside the chosen group.
     let mut neighbors = Vec::new();
-    if dest > 0 { neighbors.push(dest-1); }
-    if dest < dividers.len() { neighbors.push(dest); }
+    if dest > 0 { neighbors.push((dest-1, 2)); }
+    if dest < dividers.len() { neighbors.push((dest, 2)); }
     if source > dest { neighbors.reverse(); }
-    for j in neighbors {
-        if let Some(mut changed) = plan.balance(j, remove, new)? {
-            if source != j && source != j+1 { changed.push(removed); }
+    if dividers.len() >= 2 { neighbors.push((first_divider(dest, dividers.len()), 3)); }
+    for (j, count) in neighbors {
+        if let Some(mut changed) = plan.balance(j, count, remove, new)? {
+            if source < j || source >= j+count { changed.push(removed); }
             return Ok(changed);
         }
     }
     let mut changed = vec![removed];
-    changed.extend(plan.split(dest, &cells, db.header.pages)?);
+    let added = plan.allocate(database, &mut changed)?;
+    changed.extend(plan.split(dest, &cells, added)?);
     Ok(changed)
 }
 
@@ -420,7 +504,7 @@ impl Database {
                 if width(*n) != place.width { return Err("the new value has a different size"); }
                 let secondary = if let Some(key) = index {
                     place.cells()?;
-                    move_key(&self.db, root, col.stored, key, ask.id, *n, entry, pack)?
+                    move_key(self, root, col.stored, key, ask.id, *n, entry, pack)?
                 } else { Vec::new() };
                 Ok(if place.width == 0 {
                     Patch::Bytes(place.start + place.tag_at, vec![8 + *n as u8], secondary)

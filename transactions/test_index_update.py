@@ -305,7 +305,7 @@ class IndexUpdate(update.UpdateCase):
         records = [data[a:a+5+data[a+4]] for a in cells]
         return (*records, data[self.parent+8:self.parent+12])
 
-    def remote(self, count, *, slots, leaves):
+    def remote(self, count, *, slots, leaves, successors=()):
         def check(before, path, reference, torn=False):
             self.check_scans(path, torn)
             if torn:
@@ -315,60 +315,109 @@ class IndexUpdate(update.UpdateCase):
             bases = [(int.from_bytes(c[:4], "big") - 1) * 4096 for c in expected]
             self.assertEqual(pages, {self.parent} | {bases[i] for i in leaves})
             for i in slots:
-                # Turso's predecessor keeps its left link and takes the
-                # record at the last logical slot, regardless of byte order.
-                n, = unpack_from(">H", before, bases[i]+3)
-                offset, = unpack_from(">H", before, bases[i]+8+2*(n-1))
-                at = bases[i] + offset
+                # Keep the left link. Take the predecessor or successor
+                # from the logical slot, regardless of byte order.
+                right = i in successors
+                base = bases[i+1] if right else bases[i]
+                n, = unpack_from(">H", before, base+3)
+                slot = 0 if right else n-1
+                offset, = unpack_from(">H", before, base+8+2*slot)
+                at = base + offset
                 expected[i] = expected[i][:4] + before[at:at+1+before[at]]
             self.assertEqual(self.root_cells(after, count), tuple(expected))
         return check
 
     def test_remote_redistribute(self):
+        # With no gap in the middle, redistribute the first three leaves.
+        # The third also donates the new last divider. No append is needed.
+        for direction in ("ASC", "DESC"):
+            for spare in (True, False):
+                with self.subTest(direction=direction, spare=spare):
+                    self.path.unlink(missing_ok=True)
+                    sql = build_remote(self.path, direction, spare=spare)
+                    self.parent = 7*4096
+                    slots = (0, 2) if spare else (0, 1, 2)
+                    check = self.remote(3, slots=slots, leaves=(0, 1, 2))
+                    self.interrupt(f"{direction}-{spare}", sql, TABLES, check,
+                                   recovered=self.check_scans, index_pages=4)
+
+    def test_right_window(self):
+        # Four full leaves. Moving from the second to the fourth must
+        # take the last three children, promoting two successors.
         for direction in ("ASC", "DESC"):
             with self.subTest(direction=direction):
                 self.path.unlink(missing_ok=True)
-                sql = build_remote(self.path, direction)
-                self.parent = 7*4096
-                check = self.remote(3, slots=(0, 2), leaves=(0, 1, 2))
+                self.parent, step = indexed_rows(self.path, direction, range(1000, 2635), priority=5000)
+                sql = f"UPDATE tasks SET priority={5000 + (1635-409)*step} WHERE id=1450"
+                check = self.remote(3, slots=(1, 2), leaves=(1, 2, 3), successors=(1, 2))
                 self.interrupt(direction, sql, TABLES, check, recovered=self.check_scans, index_pages=4)
+
+    def test_middle_window(self):
+        # The middle of five leaves has 227 * 18 bytes. An incoming
+        # 22-byte entry needs 20 more. Each neighbor can accept only
+        # one 18-byte divider, so both ends of the middle must move.
+        for direction in ("ASC", "DESC"):
+            for outside in (False, True):
+                with self.subTest(direction=direction, outside=outside):
+                    self.path.unlink(missing_ok=True)
+                    ids = list(range(2**30, 2**30 + 1068))
+                    if outside:
+                        ids[926] = 2**60  # source on the fifth leaf
+                    else:
+                        ids[228], ids[229] = 2**60, 2  # second leaf uses exactly 4088 bytes
+                    self.parent, step = indexed_rows(self.path, direction, ids, priority=2**60)
+                    if outside:
+                        with closing(sqlite3.connect(self.path)) as db:
+                            db.execute("DELETE FROM tasks WHERE id=?", (ids[243],))
+                            db.commit()
+                    sql = f"UPDATE tasks SET priority={2**60 + (469-409)*step} WHERE id={2**60}"
+                    leaves = (1, 2, 3, 4) if outside else (1, 2, 3)
+                    check = self.remote(4, slots=(1, 2), leaves=leaves, successors=(1,))
+                    self.interrupt(f"{direction}-{outside}", sql, TABLES, check,
+                                   recovered=self.check_scans, index_pages=1+len(leaves))
 
     def test_root_budget(self):
         # An eight-byte priority and four-byte rowid cost 18 bytes in a
-        # leaf. SQLite promotes every 228th row. Two promoted rowids use
-        # three bytes each and both replacements need four. Size unrelated
-        # dividers to leave exactly two free bytes, then only one.
-        for miss in (False, True):
-            with self.subTest(miss=miss):
-                widths = {0: 3, 2: 3, 3: 8, 4: 8, 5: 8, 6: 8 if miss else 6, 7: 3 if miss else 4}
+        # leaf. SQLite promotes every 228th row. Every replacement
+        # grows from a three-byte rowid to four. Leave exactly enough
+        # room for two or three replacements, then one byte too little.
+        for slots in ((0, 2), (0, 1, 2)):
+            for miss in (False, True):
+                with self.subTest(slots=slots, miss=miss):
+                    self.root_budget(slots, miss)
 
-                def key(n):
-                    width = widths.get(n//228, 4) if n%228 == 227 else 4
-                    return (1 << (8*width - 2)) + n
+    def root_budget(self, slots, miss):
+        widths = {3: 8, 4: 8, 5: 8, 6: 8 if miss else 6, 7: 3 if miss else 4}
+        widths.update(dict.fromkeys(slots, 3))
 
-                self.path.unlink(missing_ok=True)
-                update.build(self.path, DDL)
-                with closing(sqlite3.connect(self.path)) as db:
-                    db.executemany("INSERT INTO tasks VALUES (?,?,NULL)",
-                                   ((key(n), 2**60+n) for n in range(228*185+100)))
-                    db.execute('CREATE INDEX "by priority" ON tasks(priority)')
-                    db.execute("DELETE FROM tasks WHERE id=?", (key(230),))
-                    db.commit()
-                    page, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='by priority'").fetchone()
-                self.parent = (page-1)*4096
-                before = self.path.read_bytes()
-                cells = self.root_cells(before, 185)[:-1]
-                self.assertEqual(4084 - sum(2 + len(c) for c in cells), 1 if miss else 2)
-                sql = f"UPDATE tasks SET priority={2**60-1} WHERE id={key(683)}"
-                if miss:
-                    self.refuse(sql, "the index move would split the root")
-                    continue
-                reference = self.sqlite_does(sql)
-                batches.complete(self.root, "commit", ["update", sql])
-                check = self.remote(185, slots=(0, 2), leaves=(0, 1, 2))
-                check(before, self.path, reference)
-                cells = self.root_cells(self.path.read_bytes(), 185)[:-1]
-                self.assertEqual(sum(2 + len(c) for c in cells), 4084)
+        def key(n):
+            width = widths.get(n//228, 4) if n%228 == 227 else 4
+            return (1 << (8*width - 2)) + n
+
+        self.path.unlink(missing_ok=True)
+        update.build(self.path, DDL)
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executemany("INSERT INTO tasks VALUES (?,?,NULL)",
+                           ((key(n), 2**60+n) for n in range(228*185+100)))
+            db.execute('CREATE INDEX "by priority" ON tasks(priority)')
+            if 1 not in slots:
+                db.execute("DELETE FROM tasks WHERE id=?", (key(230),))
+            db.commit()
+            page, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='by priority'").fetchone()
+        self.parent = (page-1)*4096
+        before = self.path.read_bytes()
+        cells = self.root_cells(before, 185)[:-1]
+        self.assertEqual(4084 - sum(2 + len(c) for c in cells), len(slots) - miss)
+        sql = f"UPDATE tasks SET priority={2**60-1} WHERE id={key(683)}"
+        if miss:
+            self.refuse(sql, "the index move would split the root")
+            return
+        reference = self.sqlite_does(sql)
+        batches.complete(self.root, "commit", ["update", sql])
+        check = self.remote(185, slots=slots, leaves=(0, 1, 2))
+        check(before, self.path, reference)
+        cells = self.root_cells(self.path.read_bytes(), 185)[:-1]
+        self.assertEqual(sum(2 + len(c) for c in cells), 4084)
 
     def test_resize_separator(self):
         # Swapping one- and two-byte rowids changes the root slot offsets.
@@ -486,29 +535,6 @@ class IndexUpdate(update.UpdateCase):
                 self.check_scans(path)
                 self.assertEqual(path.read_bytes(), before)
 
-    def test_remote_split(self):
-        # Repeat the third-divider move without freeing a slot in the
-        # middle leaf. The middle leaf must stay byte-identical.
-        def check(before, path, reference, torn=False):
-            if torn:
-                return self.check_torn_split(before, path)
-            self.check_scans(path)
-            after, pages = self.check_table(before, path, reference, split=True)
-            self.assertEqual(pages, {7*4096, 8*4096, 10*4096})
-            first, second, third, last = self.root_cells(before, 3)
-            new, moved, middle, replaced, right = self.root_cells(after, 4)
-            self.assertEqual((new[:4], moved[:4]), (first[:4], (13).to_bytes(4, "big")))
-            self.assertEqual((moved[4:], middle, right), (first[4:], second, last))
-            self.assertEqual(replaced[:4], third[:4])
-            self.assertEqual(unpack_from(">h", replaced, 10), (2224,))
-
-        for direction in ("ASC", "DESC"):
-            with self.subTest(direction=direction):
-                self.path.unlink(missing_ok=True)
-                sql = build_remote(self.path, direction, spare=False)
-                self.parent = 7*4096
-                self.interrupt(direction, sql, TABLES, check, recovered=self.check_scans, index_pages=4)
-
     def test_split_refusals(self):
         for vacuum in (True, False):
             with self.subTest(vacuum=vacuum):
@@ -516,10 +542,10 @@ class IndexUpdate(update.UpdateCase):
                 sql = build_split(self.path, vacuum=vacuum)
                 with closing(sqlite3.connect(self.path)) as db:
                     if not vacuum:
-                        db.executescript("CREATE TABLE retired(x); DROP TABLE retired;")
+                        db.executescript("CREATE TABLE a(x); CREATE TABLE b(x); DROP TABLE a; DROP TABLE b;")
                     self.assertEqual(db.execute("PRAGMA auto_vacuum").fetchone(), (2 if vacuum else 0,))
-                    self.assertEqual(db.execute("PRAGMA freelist_count").fetchone(), (0 if vacuum else 1,))
-                self.refuse(sql, "without free pages or auto-vacuum")
+                    self.assertEqual(db.execute("PRAGMA freelist_count").fetchone(), (0 if vacuum else 2,))
+                self.refuse(sql, "at most one free page and no auto-vacuum")
 
     def test_other_sibling(self):
         # Move nine bytes from the full left leaf into the full middle one.
