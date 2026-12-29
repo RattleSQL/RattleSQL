@@ -6,8 +6,9 @@ from pathlib import Path
 from weakref import WeakSet
 
 _MODULE = Path(__file__).resolve()
-_DEFAULT = (_MODULE.with_name("librattlesql.so") if __package__ == "rattlesql"
-            else _MODULE.parents[1] / "bazel-bin/bindings/librattlesql.so")
+_DEFAULT = _MODULE.with_name("librattlesql.so")
+if not _DEFAULT.is_file() and (_MODULE.parents[1] / "BUILD.bazel").is_file():
+    _DEFAULT = _MODULE.parents[2] / "bazel-bin/bindings/librattlesql.so"
 
 
 class Error(Exception):

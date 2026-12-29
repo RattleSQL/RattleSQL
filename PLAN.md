@@ -24,18 +24,16 @@ wrong answers. Add SQL syntax only when an application, an issue or the shadow l
 on disposable files. Existing-file and receipt modes remain restricted to the canonical items fixture
 until journal recovery, same-size updates and locking pass and the owner approves a release.
 
-**Next action.** Build shadow mode in Python, outside the engine. Start with the [driver](bindings/README.md)
-and bindings/test_shadow.py. `import rattlesql.shadow as sqlite3` always returns SQLite's answer. Compare
-each SELECT on a private copy by value, type and column name, checking order only under ORDER BY. Keep
-counts by query shape on the machine. Never report values or let shadow failures reach the application.
-Test a live WAL copy converted to DELETE, uncommitted changes and copy reuse with make bindings-test bindings-wheel.
+**Next action.** Resolve the [Django comparison refusals](docs/django.md) in [schema.rt](src/schema.rt).
+Keep INTEGER affinity distinct from rowid eligibility for BIGINT foreign keys and INT primary keys.
+Compare the four-table DISTINCT count and mixed stored types with SQLite in tests/test_types.py.
+Run make test matrix bindings-test django-shadow. Investigate every different answer before widening again.
 
 **Queue.** When the next action is done, move the top item up and make it concrete. Split anything too big for
 one run. Add a discovery where it belongs in the order. Skip an item only if it is blocked, and say by what.
 
-1. Run Django's own tests through it in a container. Commit the ranked list with versions, counts and the command.
-   Count queries that call Python functions separately. Fix every different answer first, then the refusal that
-   blocks the most queries. Add SQLAlchemy and Wagtail next. Repeat the run before each release.
+1. Rank the next refusal across the [five Django suites](docs/django.md) and shrink a failing query.
+   Add SQLAlchemy and Wagtail next. Count Python functions separately and repeat before each release.
 2. Allow an indexed column by editing that index in the same commit. Keep the other refusals.
 3. Take SQLite's locks around that update. Return busy to a live SQLite reader or writer, and let it win.
    Recheck the change counter under the lock. Extend make cursor-demo and test_existing.py.

@@ -49,8 +49,8 @@ separate Bazel package and never change a checked target's proof mode to satisfy
 - Use `test_overlap.py` and `node/overlap.js` to test simultaneous independent reads. Synchronize
   inside callbacks so overlap is demonstrated. Check file handles after workers exit. Initialize the
   runtime before comparing descriptor counts because the first native call opens the host executable.
-- Test the packaged consumer with `make bindings-wheel`. Keep the installed package self-contained.
-  Do not let the checkout path or RATTLESQL_LIB mask a missing shared library in the wheel.
+- [Python](rattlesql/AGENTS.md) ships both the native adapter and opt-in shadow comparison.
+  Use `make bindings-wheel` to test outside the checkout. Test the native import before loading sqlite3.
 - Preserve the original integer ABI through package upgrades. Use the [upgrade test](README.md#local-upgrades)
   after changes to the C layout or package versions. Never swap a loaded native library in place.
 - For [Node.js](node/AGENTS.md), share the SQLite producer in `fixture.py` and run `make bindings-node`

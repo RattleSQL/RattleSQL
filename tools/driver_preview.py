@@ -53,8 +53,9 @@ def assemble(archive):
         header = (ROOT / "bindings/rattlesql.h").read_bytes()
         if not whl.read("rattlesql/rattlesql.h") == kit["include/rattlesql.h"] == header:
             raise ValueError("the packaged C headers differ")
-        if whl.read("rattlesql/__init__.py") != (ROOT / "bindings/rattlesql.py").read_bytes():
-            raise ValueError("stale Python module")
+        for name in ("__init__.py", "shadow.py"):
+            if whl.read(f"rattlesql/{name}") != (ROOT / "bindings/rattlesql" / name).read_bytes():
+                raise ValueError(f"stale Python module: {name}")
         for name in ("index.js", "index.d.ts", "package.json"):
             if tar.extractfile("package/" + name).read() != (ROOT / "bindings/node" / name).read_bytes():
                 raise ValueError(f"stale Node package file: {name}")

@@ -135,6 +135,10 @@ bindings-test: bindings .local/transactions
 	    -Wl,-rpath,'$$ORIGIN/../bazel-bin/bindings' -o .local/test-consumer
 	PYTHONPATH=transactions python3 -m unittest discover -s bindings -v
 
+.PHONY: django-shadow
+django-shadow: bindings
+	python3 tools/django_shadow.py
+
 bindings-corpus: bindings build
 	PYTHONPATH=bindings python3 tools/corpus.py --bindings
 

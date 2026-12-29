@@ -486,6 +486,59 @@ and Node package `0.0.0-dev.0` to `0.0.0-dev.2`. No registry is involved.
 The checks passed on CPython 3.10–3.14 and Node 22.14 and 24.22 on Linux x86-64.
 Compatibility beyond these reads remains untested.
 
+## Shadow mode
+
+Which queries can RattleSQL answer for an application that uses SQLite?
+On main, try the opt-in Python module with a disposable application database.
+SQLite runs the application, including all writes. The native reader sees only
+a private copy. This experiment needs the [development wheel](#local-wheel)
+or a checkout and Python with `sqlite3.Connection.serialize` (usually 3.11+).
+
+```sh
+make bindings
+PYTHONPATH=bindings python3 - <<'PY'
+from contextlib import closing
+import rattlesql.shadow as sqlite3
+
+with closing(sqlite3.connect(":memory:")) as db:
+    db.executescript("CREATE TABLE notes(body TEXT); INSERT INTO notes VALUES ('draft');")
+    db.execute("UPDATE notes SET body = ?", ("ready",))
+    print(db.execute("SELECT body FROM notes").fetchall())
+    db.rollback()
+    print(db.execute("SELECT body FROM notes").fetchall())
+    print(db.shadow_report())
+PY
+```
+
+SQLite returns `ready` and then `draft`. The report groups both reads under
+`SELECT ? FROM ?`. It keeps counts in memory. No SQL text, identifiers, parameter
+values, result rows or error messages are saved to the report. The module sends
+nothing over the network.
+
+- **Same** means the names, values and types matched. Without an outer ORDER BY
+  it compares multisets, so repeated rows still count. Ties under ORDER BY can
+  differ. Use a unique tie breaker for a reproducible order.
+- **Different** means both reads finished and at least one comparison failed.
+  SQLite's rows and exceptions still reach the caller unchanged.
+- **Refused** includes [native errors](#diagnostics), snapshot failures, unsupported
+  bindings or conversions, and unfinished reads. Check `reasons` before counting
+  engine refusals. Drain the cursor with iteration or `fetchall()`. One `fetchone()`
+  that returns a row leaves the result unconfirmed. The wrapper never fetches ahead.
+  The `python` flag groups calls to registered functions separately.
+
+The [implementation](rattlesql/shadow.py) observes SELECTs through `execute`,
+including WITH queries. Statements inside `executescript` and independent cursor
+factories bypass it. Use one connection per thread. It serializes the main database
+on each read. Unchanged bytes reuse the last copy. A WAL snapshot is converted
+to DELETE mode by SQLite in a private temporary directory, then removed.
+Serialization may add page-count statements to SQLite traces. Allow time and memory
+for the database and the shadow result. Temporary tables, attached databases,
+custom converters and connection-specific SQL settings can make a comparison
+inapplicable. This is a diagnostic for trusted inputs.
+
+Run `make bindings-test bindings-wheel` for cursor behavior, live WAL changes,
+uncommitted writes and [the installed import](../tools/python_wheel.py). See [the Django results](../docs/django.md).
+
 ## Python cursors
 
 ```python

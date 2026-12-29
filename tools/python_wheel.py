@@ -21,7 +21,8 @@ DIST = f"{STEM}.dist-info"
 
 
 def entries():
-    yield "rattlesql/__init__.py", (ROOT / "bindings/rattlesql.py").read_bytes()
+    for name in ("__init__.py", "shadow.py"):
+        yield f"rattlesql/{name}", (ROOT / "bindings/rattlesql" / name).read_bytes()
     yield "rattlesql/librattlesql.so", shared_library()
     yield "rattlesql/rattlesql.h", (ROOT / "bindings/rattlesql.h").read_bytes()
     yield f"{DIST}/WHEEL", f"Wheel-Version: 1.0\nRoot-Is-Purelib: false\nTag: {TAG}\n".encode()
@@ -50,7 +51,7 @@ def pack(path, files, dist):
         archive.writestr(ZipInfo(name), record.getvalue(), compress_type=ZIP_DEFLATED)
 
 
-def verify(folder, wheel, version=VERSION):
+def verify(folder, wheel, version=VERSION, *, shadow=False):
     env = os.environ.copy()
     for key in ("PYTHONPATH", "RATTLESQL_LIB", "LD_LIBRARY_PATH"):
         env.pop(key, None)
@@ -73,6 +74,15 @@ def verify(folder, wheel, version=VERSION):
         db.close()
     shutil.copyfile(ROOT / "bindings/installed.py", folder / "installed.py")
     run(python, "-I", "installed.py", version)
+    if shadow:
+        # Loading sqlite3 here must be opt-in. Keep installed.py independent.
+        run(python, "-I", "-c", """
+import rattlesql.shadow as sqlite3
+db = sqlite3.connect("snapshot.db")
+assert db.execute("SELECT name FROM moons WHERE id=?", (128,)).fetchall() == [("Titan",)]
+assert db.shadow_report()[0]["same" if hasattr(db, "serialize") else "refused"] == 1
+db.close()
+""")
     run(*pip, "uninstall", "-y", "rattlesql")
     run(python, "-I", "-c", "import importlib.util; assert importlib.util.find_spec('rattlesql') is None")
 
@@ -84,7 +94,7 @@ def main():
         path = Path(tmp) / f"{STEM}-{TAG}.whl"
         pack(path, entries(), DIST)
         with TemporaryDirectory(prefix="rattlesql-install-") as clean:
-            verify(Path(clean), path)
+            verify(Path(clean), path, shadow=True)
         path.replace(dest / path.name)
     print(f"{sha256((dest / path.name).read_bytes()).hexdigest()}  .local/wheels/{path.name}")
 
