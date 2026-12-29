@@ -2836,7 +2836,8 @@ FROM PlaylistTrack p JOIN Track t ON t.TrackId = p.TrackId
 WHERE p.PlaylistId = 1 ORDER BY t.TrackId LIMIT 8;
 ```
 
-Join up to four rowid tables. For a two-way join, either side can also be a named query result.
+Join up to four sources. On main, either or both of the first two can be named query results.
+Later sources must be rowid tables.
 For example, fetch a [track credit](dialect.md#track-credits) by following two keys.
 
 ```sql
@@ -2896,10 +2897,12 @@ ORDER BY q.tracks DESC, a.AlbumId;
 ```
 
 Use an alias for each inline query or name up to two independent CTEs.
-On main, each input can read one table and use its
-[index](indexes.md#filtering-before-a-join) to fetch matching rows. The join sees
-only the projected columns, after each side applies its own LIMIT and OFFSET.
-A projected primary key can repeat and has no implicit rowid.
+On main, a named result can itself join up to four rowid tables.
+A single table can use its [index](indexes.md#filtering-before-a-join) to fetch matching rows.
+The outer join sees only the projected columns after each side applies its own LIMIT and OFFSET.
+A projected primary key can repeat and has no implicit rowid. A subquery cannot refer to the outer row
+or contain another derived join input. Joining a CTE to itself still requires a two-way join.
+See [how SQLAlchemy loads keywords](applications.md#loading-keywords-for-an-order).
 See the [three results](dialect.md#joining-the-largest-albums) or [join a hierarchy](#who-reports-to-adams).
 
 On main, you can also join a page to itself. Which of the first ten

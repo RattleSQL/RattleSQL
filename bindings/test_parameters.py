@@ -1336,6 +1336,43 @@ class TypedParameters(unittest.TestCase):
                 self.compare_page(ref, db, sql, (amount, lo, hi, 4, 1))
         self.assertEqual(self.path.read_bytes(), self.image)
 
+    def test_join_prefix_pages(self):
+        # Vary the smaller side. A prefix can repeat a primary key or
+        # contain NULLs supplied by a prior outer join. Order every tie
+        # before pagination so a change in the probe order cannot hide it.
+        rng = random.Random(71853)
+        keys = [None, None, -9, 1, 1, 2, 3, 4, 99]
+        with closing(sqlite3.connect(self.path.with_name("orders.db"))) as db:
+            db.executescript("""
+                CREATE TABLE picks(id INTEGER PRIMARY KEY, purchase INTEGER);
+                CREATE TABLE orders(id INTEGER PRIMARY KEY, owner INTEGER);
+                CREATE TABLE links(id INTEGER PRIMARY KEY, purchase INTEGER, item INTEGER);
+                CREATE TABLE items(id INTEGER PRIMARY KEY, name TEXT);
+                INSERT INTO items VALUES(1,'x'),(2,'y'),(3,NULL);
+                INSERT INTO orders VALUES(-9,NULL),(1,7),(2,9),(3,7),(4,11);
+            """)
+            for sample in range(24):
+                db.executescript("DELETE FROM picks; DELETE FROM links;")
+                n = rng.choice([0, 1, 2, 3, 4, 5, 7, 11, 17])
+                m = rng.choice([0, 1, 2, 4, 6, 12, 18, 20])
+                db.executemany("INSERT INTO picks VALUES(?,?)", [(i, rng.choice(keys)) for i in range(n)])
+                db.executemany("INSERT INTO links VALUES(?,?,?)",
+                               [(i, rng.choice(keys), rng.choice([1, 2, 3, 4, None])) for i in range(m)])
+                db.commit()
+                image = self.path.with_name("orders.db").read_bytes()
+                for first, op, guard, last in product(("INNER", "LEFT", "FULL"), ("IS", "="),
+                        ("", " AND o.owner=7", " AND l.item>1"), ("INNER", "LEFT")):
+                    sql = ("SELECT a.id AS p,o.id AS ord,l.id AS link,i.name AS name "
+                           f"FROM (SELECT id,purchase FROM picks) a {first} JOIN orders o ON o.id=a.purchase "
+                           f"INNER JOIN links l ON o.id {op} l.purchase{guard} "
+                           f"{last} JOIN items i ON i.id=l.item ORDER BY p,ord,link,name LIMIT ? OFFSET ?")
+                    with self.subTest(sample=sample, sql=sql):
+                        expected = db.execute(sql, (17, 1))
+                        rows, columns = [], []
+                        rattlesql.visit_image(image, sql, rows.append, (17, 1), on_columns=columns.append)
+                        self.assertEqual(columns, [tuple(c[0] for c in expected.description)])
+                        self.assertEqual(typed(rows), typed(expected))
+
     def test_join_filter_pages(self):
         # Both rowid directions, repeated keys and an ON condition that
         # rejects a real match before WHERE sees the NULL extension.

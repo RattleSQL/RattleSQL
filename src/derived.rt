@@ -369,8 +369,8 @@ fn combine(skip: &mut usize, take: &mut usize, outer: &mut Outer) {
     outer.take = usize::MAX;
 }
 
-// Plan at most two independent single-table sources. Keep the plans
-// beside the outer statement, so a source never recursively owns a join.
+// Only the first two inputs can be derived. Their plans can join physical
+// tables, but cannot themselves own derived inputs or refer to the outer row.
 pub struct Inputs {
     pub left: Option<JoinSource>,
     pub right: Option<JoinSource>,
@@ -466,8 +466,8 @@ fn result_set(t: &mut Tokens<'_>, schema: &[Row], params: &[Cell<'_>], next: &mu
             }
         }
     }
-    if plan.join.is_some() || plan.membership.is_some() {
-        return Err(PrepareError::Sql("joined subquery needs at most one source table"));
+    if plan.membership.is_some() {
+        return Err(PrepareError::Sql("membership in a joined subquery is unsupported"));
     }
     Ok(ResultSet { plan, types })
 }
@@ -530,7 +530,7 @@ pub fn joined(schema: &[Row], query: &str, params: &[Cell<'_>],
         side(&mut t, schema, params, &mut next, &mut definitions)?
     };
     if definitions.iter().any(|d| d.result.is_some()) { return Err(PrepareError::Sql("unused CTE source")); }
-    let plan = sql::result_select(t, items, distinct, params, next, input, Some((other, mode)), target)?;
+    let plan = sql::bind_select(schema, t, items, distinct, params, next, target, input, Some((other, mode)))?;
     if reuse_left && !plan.join.as_ref().is_some_and(|j| j.links.len() == 1
         && matches!(&j.links[0].keys, crate::join::Keys::Columns { .. })) {
         return Err(PrepareError::Sql("CTE self-join requires column equality"));

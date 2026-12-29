@@ -92,6 +92,9 @@
   of REAL affinity. Keep unreferenced fields out of the retained payload and count every field slot.
   Test both `GROUP BY` levels with the album size query in `make catalogue`.
   Join projected sources after their own filters and limits. Preserve affinity but drop rowid identity.
+  Plan their internal joins in a fresh scope. Only the first two outer sources can be derived.
+  Consume a derived right side on the first link only. Test test_join_subquery_right and
+  test_join_subquery_progress for the following physical scan and cancellation across nested roots.
   Bind CTEs in declaration order and report page visits in scan order, even if the join reverses them.
   Test a stop on the second root in `bindings/test_progress.py`.
   Propagate Flow::Done through both B-trees and repeated probes after counting the last delivered row.

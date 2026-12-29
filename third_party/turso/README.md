@@ -12,6 +12,20 @@ outside RattleSQL packages.
   and [import check](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/bindings/python/tests/test_sqlalchemy.py#L57-L63)
   illustrate where to substitute a driver. Our [runner](../../tools/application_shadow.py) changes only the
   backend import in an offline copy to preserve SQLite's behavior. The upstream test suites come from PyPI.
+* Turso binds the [first source](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/expand.rs#L139-L170)
+  before the [remaining joins](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/expand.rs#L202-L235).
+  Its [subqueries](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/expand.rs#L1156-L1230) have their own scope.
+  [RattleSQL](../../src/sql.rt) takes an already bound pair and resolves each later table
+  against the preceding sources. Each SELECT takes up to four inputs. Only the first two
+  may be named results. [Tests](../../tests/test_join.py) run the three original
+  [comma queries](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/join/comma.sqltest)
+  on the [unchanged setup](join-comma.sql), then replace the first table with a subquery.
+* A [left-deep join](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/optimizer/join.rs#L668-L676)
+  can build a lookup from the [materialized prefix](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/optimizer/join.rs#L563-L569)
+  and drive probes from the next table. [Our join](../../src/join.rt) sorts row positions
+  in a smaller prefix for an inner equality on a declared rowid. Sorting preserves duplicate
+  keys without Turso's hash table or VM. See test_relationship_order_ties for the observed
+  SQLAlchemy order, NULLs and the explicit CROSS case.
 * [Turso's operand swap test](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/expr/comparison.rs#L379-L417)
   keeps equality symmetric. Its planner resolves collation and affinity before choosing a key.
   [RattleSQL](../../src/sql.rt) applies that rule only to a bare left parameter and a column.

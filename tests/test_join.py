@@ -305,8 +305,7 @@ class JoinTests(DatabaseCase):
                     "SELECT * FROM a JOIN b ON a.id=k JOIN b c ON c.id=b.id",
                     "SELECT * FROM a JOIN b ON a.id=b.k JOIN b A ON A.id=b.id",
                     "SELECT * FROM a JOIN b USING(id) JOIN b c ON id=c.id",
-                    "SELECT * FROM a JOIN b USING(id) JOIN b c USING(id) JOIN a d USING(id) JOIN a e USING(id)",
-                    "SELECT * FROM a JOIN (SELECT id FROM b) x USING(id) JOIN b USING(id)"):
+                    "SELECT * FROM a JOIN b USING(id) JOIN b c USING(id) JOIN a d USING(id) JOIN a e USING(id)"):
             self.cli(sql, error=True)
         self.create("""CREATE TABLE t(id INTEGER PRIMARY KEY);
                        CREATE TABLE u("true" INTEGER);
@@ -323,6 +322,64 @@ class JoinTests(DatabaseCase):
         # LIMIT must not truncate it or reset the budget for the next step.
         self.assertIn("pair limit", self.cli("SELECT x.id FROM t x CROSS JOIN t y JOIN t z ON z.id=x.id LIMIT 1",
                                               error=True))
+
+    def test_relationship_order_ties(self):
+        # SQLAlchemy orders by item alone. SQLite starts with the link
+        # table here, so the shared item's order IDs appear as 1,2,3.
+        # Driving from users instead would visit them as 1,3,2.
+        self.create("""CREATE TABLE users(id INTEGER PRIMARY KEY);
+                       CREATE TABLE orders(id INTEGER PRIMARY KEY, owner INTEGER);
+                       CREATE TABLE links(item INTEGER, purchase INTEGER);
+                       CREATE TABLE picks(id INTEGER);
+                       INSERT INTO picks VALUES(1),(1),(2),(99);
+                       CREATE TABLE items(id INTEGER PRIMARY KEY, label TEXT);
+                       INSERT INTO users VALUES(7),(9);
+                       INSERT INTO orders VALUES(1,7),(2,9),(3,7);
+                       INSERT INTO links VALUES(1,1),(1,2),(1,3),(2,1),(2,1),(2,NULL);
+                       INSERT INTO items VALUES(1,'shared'),(2,'other');""")
+        start = ("SELECT i.id,i.label,o.id FROM (SELECT id FROM users) q "
+                 "JOIN orders o ON q.id=o.owner ")
+        end = "links l ON o.id=l.purchase JOIN items i ON i.id=l.item ORDER BY i.id"
+        sql = start + "JOIN " + end
+        self.compare(sql, sql + ",o.id", sql + " LIMIT 2 OFFSET 1",
+                     start + "INNER JOIN " + end.replace("l.purchase", "l.purchase AND q.id=7"))
+        # Explicit CROSS keeps the left input first even if it is smaller.
+        cross = start + "CROSS JOIN " + end
+        self.assertEqual([json.loads(s)[2] for s in self.cli(cross).splitlines()], [1, 3, 2, 1, 1])
+        # The prefix can repeat an order or carry a NULL from a previous
+        # outer join. Keep all positions, including those matching IS NULL.
+        nullable = ("SELECT a.id,o.id,l.item FROM picks a LEFT JOIN orders o ON a.id=o.id "
+                    "JOIN links l ON o.id IS l.purchase ORDER BY 1,2,3")
+        self.compare(nullable, nullable.replace(" IS ", "="))
+
+    def test_relationship_subquery(self):
+        # SQLAlchemy's subquery loader fetches keywords for the items in
+        # one order. Both link tables can repeat a key or contain a NULL.
+        self.create("""CREATE TABLE items(id INTEGER PRIMARY KEY);
+                       CREATE TABLE orders(owner INTEGER,item INTEGER);
+                       CREATE TABLE links(item INTEGER,tag INTEGER);
+                       CREATE TABLE tags(id INTEGER PRIMARY KEY,name TEXT);
+                       INSERT INTO items VALUES(10),(20),(30);
+                       INSERT INTO orders VALUES(7,10),(7,10),(7,20),(7,NULL),(8,30),(7,99);
+                       INSERT INTO links VALUES(10,2),(10,2),(10,1),(20,3),(20,NULL),(30,1),(NULL,1);
+                       INSERT INTO tags VALUES(1,'a'),(2,'b'),(3,'c');""")
+        inner = "SELECT i.id AS k FROM items i,orders o WHERE ?=o.owner AND i.id=o.item"
+        sql = ("SELECT t.id AS tag,t.name AS label,q.k AS item FROM (" + inner + ") AS q "
+               "JOIN links AS l ON q.k=l.item JOIN tags t ON t.id=l.tag ORDER BY t.id")
+        for owner in (7, 8, 9, None):
+            self.compare(sql, params=(owner,))
+        self.compare(sql.replace("ORDER BY t.id", "WHERE t.id>? ORDER BY t.id LIMIT ?"), params=(7, 1, 2))
+        self.cli(sql, error=True)
+        self.cli(sql, "7", "8", error=True)
+        self.cli(sql.replace("q.k AS item", "i.id AS item"), "7", error=True)
+        self.cli(sql.replace("q.k AS item", "q.rowid AS item"), "7", error=True)
+        with closing(sqlite3.connect(self.file)) as db:
+            roots = dict(db.execute("SELECT name,rootpage FROM sqlite_schema"))
+        run = subprocess.run([BINARY, self.file, "--stats", sql, "7"], capture_output=True,
+                             text=True, check=True, timeout=10)
+        scans = [dict(x.split("=") for x in line.split()) for line in run.stderr.splitlines()[1:]]
+        self.assertEqual([int(s["root"]) for s in scans], [roots[t] for t in ("items", "orders", "links", "tags")])
+        self.assertEqual([int(s["pages_visited"]) for s in scans], [1, 1, 1, 1])
 
     def test_relationship_parameter(self):
         # SQLAlchemy loads a collection through a link table with the
@@ -1013,10 +1070,41 @@ class JoinTests(DatabaseCase):
             self.assertEqual([int(s["pages_visited"]) for s in traces], [1]*4)
             self.assertEqual([int(s["records_decoded"]) for s in traces],
                              [2 if name in ("b", "by_k") else 1 for name in order])
-        for source in ("SELECT b.id FROM b JOIN a ON a.id=b.k",
-                       "SELECT id FROM b INDEXED BY by_k WHERE name='missing'",
+        for source in ("SELECT id FROM b INDEXED BY by_k WHERE name='missing'",
                        "SELECT id FROM b WHERE k IN (SELECT id FROM a)"):
             self.cli(f"SELECT a.id FROM a JOIN ({source}) q ON q.id=a.id", error=True)
+
+    def test_join_subquery_chain(self):
+        # Turso join/comma.sqltest, then put a projected result in place
+        # of a. The last ON still sees x through its qualifier.
+        self.create((ROOT / "third_party/turso/join-comma.sql").read_text())
+        self.compare("select * from a, b join c on a.x = c.z order by 1;",
+                     "select * from a, b join c using (x) order by 1;",
+                     "select * from a, b natural join c order by 1;")
+        self.compare("SELECT * FROM (SELECT x FROM a) q, b JOIN c ON q.x=c.z ORDER BY 1",
+                     "SELECT * FROM (SELECT x FROM a) q, b JOIN c USING(x) ORDER BY 1",
+                     "SELECT * FROM (SELECT x FROM a) q, b NATURAL JOIN c ORDER BY 1")
+        self.cli("SELECT * FROM (SELECT x FROM a) q JOIN b ON x=1 JOIN c ON q.x=c.z", error=True)
+        self.cli("SELECT * FROM (SELECT x FROM a) q JOIN b JOIN c JOIN a d JOIN b e", error=True)
+        # A trailing table lookup cannot bypass a same-name CTE or treat
+        # a third source as another alias of the second derived input.
+        self.cli("WITH C AS (SELECT x FROM a) SELECT * FROM c q JOIN b JOIN c r", error=True)
+        self.cli("WITH q AS (SELECT x FROM a) SELECT * FROM b JOIN q JOIN q r", error=True)
+
+    def test_join_subquery_right(self):
+        # A derived right side must not be replayed in place of the next
+        # physical table. Repeat a key before a subsequent rowid lookup.
+        self.compare("SELECT * FROM a JOIN (SELECT id FROM b) x USING(id) JOIN b USING(id) ORDER BY id",
+                     "SELECT a.id FROM a JOIN (SELECT b.id FROM b JOIN a ON a.id=b.k) q "
+                     "ON q.id=a.id ORDER BY a.id",
+                     "SELECT a.id,q.k,y.name FROM a LEFT JOIN (SELECT k FROM b JOIN a ON a.id=b.k) q "
+                     "ON a.id=q.k LEFT JOIN b y ON y.id=q.k ORDER BY a.id",
+                     "SELECT q.k,b.name,y.title FROM (SELECT id AS k FROM a) q JOIN "
+                     "(SELECT k,name,id FROM b ORDER BY id LIMIT 3) b ON q.k=b.k "
+                     "RIGHT JOIN a y ON y.id=b.id ORDER BY y.id",
+                     "WITH q(k) AS (SELECT a.id FROM a,b WHERE b.k=a.id) "
+                     "SELECT q.k,x.name,y.title FROM q JOIN b x ON x.k=q.k "
+                     "JOIN a y ON y.id=x.k ORDER BY q.k,x.id")
 
     def test_join_results(self):
         for src in ("SELECT k AS id,name,id AS seq FROM b ORDER BY id LIMIT 5",

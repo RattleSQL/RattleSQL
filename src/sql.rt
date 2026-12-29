@@ -316,29 +316,39 @@ pub struct JoinMode {
     keep_left: bool,
     keep_right: bool,
     natural: bool,
+    cross: bool,
 }
 
 pub fn join_keyword(t: &mut Tokens<'_>) -> Check<Option<JoinMode>> {
     if t.eat(",") {
-        return Ok(Some(JoinMode { keep_left: false, keep_right: false, natural: false }));
+        return Ok(Some(JoinMode { keep_left: false, keep_right: false, natural: false, cross: false }));
     }
     let natural = t.eat("natural");
     let full = t.eat("full");
     let keep_left = full || t.eat("left");
     let keep_right = full || (!keep_left && t.eat("right"));
     if keep_left || keep_right { t.eat("outer"); }
-    let named = keep_left || keep_right || t.eat("inner") || t.eat("cross");
-    if natural || named { t.expect("join")?; } else if !t.eat("join") { return Ok(None); }
-    Ok(Some(JoinMode { keep_left, keep_right, natural }))
+    let named = keep_left || keep_right || t.eat("inner");
+    let cross = !named && t.eat("cross");
+    if natural || named || cross { t.expect("join")?; } else if !t.eat("join") { return Ok(None); }
+    Ok(Some(JoinMode { keep_left, keep_right, natural, cross }))
 }
 
+// As in Turso expand.rs parse_joins (MIT, see third_party/turso/README.md),
+// bind each join against the prefix already in scope. A derived source
+// may have bound the first right input before the remaining table names.
 fn joined(t: &mut Tokens<'_>, schema: &[Row], table: &mut Table,
-          names: &mut Scope, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<crate::join::Join>> {
+          names: &mut Scope, params: &[Cell<'_>], next: &mut usize,
+          mut first: Option<(Input, JoinMode)>) -> Prepared<Option<crate::join::Join>> {
     let mut links = Vec::new();
     let mut clauses = Vec::new();
-    while let Some(mode) = join_keyword(t)? {
-        if links.len() == 3 { return Err(PrepareError::Sql("at most four joined tables")); }
-        let input = table_input(t, schema)?;
+    loop {
+        let (input, mode) = if let Some(pair) = first.take() { pair }
+        else {
+            let Some(mode) = join_keyword(t)? else { break; };
+            if links.len() == 3 { return Err(PrepareError::Sql("at most four joined tables")); }
+            (table_input(t, schema)?, mode)
+        };
         let start = t.rest;
         let step = link(t, table, names, params, next, input, mode)?;
         clauses.push(&start[..start.len() - t.rest.len()]);
@@ -379,7 +389,7 @@ pub fn table_input(t: &mut Tokens<'_>, schema: &[Row]) -> Prepared<Input> {
 
 fn link(t: &mut Tokens<'_>, table: &mut Table, names: &mut Scope, params: &[Cell<'_>],
         next: &mut usize, input: Input, mode: JoinMode) -> Prepared<crate::join::Link> {
-    let JoinMode { keep_left, keep_right, natural } = mode;
+    let JoinMode { keep_left, keep_right, natural, cross } = mode;
     // A merged name would have to supply the right key on a missing
     // left row. The existing USING projection always reads the left slot.
     if keep_right && (natural || t.eat("using")) {
@@ -405,7 +415,12 @@ fn link(t: &mut Tokens<'_>, table: &mut Table, names: &mut Scope, params: &[Cell
             if i < split { left_id = Some(i); } else { right_id = Some(i - split); }
         }
     }
-    Ok(crate::join::Link { right, split, end: table.cols.len(), left_id, right_id, keys, keep_left, keep_right, on })
+    // A declared rowid in a joined prefix can now repeat or be NULL.
+    // Index its positions for an inner join, never assume it is unique.
+    let index_prefix = !cross && !keep_left && !keep_right && names.sources.len() > 1
+        && matches!(keys, crate::join::Keys::Columns { a, slices: None, .. } if table.cols[a].alias);
+    Ok(crate::join::Link { right, split, end: table.cols.len(), left_id, right_id, keys, keep_left, keep_right,
+                           index_prefix, on })
 }
 
 pub fn alias(t: &mut Tokens<'_>, implicit: bool) -> Check<Option<String>> {
@@ -4945,7 +4960,7 @@ pub fn computed_result(t: Tokens<'_>, items: Vec<Projection>, distinct: bool,
                     params: &[Cell<'_>], next: usize, target: Target<'_>) -> Prepared<Plan> {
     let left = match source { Some(alias) => alias, None => String::new() };
     let input = result_input(0, left, names, domains)?;
-    let plan = result_select(t, items, distinct, params, next, input, None, target)?;
+    let plan = bind_select(&[], t, items, distinct, params, next, target, input, None)?;
     if plan.groups.is_none() && !matches!(&plan.sort, Some(order) if order.window.is_some()) {
         return Err(PrepareError::Sql("expected groups or window functions over a subquery"));
     }
@@ -5000,12 +5015,6 @@ pub fn result_input(root: u32, left: String, names: &[String], domains: &[Domain
     Ok(Input { root, name: String::new(), left, table: Table { cols, leading: None }, result: true })
 }
 
-pub fn result_select(t: Tokens<'_>, items: Vec<Projection>, distinct: bool,
-                     params: &[Cell<'_>], next: usize, input: Input,
-                     right: Option<(Input, JoinMode)>, target: Target<'_>) -> Prepared<Plan> {
-    bind_select(&[], t, items, distinct, params, next, target, input, right)
-}
-
 fn aggregate_column(kind: &Kind, col: &crate::schema::Column) -> Prepared<()> {
     if matches!(kind, Kind::Min | Kind::Max) && !col.binary() {
         return Err(PrepareError::Sql("MIN and MAX require BINARY collation"));
@@ -5019,7 +5028,7 @@ fn aggregate_column(kind: &Kind, col: &crate::schema::Column) -> Prepared<()> {
     Ok(())
 }
 
-fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, distinct: bool,
+pub(crate) fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, distinct: bool,
                params: &[Cell<'_>], mut next: usize, mut target: Target<'_>,
                input: Input, right: Option<(Input, JoinMode)>) -> Prepared<Plan> {
     // Views share the nested planner but SQLite derives their bare column
@@ -5033,11 +5042,8 @@ fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Projection>, di
         None => false,
     });
     let mut scope = Scope { result, left, sources: Vec::new(), merged: Vec::new(), booleans, labels: Vec::new() };
-    let join = if let Some((other, mode)) = right {
-        let step = link(&mut t, &mut table, &mut scope, params, &mut next, other, mode)?;
-        Some(crate::join::Join { links: vec![step] })
-    } else if result { None } else {
-        joined(&mut t, schema, &mut table, &mut scope, params, &mut next)?
+    let join = if result && right.is_none() { None } else {
+        joined(&mut t, schema, &mut table, &mut scope, params, &mut next, right)?
     };
     let visible = &scope;
     let cols = &table.cols;

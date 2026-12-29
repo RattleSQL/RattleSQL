@@ -502,6 +502,28 @@ class Progress(unittest.TestCase):
             self.assertEqual(rows, [(0, 0, 0)])
             self.assertTrue(visit(source, sql + " LIMIT 0", self.fail, every=1, on_progress=self.fail))
 
+    def test_join_subquery_progress(self):
+        # The second input scans two roots. The next physical table must
+        # start counting after both of them, even on a same-table join.
+        sql = ("SELECT a.id,b.id FROM samples a JOIN "
+               "(SELECT x.id AS k FROM samples x JOIN samples y USING(id)) q ON q.k=a.id "
+               "JOIN samples b ON b.id=q.k ORDER BY a.id")
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
+            scan = []
+            self.assertTrue(visit(source, "SELECT id FROM samples", lambda row: None,
+                                  on_progress=scan.append, every=1))
+            pages = len(scan) + 1
+            for step in (1, 2, 3):
+                stop = step * pages
+                events = []
+                self.assertFalse(visit(source, sql, self.fail, every=1,
+                                       on_progress=lambda n: events.append(n) or n < stop))
+                self.assertEqual(events, list(range(1, stop + 1)))
+            events, rows = [], []
+            self.assertTrue(visit(source, sql, rows.append, every=1, on_progress=events.append))
+            self.assertEqual(events, list(range(1, 4 * pages)))
+            self.assertEqual(rows, [(i, i) for i in range(513)])
+
     def test_indexed_join_progress(self):
         with closing(sqlite3.connect(self.path)) as db:
             db.executescript("""CREATE TABLE t(i INTEGER PRIMARY KEY, k INTEGER, v BLOB);

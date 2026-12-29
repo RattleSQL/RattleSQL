@@ -52,9 +52,9 @@ VALUES accepts up to 64 rows of 64 expressions, including in a subquery or CTE.
 Read up to two nested FROM (SELECT ...) or WITH results. A CTE may name its columns.
 Windows on query results see the rows after inner pagination and the outer WHERE.
 Outer queries support GROUP BY, HAVING, DISTINCT and ORDER BY after inner pagination.
-Join two tables or named results with ON a.key=b.key or USING(key). Match INTEGER, BINARY text or BLOB keys.
+Use ON a.key=b.key or USING(key) to match INTEGER, BINARY text or BLOB keys.
 An equality between declared rowid aliases accepts one integer offset, as in x.id=y.id+1.
-Join up to four rowid tables with INNER, LEFT or CROSS. The chain allows 65536 candidate pairs.
+Join up to four sources per SELECT. The first two can be named results. The chain allows 65536 candidate pairs.
 Use table conditions in ON. A LEFT JOIN fills missing matches with NULL before WHERE.
 Aggregate with count(*), count(), count(1), count, min, max, sum, avg and total.
 Use arithmetic and bitwise operators with numeric aggregates. A constant may appear on either side.

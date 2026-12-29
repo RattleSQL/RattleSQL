@@ -449,6 +449,11 @@ def parameter_cases(path):
              "WHERE a.id<? ORDER BY a.id,b.id", [32, 0, 5, 16]),
             ("WITH page AS (SELECT id,state FROM regions WHERE state=? ORDER BY id LIMIT ?) "
              "SELECT a.id,b.id FROM page a JOIN page b USING(state) ORDER BY a.id,b.id", ["a\0b", 3]),
+            # SQLAlchemy's nested relationship load. The first edge repeats
+            # (1,2), so the returned label for node 4 must appear three times.
+            ("SELECT t.id AS tag,t.label AS label,q.k AS item FROM "
+             "(SELECT i.id AS k FROM names i,edge o WHERE ?=o.parent AND i.id=o.child) AS q "
+             "JOIN edge l ON q.k=l.parent JOIN names t ON t.id=l.child ORDER BY t.id,q.k", [1]),
             ("WITH x AS (SELECT id FROM sample WHERE id=?) SELECT * FROM x a JOIN x b USING(id)", [2]),
             ("WITH q(k) AS (VALUES(?),(?),(?)) SELECT count(*) FROM q a JOIN q b USING(k)", [1, 1, None]),
             ("WITH tree(n,d) AS (VALUES(?,0),(?,0) UNION ALL SELECT f.id,t.d+1 FROM tree t "

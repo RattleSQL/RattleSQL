@@ -139,6 +139,15 @@ if __name__ == "__main__":
         name, body = case.split("{", 1)
         check(" ".join(body.split(";", 1)[0].split()) in statements, name.strip())
 
+    comma = upstream("sqlite/conformance/sqlite-sqltests/join/comma.sqltest")
+    setup = comma.split("setup comma_tables {\n", 1)[1].split("\n}", 1)[0] + "\n"
+    check(setup == (DEST / "join-comma.sql").read_text(), "comma_tables")
+    queries = (ROOT / "tests/test_join.py").read_text()
+    for prefix in ("join-on", "join-using", "natural-join"):
+        name = f"{prefix}-after-a-comma-reads-a-table-before-the-comma"
+        query = comma.split(f"test {name} {{\n", 1)[1].split("\n}", 1)[0].strip()
+        check(query in queries, name)
+
     name = "in-correlated-subquery"
     membership = upstream("sqlite/conformance/sqlite-sqltests/in-index-seek.sqltest")
     setup = membership.split("setup correlated {\n", 1)[1].split("\n}", 1)[0] + "\n"

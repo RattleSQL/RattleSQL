@@ -32,7 +32,9 @@
   and add a NULL extension only after every candidate failed ON. Run `make joins catalogue`.
   For each step bind ON against the prefix, then reject bare names shadowed by a later source.
   Keep all future keys selected. A joined prefix has no physical rowid and can repeat any original
-  primary key or carry a NULL. Never binary search it by ID. Charge pairs and copied bytes across
+  primary key or carry a NULL. Never binary search it by ID. For an INNER link on a declared
+  prefix key, index positions of a smaller prefix to probe in right input order. Keep duplicates
+  stable and CROSS joins left first. Check test_relationship_order_ties. Charge pairs and bytes across
   steps, including failed ON candidates. Test cancellation on the third and fourth scans.
   For substring joins, resolve both slots before swapping sides. Compute each key once per input row,
   charge both sides before emitting pairs and keep duplicates stable. Compare NUL and Unicode positions

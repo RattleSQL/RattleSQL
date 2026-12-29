@@ -25,6 +25,7 @@ pub struct Link {
     pub keys: Keys,
     pub keep_left: bool,
     pub keep_right: bool,
+    pub index_prefix: bool,
     pub on: Vec<crate::filter::Step>,
 }
 
@@ -308,31 +309,40 @@ impl Link {
                 }
             }
             Keys::Columns { a, b, slices, null_matching } => {
-                // Only positions move. Equal keys retain right input order.
-                let slot = b - self.split;
-                let right_key = |i: usize| if slices.is_some() { &y[i] } else { &right.rows[i].fields[slot] };
+                // Like Turso's left-deep hash join, a smaller prefix can
+                // supply the lookup and the new table can drive the probes.
+                // Sort positions, keeping equal keys in their input order.
+                let reverse = self.index_prefix && left.rows.len() < right.rows.len();
+                let (lookup, slot, types, probe, field) = if reverse {
+                    (left, a, &real[..self.split], right, b - self.split)
+                } else {
+                    (right, b - self.split, &real[self.split..self.end], left, a)
+                };
+                let value = |i: usize| if slices.is_some() { &y[i] } else { &lookup.rows[i].fields[slot] };
                 let order = if slices.is_some() {
                     let mut ids = right.positions(&[], &[], &[]);
                     ids.sort_by(|i, j| compare(&y[*i], &y[*j], false).cmp(&0));
                     ids
                 } else {
-                    right.positions(&[(slot, crate::sort::ASC)], &real[self.split..self.end], &[])
+                    lookup.positions(&[(slot, crate::sort::ASC)], types, &[])
                 };
-                for (index, row) in left.rows.iter().enumerate() {
-                    let key = if slices.is_some() { &x[index] } else { &row.fields[a] };
+                for (index, row) in probe.rows.iter().enumerate() {
+                    let key = if slices.is_some() { &x[index] } else { &row.fields[field] };
                     let mut found = false;
                     if null_matching || !matches!(key, Value::Null) {
                         let mut lo = 0;
                         let mut hi = order.len();
                         while lo < hi {
                             let i = wire::midpoint(lo, hi);
-                            if compare(right_key(order[i]), key, false) < 0 {
+                            if compare(value(order[i]), key, false) < 0 {
                                 lo = i + 1;
                             } else { hi = i; }
                         }
                         for &i in &order[lo..] {
-                            if compare(right_key(i), key, false) != 0 { break; }
-                            if pair(row, Some(i), &mut found)? { return Ok(()); }
+                            if compare(value(i), key, false) != 0 { break; }
+                            let stop = if reverse { pair(&left.rows[i], Some(index), &mut found)? }
+                                       else { pair(row, Some(i), &mut found)? };
+                            if stop { return Ok(()); }
                         }
                     }
                     if self.keep_left && !found && pair(row, None, &mut found)? { return Ok(()); }
@@ -432,6 +442,9 @@ impl Join {
             let loaded = if shared {
                 None
             } else {
+                // A derived right input belongs only to the first link.
+                // Later tables use their own physical rowids and probes.
+                let rhs = if i == 0 { rhs } else { None };
                 let probes = if rhs.is_none() { step.probes(&left)? } else { None };
                 let (buffer, next) = step.input(db, plan, false, false, rhs, probes, callback, visited)?;
                 visited += next.visits();
