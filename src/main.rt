@@ -69,6 +69,7 @@ Use CASE with numeric results in table filters. Combine with NOT, AND, OR and pa
 Use IN or NOT IN with up to 64 values or a SELECT of integers, text or BLOBs (65536 rows, 16 MiB).
 A table filter accepts up to 256 placeholders when every IN item is a parameter.
 IN and EXISTS subqueries accept one equality to a qualified outer integer key, also with NOT.
+A required correlated EXISTS can filter a join and contain one independent integer IN subquery.
 Qualify columns with the table or its alias. Use AS for result names.
 WHERE and GROUP BY accept aliases of columns. HAVING accepts numeric aggregate aliases.
 Round a number to a whole REAL with round(value). Join up to eight HAVING comparisons with AND.

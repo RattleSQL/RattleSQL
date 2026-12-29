@@ -21,8 +21,11 @@
   guards. Test this with a later LIKE on BLOB data. Include every guard slot when skipping fields.
   Directly bound IN and NOT IN predicates allow 256 bare parameters. Keep the 64-item limit
   for mixed lists, numeric expressions, projections and HAVING. Never shift a deferred binding mask past bit 63.
-  Check test_long_in_parameters for rowid, index, join and residual filters. Use test_wagtail_nested_exists
-  to separate the working IN and EXISTS scans from their unsupported nesting.
+  Check test_long_in_parameters for rowid, index, join and residual filters.
+  For one independent integer IN inside correlated EXISTS, finish the IN scan first. Count qualifying
+  rows before deduplication at each level. Only pull required terms out of AND. Reject a second
+  correlation, further nesting and an OR spanning the key.
+  Run test_wagtail_nested_exists and test_nested_exists_limits_and_nulls in tests/test_join.py.
   Resolve IN subqueries in their own scope. Keep the empty set distinct from a set containing only NULL.
   For uncorrelated text IN, compare, deduplicate and probe with the left column's collation.
   Preserve BLOB storage even in a TEXT column. Count rows and payload before dropping duplicates.

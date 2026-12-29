@@ -807,9 +807,24 @@ class JoinTests(DatabaseCase):
                     "SELECT id FROM a WHERE id IN (SELECT k FROM b) OR id=1"):
             self.cli(bad, error=True)
 
+    def test_sqlalchemy_joined_exists(self):
+        # Three SQLAlchemy shapes. A witness qualifies every joined row
+        # with that key. A missing right row cannot supply an equality.
+        select = "SELECT a.id AS parent, x.name AS child FROM a "
+        inner = "JOIN b AS x ON a.id=x.k WHERE "
+        outer = "LEFT OUTER " + inner
+        order = " ORDER BY a.id,x.id"
+        self.compare(select + inner + "NOT (EXISTS (SELECT ? FROM b WHERE a.id=b.k AND b.name=?))" + order,
+                     params=[None, "two"])
+        self.compare(select + outer + "NOT (EXISTS (SELECT ? FROM b WHERE x.k=b.k))" + order,
+                     params=[1])
+        self.compare("SELECT a.id AS parent, x.id AS item, x.name AS child FROM a " + inner +
+                     "EXISTS (SELECT ? FROM b WHERE a.id=b.k AND b.name LIKE ? AND b.id=?)" + order,
+                     params=[1, "t%", 2])
+
     def test_wagtail_nested_exists(self):
-        # Reduce the masked shape on Turso's parent/child fixture. Each
-        # predicate works alone. Dropping either one changes the answer.
+        # On Turso's parent/child fixture, parent 2 has children but
+        # none in the requested subset. Parent 3 has no children at all.
         self.create((ROOT / "third_party/turso/in-correlated-subquery.sql").read_text())
         inner = "v.id IN (SELECT f.id FROM tc f WHERE (f.val=10 AND (f.id=1 OR f.id=2)))"
         self.compare(f"SELECT v.parent_id FROM sc v WHERE {inner} ORDER BY v.id",
@@ -817,9 +832,100 @@ class JoinTests(DatabaseCase):
                      "WHERE v.parent_id=(x.id) LIMIT 1) ORDER BY x.id")
         nested = ("SELECT x.id FROM tc x WHERE NOT EXISTS (SELECT 1 AS flag FROM sc v "
                   f"WHERE ({inner} AND v.parent_id=(x.id)) LIMIT 1) ORDER BY x.id")
+        self.compare(nested, nested.replace("NOT EXISTS", "EXISTS"))
+        self.assertEqual(self.cli(nested), "[2]\n[3]\n")
+
+        # Wagtail selects the next active task without an approved or
+        # skipped state for this workflow. Include states from other runs.
+        self.create("""CREATE TABLE task(id INTEGER PRIMARY KEY,name VARCHAR(255),kind INTEGER,active BOOL);
+            CREATE TABLE link(id INTEGER PRIMARY KEY,sort_order INTEGER,workflow_id INTEGER,task_id INTEGER);
+            CREATE TABLE state(id INTEGER PRIMARY KEY,task_id INTEGER,run_id INTEGER,status VARCHAR(50));
+            INSERT INTO task VALUES(1,'review',7,1),(2,'check',7,1),(3,'sign',7,0),(4,'vote',7,1),
+                                   (5,'publish',8,1),(6,'hold',7,NULL),(7,'reject',8,1);
+            INSERT INTO link VALUES(1,1,4,1),(2,2,4,2),(3,3,4,3),(4,4,4,4),(5,6,4,5),(6,0,5,4),
+                                   (7,0,4,6),(8,5,4,7);
+            INSERT INTO state VALUES(1,1,8,'approved'),(2,2,8,'skipped'),(3,4,8,'rejected'),
+                                    (4,4,9,'approved'),(5,1,8,'approved'),(6,NULL,8,'approved'),
+                                    (7,7,8,NULL);
+            CREATE INDEX status_tasks ON state(task_id);
+            CREATE INDEX active_tasks ON task(active);""")
+        where = ("(t.active AND w.workflow_id=? AND NOT (EXISTS (SELECT ? AS flag FROM state v "
+                 "WHERE (v.id IN (SELECT f.id FROM state f WHERE (f.run_id=? AND "
+                 "(f.status=? OR f.status=?))) AND v.task_id=(t.id)) LIMIT 1)))")
+        source = " FROM task t INNER JOIN link w ON (t.id=w.task_id) WHERE "
+        query = "SELECT t.id,t.name,t.kind,t.active" + source + where + " ORDER BY w.sort_order ASC LIMIT ?"
+        for run in (8, 9, 10):
+            for limit in (0, 1, 10):
+                args = [4, None, run, "approved", "skipped", limit]
+                self.compare(query, query.replace("NOT (EXISTS", "(EXISTS"), params=args)
+            self.compare("SELECT count(*)" + source + where, params=args[:-1])
+        run = subprocess.run([BINARY, self.file, "--stats", query, "4", "1", "8",
+                              "text:approved", "text:skipped", "1"], text=True, capture_output=True, check=True)
+        self.assertEqual(run.stdout, '[4,"vote",7,1]\n')
+        # One independent set scan, then one scan for witnesses, then the join.
+        self.assertEqual([line.split()[0] for line in run.stderr.splitlines()],
+                         ["root=1", "root=4", "root=4", "root=2", "root=3"])
+
+    def test_nested_exists_limits_and_nulls(self):
+        self.create("""CREATE TABLE a(id INTEGER PRIMARY KEY, k INTEGER);
+            CREATE TABLE b(id INTEGER PRIMARY KEY, v INTEGER, k INTEGER);
+            CREATE TABLE c(v INTEGER);
+            INSERT INTO a VALUES(1,1),(2,2),(3,3),(4,NULL),(5,4),(6,6);
+            INSERT INTO b VALUES(1,20,1),(2,30,1),(3,20,2),(4,NULL,3),(5,10,NULL);
+            CREATE INDEX cv ON c(v DESC);""", 512)
+        for state in ("empty", "duplicates", "nulls"):
+            with closing(sqlite3.connect(self.file)) as db:
+                if state == "duplicates":
+                    db.execute("INSERT INTO c VALUES(10),(20),(20)")
+                if state == "nulls":
+                    # SQLite 3.53 can miss a NULL in a descending NOT IN
+                    # index, even when the subquery says NOT INDEXED.
+                    db.execute("DROP INDEX cv")
+                    db.execute("INSERT INTO c VALUES(NULL)")
+                db.commit()
+            for exists in ("EXISTS", "NOT EXISTS"):
+                for member in ("IN", "NOT IN"):
+                    cond = f"{exists} (SELECT 1 FROM b WHERE b.k=a.k AND b.v {member} (SELECT v FROM c))"
+                    self.compare(f"SELECT a.id FROM a WHERE {cond} ORDER BY a.id",
+                                 f"SELECT count(*) FROM a WHERE {cond}",
+                                 f"SELECT a.id FROM a WHERE {cond} ORDER BY a.id DESC LIMIT 2 OFFSET 1",
+                                 f"SELECT a.id FROM a WHERE {cond.replace('FROM c', 'FROM c NOT INDEXED')} "
+                                 "ORDER BY a.id")
+        # The correlation slot on the right is neither projected nor the
+        # join key. Missing right rows and stored NULLs cannot witness equality.
+        cond = "EXISTS (SELECT 1 FROM b x WHERE (x.v IN (SELECT v FROM c) AND x.k=r.k) LIMIT ?)"
+        join = " FROM a l LEFT JOIN b r ON l.id=r.id WHERE "
+        self.compare("SELECT l.id" + join + cond + " ORDER BY 1",
+                     "SELECT l.id" + join + "NOT (" + cond + ") ORDER BY 1",
+                     "SELECT count(*)" + join + "NOT (" + cond + ")", params=[1])
+        self.compare("SELECT l.id" + join + cond.replace("r.k", "r.rowid") + " ORDER BY 1",
+                     "SELECT l.id" + join + cond + " AND r.v ORDER BY 1",
+                     "SELECT l.id" + join + "r.v AND " + cond + " ORDER BY 1", params=[1])
+        # A literal or alias with the same spelling must not send ordinary
+        # comparisons and disjunctions through the EXISTS parser.
+        self.compare("SELECT l.id" + join + "(l.id=? OR r.k IS NULL) AND 'EXISTS ('='EXISTS (' ORDER BY 1",
+                     'SELECT l.id FROM a l JOIN b "exists" ON l.id="exists".id '
+                     'WHERE ("exists".id=? OR "exists".v IS NULL) ORDER BY 1', params=[1])
+        for limit in (0, 2, "null", "text:1"):
+            self.cli("SELECT l.id" + join + cond, str(limit), error=True)
+        for bad in ("x.v IN (SELECT v FROM c) OR x.k=r.k",
+                    "x.v IN (SELECT v FROM c WHERE c.v=x.v) AND x.k=r.k",
+                    "x.v IN (SELECT v FROM c WHERE c.v=l.k) AND x.k=r.k",
+                    "x.v IN (SELECT v FROM c) AND x.k=r.k AND x.id=l.id",
+                    "x.v IN (SELECT v FROM c) AND x.v IN (SELECT v FROM c) AND x.k=r.k"):
+            self.cli("SELECT l.id" + join + f"EXISTS (SELECT 1 FROM b x WHERE ({bad}))", error=True)
+        self.cli("SELECT l.id" + join + cond + " OR r.id=1", "1", error=True)
+        self.cli("SELECT l.id" + join + "(l.id=1 AND " + cond + ") OR r.id=1", "1", error=True)
+        self.cli("SELECT l.id" + join + cond.replace("r.k", "r.missing"), "1", error=True)
         with closing(sqlite3.connect(self.file)) as db:
-            self.assertEqual(db.execute(nested).fetchall(), [(2,), (3,)])
-        self.cli(nested, error=True)
+            db.execute("DELETE FROM c")
+            db.execute("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<65537)"
+                       " INSERT INTO c SELECT 20 FROM n")
+            db.commit()
+        sql = "SELECT l.id" + join + cond
+        self.assertIn("row limit", self.cli(sql, "1", error=True))
+        self.assertEqual(self.cli(sql + " LIMIT 0", "1"), "")
+        self.assertEqual(self.cli("SELECT r.id FROM a r WHERE " + cond + " LIMIT 0", "1"), "")
 
     def test_long_in_parameters(self):
         self.create((ROOT / "third_party/turso/in-correlated-subquery.sql").read_text())

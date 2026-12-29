@@ -9,6 +9,9 @@
   WHERE on the final row. Charge unmatched rows to both budgets. Test early stops in test_progress.py.
   A joined SELECT can read an index and its table. Include both in the next input's progress offset
   and retain each root in traversal order. Check test_indexed_join_inputs and test_indexed_join_progress.
+  For required EXISTS in a joined WHERE, select the hidden correlation key from the correct source.
+  Test for witnesses after NULL extension and before OFFSET. Keep an outer LIMIT 0 from building
+  either subquery set. Check test_nested_exists_limits_and_nulls with nullable right keys.
   Append window fields only after the last join and WHERE. Keep joined rowids in the input slots.
   Select hidden arguments, predicates and ordering keys across all inputs. Check the second root in
   test_join_progress_spans_both_trees, and outer joins and derived inputs in test_joined_windows.

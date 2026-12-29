@@ -4542,7 +4542,8 @@ WHERE NOT EXISTS (SELECT 1 FROM InvoiceLine i WHERE i.TrackId=t.TrackId)
 Use distinct table names or aliases and qualify the outer key. Both sources
 must have rowids. The inner SELECT accepts `1`, `NULL`, `*` or one inner column.
 On main it also accepts a bound parameter, an explicit AS label on a single
-expression and a literal LIMIT 1 without OFFSET. The parameter still occupies a slot.
+expression and LIMIT 1 without OFFSET. A bound limit must be the integer 1.
+The projection parameter still occupies a slot.
 [Django's lookup](django.md#one-inner-row) wraps its outer key in parentheses.
 An uncorrelated test stops at the first qualifying row, even for `SELECT NULL`.
 A correlated test accepts one equality between integer keys, optionally
@@ -4553,6 +4554,14 @@ For a bare equality the inner key can come from a complete single-column BINARY
 index in either direction. Extra inner filters require the table. A count
 correlated on the outer rowid can also read that ID from an index.
 See the [index comparison](dialect.md#tracks-without-sales).
+
+On main, a joined query can also require one correlated EXISTS or NOT EXISTS
+alongside other conditions joined by AND. The inner WHERE can test one
+independent integer IN or NOT IN subquery. In [Wagtail](applications.md),
+the first set identifies successful task states. The next scan finds
+the tasks with one of those states. NOT EXISTS then excludes those tasks
+from the workflow. Each set has its own 65,536-row limit. The correlation
+cannot cross OR, refer through two levels or depend on a second outer key.
 
 ## Consume results safely
 

@@ -14,6 +14,7 @@ pub enum Keys {
 
 pub struct Join {
     pub links: Vec<Link>,
+    pub exists: Option<Membership>,
 }
 
 pub struct Link {
@@ -415,6 +416,13 @@ impl Link {
 impl Join {
     pub fn scan<F: FnMut(Row) -> Check<tree::Flow>>(&self, db: &Snapshot, plan: &Plan,
             inputs: Option<&crate::derived::Inputs>, mut progress: Option<Progress<'_>>, prior: usize, mut emit: F) -> Check<Stats> {
+        let mut prior = prior;
+        let mut witness = None;
+        if let Some(sub) = &self.exists {
+            let (stats, probe) = sub.collect(db, &plan.bounds, &mut progress, prior)?;
+            prior += stats.visits();
+            witness = Some((stats, probe));
+        }
         let first = match &mut progress {
             Some(p) => Some(Progress { every: p.every, callback: &mut *p.callback }),
             None => None,
@@ -463,12 +471,19 @@ impl Join {
                     return Ok(false);
                 }
                 if !b.accepts(&row)? { return Ok(false); }
+                if let Some((_, probe)) = &witness {
+                    if !probe.accepts(&row)? { return Ok(false); }
+                }
                 if skip > 0 { skip -= 1; return Ok(false); }
                 let done = !b.count_only && matches!(emit(row)?, tree::Flow::Done);
                 matches += 1;
                 Ok(done || matches == b.limit)
             })?;
             left = prefix;
+        }
+        if let Some((mut first, _)) = witness {
+            first.append_scans(stats);
+            stats = first;
         }
         stats.matched = matches;
         Ok(stats)
@@ -491,6 +506,7 @@ fn member_key(row: &Row, slot: usize) -> Check<Option<i64>> {
 
 pub struct Membership {
     pub kind: Subquery,
+    pub inner: Option<Box<Membership>>,
     pub right: u32,
     pub bounds: Bounds,
     pub slot: usize,
@@ -502,11 +518,28 @@ pub struct Membership {
 impl Membership {
     pub fn scan<F: FnMut(Row) -> Check<tree::Flow>>(&self, db: &Snapshot, plan: &Plan,
             mut progress: Option<Progress<'_>>, prior: usize, emit: F) -> Check<Stats> {
-        let first = match &mut progress {
+        let (mut stats, probe) = self.collect(db, &plan.bounds, &mut progress, prior)?;
+        let second = tree::scan_until(db, plan.root, &probe, progress, prior + stats.visits(), emit)?;
+        stats.matched = second.matched;
+        stats.append_scans(second);
+        Ok(stats)
+    }
+
+    // As in Turso's plan_select_arm, build an independent inner set
+    // before the correlated step. No visitor or LIMIT can observe an
+    // unfinished set. Retain all visits in physical scan order.
+    fn collect(&self, db: &Snapshot, b: &Bounds, progress: &mut Option<Progress<'_>>, mut prior: usize)
+               -> Check<(Stats, Bounds)> {
+        let mut nested = None;
+        if let Some(inner) = &self.inner {
+            let (stats, probe) = inner.collect(db, &self.bounds, progress, prior)?;
+            prior += stats.visits();
+            nested = Some((stats, probe));
+        }
+        let first = match progress {
             Some(p) => Some(Progress { every: p.every, callback: &mut *p.callback }),
             None => None,
         };
-        let b = &plan.bounds;
         let mut keys = Vec::new();
         let mut groups = Vec::new();
         let mut values = Vec::new();
@@ -515,6 +548,9 @@ impl Membership {
         let mut count = 0;
         let mut stats = tree::scan_after(db, self.right, &self.bounds, first, prior, |mut row| {
             if row.fields.len() != self.width { return Err("subquery record does not match schema"); }
+            if let Some((_, probe)) = &nested {
+                if !probe.accepts(&row)? { return Ok(()); }
+            }
             if count == 65536 { return Err("subquery row limit exceeded"); }
             count += 1;
             if let Subquery::Correlated { inner, .. } = self.kind {
@@ -579,9 +615,10 @@ impl Membership {
         probe.desc = b.desc;
         probe.offset = b.offset;
         probe.limit = b.limit;
-        let second = tree::scan_until(db, plan.root, &probe, progress, prior + stats.visits(), emit)?;
-        stats.second = Some((second.root, second.pages_visited, second.records_decoded));
-        stats.matched = second.matched;
-        Ok(stats)
+        if let Some((mut first, _)) = nested {
+            first.append_scans(stats);
+            stats = first;
+        }
+        Ok((stats, probe))
     }
 }

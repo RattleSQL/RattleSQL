@@ -76,6 +76,12 @@ outside RattleSQL packages.
   on the snapshot. We check ownership and exact chain length without decoding unrelated records.
   [The chain regression](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L13457-L13488)
   also covers a spilled [index separator](../../transactions/test_index_ownership.py) here.
+* [Subquery planning](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/subquery.rs#L237-L262)
+  separates [independent sets](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/subquery.rs#L427-L461)
+  from [correlated lookups](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/subquery.rs#L644-L715).
+  Our [join](../../src/join.rt) materializes one integer set before collecting witnesses for EXISTS.
+  [test_join.py](../../tests/test_join.py) extends the [correlation case](in-correlated-subquery.sql)
+  with Wagtail's workflow join, duplicate IDs and NULL. The planner has no general subquery VM.
 * [Turso's coverage check](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L9214-L9254)
   counts every gap between disjoint spans. [check_space](../../src/tree.rt) uses a bitmap for the same total.
   In test_adjacent_fragments, SQLite leaves two adjacent two-byte gaps in both the table and the index.

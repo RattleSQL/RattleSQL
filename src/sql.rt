@@ -377,7 +377,7 @@ fn joined(t: &mut Tokens<'_>, schema: &[Row], table: &mut Table,
             qualified = token == ".";
         }
     }
-    Ok(Some(crate::join::Join { links }))
+    Ok(Some(crate::join::Join { links, exists: None }))
 }
 
 pub fn table_input(t: &mut Tokens<'_>, schema: &[Row]) -> Prepared<Input> {
@@ -4102,6 +4102,7 @@ fn select_fields(bounds: &mut Bounds, slots: &[usize], n: usize, sort: &Option<O
 }
 
 fn select_join(selected: &mut [bool], join: &crate::join::Join) {
+    if let Some(key) = join.exists.as_ref().and_then(|sub| sub.left) { selected[key] = true; }
     use crate::join::Keys;
     for link in &join.links {
         select_predicates(selected, &link.on);
@@ -4163,7 +4164,7 @@ fn correlation(t: &mut Tokens<'_>, outer: &Table, visible: &Scope,
     if !(probe.eat("=") || probe.eat("==")) { return Ok(None); }
     let Ok(b) = correlation_key(&mut probe) else { return Ok(None); };
     let outside = |r: &Reference| match &r.owner {
-        Some(name) => name.eq_ignore_ascii_case(&visible.left),
+        Some(name) => visible.contains(name),
         None => false,
     };
     let (x, y) = if outside(&a) { (a, b) }
@@ -4173,15 +4174,47 @@ fn correlation(t: &mut Tokens<'_>, outer: &Table, visible: &Scope,
     Ok(Some(pair))
 }
 
+fn filter_end(probe: &mut Tokens<'_>) -> bool {
+    probe.rest.trim().is_empty() || probe.eat(")") || probe.eat(";") || probe.eat("order")
+        || probe.eat("limit") || probe.eat("group")
+}
+
+// Only unwrap the entire filter. Pulling a correlation out of a
+// parenthesized arm of an OR would silently drop witnesses.
+fn unwrap_filter(t: &mut Tokens<'_>) -> bool {
+    let mut probe = Tokens { rest: t.rest };
+    if !probe.eat("(") { return false; }
+    let mut depth = 1;
+    while depth > 0 {
+        match probe.next() {
+            Ok("(") => depth += 1,
+            Ok(")") => depth -= 1,
+            Ok(_) => (),
+            Err(_) => return false,
+        }
+    }
+    filter_end(&mut probe) && t.eat("(")
+}
+
 fn subquery_filter(t: &mut Tokens<'_>, outer: &Table, visible: &Scope, table: &Table, scope: &Scope,
-                   params: &[Cell<'_>], next: &mut usize, program: &mut Vec<Step>) -> Prepared<Option<(usize, usize)>> {
+                   params: &[Cell<'_>], next: &mut usize, program: &mut Vec<Step>,
+                   schema: Option<&[Row]>) -> Prepared<(Option<(usize, usize)>, Option<Box<crate::join::Membership>>)> {
     let mut pair = None;
+    let mut inner = None;
     if t.eat("where") {
         if !unshadowed(outer) { return Err(PrepareError::Sql("ambiguous boolean in subquery")); }
+        let wrapped = schema.is_some() && unwrap_filter(t);
         // Only pull a correlation out of a conjunction. A parenthesized
         // disjunction over inner fields is fine, a top-level OR is not.
         loop {
-            if let Some(keys) = correlation(t, outer, visible, table, scope)? {
+            let subset = if let Some(rows) = schema { in_query(t, rows, table, scope, params, next)? }
+                else { None };
+            if let Some(sub) = subset {
+                if inner.is_some() || !matches!(sub.kind, crate::join::Subquery::In) {
+                    return Err(PrepareError::Sql("expected one independent integer IN inside EXISTS"));
+                }
+                inner = Some(Box::new(sub));
+            } else if let Some(keys) = correlation(t, outer, visible, table, scope)? {
                 if pair.is_some() { return Err(PrepareError::Sql("expected one correlated equality")); }
                 pair = Some(keys);
             } else {
@@ -4194,13 +4227,14 @@ fn subquery_filter(t: &mut Tokens<'_>, outer: &Table, visible: &Scope, table: &T
         }
         // With no correlation, preserve the ordinary OR grammar. A
         // qualified outer key in a later arm fails inner name resolution.
-        if pair.is_none() && t.eat("or") {
+        if pair.is_none() && inner.is_none() && t.eat("or") {
             conditions(t, table, scope, params, next, program, 0)?;
             program.push(Step::Or);
             if program.len() >= 4 * MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
         }
+        if wrapped { t.expect(")")?; }
     }
-    Ok(pair)
+    Ok((pair, inner))
 }
 
 fn exists_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Scope,
@@ -4229,7 +4263,7 @@ fn exists_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Sco
     if table.leading.is_some() { return Err(PrepareError::Sql("expected rowid table in EXISTS")); }
     let source = match alias(t, true)? { Some(a) => a, None => name.to_string() };
     let hint = index_hint(t)?;
-    if source.eq_ignore_ascii_case(&visible.left) {
+    if visible.contains(&source) {
         return Err(PrepareError::Sql("EXISTS needs distinct source names"));
     }
     let scope = Scope { result: false, left: source, sources: Vec::new(), merged: Vec::new(), booleans: visible.booleans, labels: Vec::new() };
@@ -4240,12 +4274,20 @@ fn exists_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Sco
     }
     let mut bounds = Bounds::all();
     bounds.missing = table.cols.iter().map(|c| c.missing.clone()).collect();
-    let pair = subquery_filter(t, outer, visible, &table, &scope, params, next, &mut bounds.program)?;
-    let residual = !bounds.program.is_empty();
+    let (pair, inner) = subquery_filter(t, outer, visible, &table, &scope, params, next, &mut bounds.program, Some(schema))?;
+    let residual = !bounds.program.is_empty() || inner.is_some();
+    if pair.is_none() && inner.is_some() { return Err(PrepareError::Sql("expected correlated EXISTS")); }
     plan_filter(&mut bounds, &table)?;
     // LIMIT 1 preserves existence for each outer row. The shared scan
     // still needs every key. OFFSET and LIMIT 0 can change the answer.
-    if t.eat("limit") { t.expect("1")?; }
+    if t.eat("limit") {
+        if t.eat("?") {
+            if !matches!(params.get(*next), Some(Cell::Integer(1))) {
+                return Err(PrepareError::Bind("expected EXISTS limit of one"));
+            }
+            *next += 1;
+        } else { t.expect("1")?; }
+    }
     t.expect(")")?;
     let width = table.cols.len();
     let (kind, left, slot) = if let Some((key, slot)) = pair {
@@ -4259,14 +4301,15 @@ fn exists_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Sco
     if !residual && slot < width && !matches!(hint, Some(Indexed::NotIndexed)) {
         if let Some((root, _)) = seek_candidate(schema, &name, &table.cols[slot].name, &hint, true) {
             bounds.access = Access::KeyScan;
-            return Ok(Membership { right: root, bounds, slot: 0, width: 2, left, negate, kind });
+            return Ok(Membership { right: root, bounds, slot: 0, width: 2, left, negate, kind, inner: None });
         }
     }
     if matches!(hint, Some(Indexed::IndexedBy(_))) {
         return Err(PrepareError::Sql("requested index cannot cover EXISTS"));
     }
     select_fields(&mut bounds, &[slot], width, &None);
-    Ok(Membership { right, bounds, slot, width, left, negate, kind })
+    if let Some(key) = inner.as_ref().and_then(|sub| sub.left) { bounds.selected[key] = true; }
+    Ok(Membership { right, bounds, slot, width, left, negate, kind, inner })
 }
 
 fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Scope,
@@ -4277,7 +4320,12 @@ fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: 
         t.rest = probe.rest;
         return Ok(Some(exists_query(t, schema, outer, visible, params, next, negative)?));
     }
-    probe.rest = t.rest;
+    in_query(t, schema, outer, visible, params, next)
+}
+
+fn in_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Scope,
+            params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<crate::join::Membership>> {
+    let mut probe = Tokens { rest: t.rest };
     if probe.eat("null") { return Ok(None); }
     let Ok(field) = reference(&mut probe, false) else { return Ok(None); };
     let negate = probe.eat("not");
@@ -4310,7 +4358,7 @@ fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: 
     let width = table.cols.len();
     let mut bounds = Bounds::all();
     bounds.missing = table.cols.iter().map(|c| c.missing.clone()).collect();
-    let pair = subquery_filter(t, outer, visible, &table, &scope, params, next, &mut bounds.program)?;
+    let (pair, _) = subquery_filter(t, outer, visible, &table, &scope, params, next, &mut bounds.program, None)?;
     t.expect(")")?;
     // Check before plan_filter can move predicates into table bounds. A complete
     // key scan collects NULLs and duplicates in either physical order.
@@ -4329,7 +4377,7 @@ fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: 
                 bounds.test = test;
             }
             bounds.access = Access::KeyScan;
-            return Ok(Some(crate::join::Membership { right: root, bounds, slot: 0, width: 2, left, negate, kind }));
+            return Ok(Some(crate::join::Membership { right: root, bounds, slot: 0, width: 2, left, negate, kind, inner: None }));
         }
     }
     if matches!(hint, Some(Indexed::IndexedBy(_))) {
@@ -4347,7 +4395,66 @@ fn membership_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: 
         select_fields(&mut bounds, &[slot], width, &None);
         kind
     };
-    Ok(Some(crate::join::Membership { right, bounds, slot, width, left, negate, kind }))
+    Ok(Some(crate::join::Membership { right, bounds, slot, width, left, negate, kind, inner: None }))
+}
+
+// Split one required EXISTS from a joined WHERE. Probe on a copy so
+// ordinary filters (including binds and OR) keep their original grammar.
+fn joined_exists(t: &mut Tokens<'_>, schema: &[Row], table: &Table, scope: &Scope,
+                 params: &[Cell<'_>], next: &mut usize, program: &mut Vec<Step>)
+                 -> Prepared<Option<crate::join::Membership>> {
+    if !t.rest.as_bytes().windows(6).any(|s| s.eq_ignore_ascii_case(b"exists")) { return Ok(None); }
+    let mut search = Tokens { rest: t.rest };
+    loop {
+        let Ok(word) = search.next() else { return Ok(None); };
+        if word.eq_ignore_ascii_case("exists") && search.eat("(") { break; }
+    }
+    let mut probe = Tokens { rest: t.rest };
+    let mut at = *next;
+    let mut terms = Vec::new();
+    let wrapped = unwrap_filter(&mut probe);
+    let mut exists = None;
+    loop {
+        let mut prefix = Tokens { rest: probe.rest };
+        let negative = prefix.eat("not");
+        let group = prefix.eat("(");
+        if prefix.eat("exists") {
+            if exists.is_some() { return Err(PrepareError::Sql("expected one joined EXISTS")); }
+            probe.rest = prefix.rest;
+            let sub = exists_query(&mut probe, schema, table, scope, params, &mut at, negative)?;
+            if !matches!(sub.kind, crate::join::Subquery::Exists) {
+                return Err(PrepareError::Sql("expected a qualified correlation key"));
+            }
+            exists = Some(sub);
+            if group { probe.expect(")")?; }
+        } else {
+            let conjoin = !terms.is_empty();
+            // Django emits a bare qualified flag as a required predicate.
+            // NULL and false both fail a required term.
+            let mut flag = Tokens { rest: probe.rest };
+            let field = reference(&mut flag, false).ok().filter(|f| {
+                let mut end = Tokens { rest: flag.rest };
+                f.owner.is_some() && (end.eat("and") || filter_end(&mut end))
+            });
+            if let Some(field) = field {
+                check_terms(&terms)?;
+                let key = subquery_key(field, table, scope)?;
+                terms.push(Step::Compare(Some(key), Test::Boolean(true, false)));
+                probe.rest = flag.rest;
+            } else {
+                term(&mut probe, table, scope, params, &mut at, &mut terms, 0)?;
+            }
+            if conjoin { terms.push(Step::And); }
+            if terms.len() >= 4 * MAX_TERMS { return Err(PrepareError::Sql("too many conditions")); }
+        }
+        if !probe.eat("and") { break; }
+    }
+    if exists.is_none() { return Ok(None); }
+    if wrapped { probe.expect(")")?; }
+    t.rest = probe.rest;
+    *next = at;
+    *program = terms;
+    Ok(exists)
 }
 
 // A column or output alias visible in WHERE or ON takes precedence.
@@ -5053,7 +5160,7 @@ pub(crate) fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Proj
         None => false,
     });
     let mut scope = Scope { result, left, sources: Vec::new(), merged: Vec::new(), booleans, labels: Vec::new() };
-    let join = if result && right.is_none() { None } else {
+    let mut join = if result && right.is_none() { None } else {
         joined(&mut t, schema, &mut table, &mut scope, params, &mut next, right)?
     };
     let visible = &scope;
@@ -5254,8 +5361,13 @@ pub(crate) fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Proj
         if join.is_none() && table.leading.is_none() {
             membership = membership_query(&mut t, schema, &table, visible, params, &mut next)?;
         }
+        if let Some(chain) = &mut join {
+            chain.exists = joined_exists(&mut t, schema, &table, visible, params, &mut next, &mut bounds.program)?;
+        }
         if membership.is_none() {
-            conditions(&mut t, &table, visible, params, &mut next, &mut bounds.program, 0)?;
+            if !join.as_ref().is_some_and(|j| j.exists.is_some()) {
+                conditions(&mut t, &table, visible, params, &mut next, &mut bounds.program, 0)?;
+            }
             if join.is_none() { crate::filter::pair_text_bounds(&mut bounds.program); }
             equality = plan_filter(&mut bounds, &table)?;
         }
@@ -5507,7 +5619,11 @@ pub(crate) fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Proj
         }
     }
     if bounds.limit == 0 {
-        if let Some(subquery) = &mut membership { subquery.bounds.limit = 0; }
+        let subquery = if let Some(j) = &mut join { j.exists.as_mut() } else { membership.as_mut() };
+        if let Some(sub) = subquery {
+            sub.bounds.limit = 0;
+            if let Some(inner) = &mut sub.inner { inner.bounds.limit = 0; }
+        }
     }
     // Additional conditions need the table layout, even if the projection
     // alone would fit the index. Keep nested predicate planning separate.

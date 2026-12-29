@@ -502,6 +502,33 @@ class Progress(unittest.TestCase):
             self.assertEqual(rows, [(0, 0, 0)])
             self.assertTrue(visit(source, sql + " LIMIT 0", self.fail, every=1, on_progress=self.fail))
 
+    def test_nested_exists_join_progress(self):
+        # Read the same tree four times. Only the omitted ID has no witness.
+        sql = ("SELECT a.id FROM samples a JOIN samples b ON a.id=b.id WHERE NOT EXISTS "
+               "(SELECT 1 FROM samples v WHERE (v.id IN (SELECT f.id FROM samples f WHERE f.id<>?) "
+               "AND v.id=(b.id)) LIMIT 1) ORDER BY a.id")
+        with closing(sqlite3.connect(self.path)) as db:
+            expected = db.execute(sql, [257]).fetchall()
+        self.assertEqual(expected, [(257,)])
+        for visit, source in [(rattlesql.visit, self.path), (rattlesql.visit_image, self.image)]:
+            scan = []
+            self.assertTrue(visit(source, "SELECT id FROM samples", lambda row: None,
+                                  on_progress=scan.append, every=1))
+            pages = len(scan) + 1
+            self.assertGreater(pages, 1)
+            # Stop after the first page of the IN set, the witness scan and each joined input.
+            for stage in range(4):
+                stop = stage * pages + 1
+                events = []
+                self.assertFalse(visit(source, sql, self.fail, [257], every=1,
+                                       on_progress=lambda n: events.append(n) or n < stop))
+                self.assertEqual(events, list(range(1, stop + 1)))
+            events, rows = [], []
+            self.assertTrue(visit(source, sql, rows.append, [257], every=1, on_progress=events.append))
+            self.assertEqual(events, list(range(1, 4 * pages)))
+            self.assertEqual(rows, expected)
+            self.assertTrue(visit(source, sql + " LIMIT 0", self.fail, [257], every=1, on_progress=self.fail))
+
     def test_join_subquery_progress(self):
         # The second input scans two roots. The next physical table must
         # start counting after both of them, even on a same-table join.
