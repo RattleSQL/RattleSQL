@@ -24,18 +24,21 @@ wrong answers. Add SQL syntax only when an application, an issue or the shadow l
 on disposable files. Only canonical items batches support receipt replay. Leave recovery of the separate
 [one-row experiment](docs/update.md) to SQLite. Keep it out of the released drivers pending owner review.
 
-**Next action.** Add v0.2.2 to [the release comparison](tools/release_compare.py) with the digests in docs/release.md.
-Run `make release-compare` on all 36 requests, preserving each tag's page visits and measuring peak memory.
-Update tools/features.py, run `make features-record features` and check the release replay on coverage.html.
+**Release decision.** v0.3 awaits owner approval of the [private review bundle](docs/update.md) and how to
+distribute it. Once authorized, repeat `make application-shadow` and follow the
+[staging guide](CONTRIBUTING.md#stage-a-linux-release).
+
+**Next action.** Extend the integer edit in src/update.rt to a two-level index when the key stays on one leaf.
+Start with a failing SQLite case in transactions/test_index_update.py. Check signed rowid ties at both separators.
+Refuse promoted keys and moves across a separator. Keep unrelated pages byte-identical. At every stop check
+the table and forced index after SQLite recovery with `make crash-test crash-verify`.
 
 **Queue.** When the next action is done, move the top item up and make it concrete. Split anything too big for
 one run. Add a discovery where it belongs in the order. Skip an item only if it is blocked, and say by what.
 
-1. Keep v0.3 unpublished pending the owner's decision on the [local review build](docs/update.md).
-   Follow the [staging guide](CONTRIBUTING.md#stage-a-linux-release) only after approval.
-2. Test integer moves in an index with more than one leaf. Start with moves that stay between the same
-   separators. Check adjacent promoted keys and ties before allowing a write across a page boundary.
-3. Reduce the most frequent [SQLAlchemy refusal](docs/applications.md) to a two-table SELECT.
+1. Move an existing key across a separator when both leaves have room. Check the root and both children,
+   repeat the fault injections and extend the Python tests to cover additional page writes.
+2. Reduce the most frequent [SQLAlchemy refusal](docs/applications.md) to a two-table SELECT.
    Pin empty matches, duplicates and parameter order before widening the reader.
 
 ## SQLite replacement gates

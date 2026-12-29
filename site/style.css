@@ -103,7 +103,7 @@ footer span { margin-right: auto; }
   nav a span[aria-hidden] { display: none; }
 }
 
-/* A column represents the same query in all three versions. */
+/* A column represents the same query in every release. */
 #releases .scores { margin-block: 1.7rem; font: 550 clamp(.74rem, 1.13vw, .95rem) var(--mono); }
 #releases .scores > div { display: flex; justify-content: space-between; gap: .78rem; align-items: center; }
 #releases .scores > div + div { margin-top: .95rem; }
@@ -137,7 +137,7 @@ footer span { margin-right: auto; }
   .cells i { height: .75rem; border-radius: 1px; }
   .cells .selected { outline-offset: 0; }
   .pick label { font-size: 1.05rem; }
-  #outcomes { font-size: .8rem; }
+  #outcomes { display: grid; grid-template-columns: 1fr 1fr; gap: .85rem; font-size: .8rem; }
   #outcomes strong { font-size: .96rem; }
 }
 /* Counterexample lab */

@@ -127,46 +127,51 @@ matched the SHA-256 digests from the two builds.
 
 ## Comparing releases
 
-The three Linux releases ran the same SQL on the same snapshots.
-**v0.2.0 and v0.2.1 both matched SQLite on all 36 requests.** v0.1.0
+The four Linux releases ran the same SQL on the same snapshots.
+**All three v0.2.x releases matched SQLite on all 36 requests.** v0.1.0
 matched four lookups and refused the other 32 before returning any rows.
 
-| Application | v0.1.0 matches | v0.2.0 matches | v0.2.1 matches |
-| --- | ---: | ---: | ---: |
-| [Chinook](../site/catalogue.json) | 3/16 | 16/16 | 16/16 |
-| [Issue tracker](../site/workloads.json) | 1/10 | 10/10 | 10/10 |
-| [Airport directory](../site/workloads.json) | 0/10 | 10/10 | 10/10 |
+| Application | v0.1.0 | v0.2.0 | v0.2.1 | v0.2.2 |
+| --- | ---: | ---: | ---: | ---: |
+| [Chinook](../site/catalogue.json) | 3/16 | 16/16 | 16/16 | 16/16 |
+| [Issue tracker](../site/workloads.json) | 1/10 | 10/10 | 10/10 | 10/10 |
+| [Airport directory](../site/workloads.json) | 0/10 | 10/10 | 10/10 | 10/10 |
 
 These are application examples. For a wider SQL sample, see the
 [358 Turso queries](dialect.md#reproduce).
 
 Run `make release-compare` on Linux x86-64 with AVX2, glibc 2.34+, a C compiler,
 pkg-config, Python with pip and venv, Node.js and npm. The test verifies the
-five archive digests and installs both SDKs offline. The v0.1.0 CLI predates
-parameters, so all three CLIs get SQL literals. SQLite gets the original bound
+seven archive digests and installs all three SDKs offline. The v0.1.0 CLI predates
+parameters, so all four CLIs get SQL literals. SQLite gets the original bound
 request. A mismatch in value, type or order fails the test. A second pass uses
-parameters through the CLI, Python and Node.js for both SDK releases. Both
+parameters through the CLI, Python and Node.js for each SDK release. Both
 drivers also check column names and run from paths and byte images.
-The counters for [v0.2.0](../tools/v0.2.0-work.json) and [v0.2.1](../tools/v0.2.1-work.json)
-preserve the rows, page visits and records decoded for each release.
+The records for [v0.2.0](../tools/v0.2.0-work.json), [v0.2.1](../tools/v0.2.1-work.json)
+and [v0.2.2](../tools/v0.2.2-work.json) preserve rows, page visits and records
+decoded per request. Every counter matched between v0.2.1 and v0.2.2.
+The 16 Chinook requests visited 192 pages in total, the issue tracker 62
+and the airport directory 17,895. Repeated visits count each time.
 The [live results](https://rattlesql.dev/coverage.html) track the current reader.
 
 ### Page visits and memory
 
 The [Linux probe](../tools/peak.c) takes the median of three fresh CLI
 processes per query. Peak resident memory includes the executable.
-Page visits exclude the schema. The three releases visited the same number
-of table pages on each query. v0.2.1 used more memory than v0.2.0 on this host.
+Page visits exclude the schema. The four releases visited the same number
+of table pages on each query. The median peak for the million-row count
+changed by just 8 KiB between v0.2.1 and v0.2.2. The variation across the
+three processes was larger than that difference.
 
-| Query | Page visits | v0.1.0 peak KiB | v0.2.0 peak KiB | v0.2.1 peak KiB |
-| --- | ---: | ---: | ---: | ---: |
-| Chinook track 1 | 2 | 296 | 1,644 | 2,984 |
-| Event 999,999 | 5 | 168 | 1,644 | 2,984 |
-| Count all events | 204,076 | 2,216 | 1,772 | 2,984 |
+| Query | Page visits | v0.1.0 peak KiB | v0.2.0 peak KiB | v0.2.1 peak KiB | v0.2.2 peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chinook track 1 | 2 | 384 | 1,612 | 3,072 | 2,144 |
+| Event 999,999 | 5 | 152 | 1,644 | 2,088 | 3,032 |
+| Count all events | 204,076 | 2,104 | 1,736 | 3,020 | 3,012 |
 
 This run of `make release-compare` used SQLite 3.53.1, Linux 6.18.64 and an
-Intel Xeon Platinum 8573C. The [event table](../tools/footprint.py) has one
-million rows on 512-byte pages. All three CLIs counted cells without decoding
+Intel Xeon Platinum 8370C. The [event table](../tools/footprint.py) has one
+million rows on 512-byte pages. All four CLIs counted cells without decoding
 records. Memory depends on the host and which executable pages become resident.
 
 The [earlier run](https://github.com/RattleSQL/RattleSQL/blob/v0.2.1/docs/release.md#page-visits-and-memory)

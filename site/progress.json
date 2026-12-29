@@ -28,7 +28,7 @@
       "name": "Save changes",
       "detail": "Create tables, add, edit and delete rows",
       "works": [1, "Prototype"],
-      "tested": [1, "Longer and shorter notes"],
+      "tested": [1, "Notes and indexed keys"],
       "proved": [0, "Not yet"]
     },
     {
@@ -56,7 +56,7 @@
       "name": "Use it from your code",
       "detail": "C, Python and Node.js",
       "works": [1, "Python on PyPI"],
-      "tested": [1, "Checked against SQLite"],
+      "tested": [1, "Three Python test suites"],
       "proved": [0, "Not yet"]
     },
     {

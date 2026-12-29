@@ -22,6 +22,10 @@ SDK = "b0a7acd2571e6bccf668418bdbec35afd50cb782665ee3905b4c04e1d5426d63"
 PATCH_TAG = "v0.2.1"
 PATCH_CLI = "8585a7464dd8e004bb010212125ad89c4a1362183b53bd845f545d88270a11c6"
 PATCH_SDK = "488ae75c6151ba9c1e19137fab669877b7360969129eadcfc214f19ce6da4293"
+LATEST_TAG = "v0.2.2"
+LATEST_CLI = "01021c7eebf40675c5540cab6bbe58ca0472aa66b5fa4843ceb76fc114ec396f"
+LATEST_SDK = "ab643ea3ea99119ac548dd1b326480e7ae1d233383f79de327d7ad2d81af2ebc"
+PREVIEWS = {TAG: (CLI, SDK), PATCH_TAG: (PATCH_CLI, PATCH_SDK), LATEST_TAG: (LATEST_CLI, LATEST_SDK)}
 OLD_MATCHES = {
     "Chinook": {"artist", "track", "missing track"},
     "issues": {"issue detail"},
@@ -152,10 +156,10 @@ def main(tmp):
     shutil.copyfile(corpus.chinook(), path)
     music_before = corpus.fingerprint(path)
     binaries = [(compatibility.TAG, compatibility.download(tmp))]
-    patch = tmp / PATCH_TAG
-    patch.mkdir()
-    binaries.append((TAG, check_sdk(tmp, path, TAG, CLI, SDK)))
-    binaries.append((PATCH_TAG, check_sdk(patch, path, PATCH_TAG, PATCH_CLI, PATCH_SDK)))
+    for tag, (cli, sdk) in PREVIEWS.items():
+        root = tmp if tag == TAG else tmp / tag
+        root.mkdir(exist_ok=True)
+        binaries.append((tag, check_sdk(root, path, tag, cli, sdk)))
     for suite, source in (("Chinook", path), ("issues", tmp / "issues.db"), ("airports", tmp / "airports.db")):
         before = corpus.fingerprint(source)
         compare_literals(suite, source, binaries)
@@ -167,7 +171,7 @@ def main(tmp):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 4 and sys.argv[1] == "--installed" and sys.argv[3] in (TAG, PATCH_TAG):
+    if len(sys.argv) == 4 and sys.argv[1] == "--installed" and sys.argv[3] in PREVIEWS:
         installed(Path(sys.argv[2]), sys.argv[3])
     elif len(sys.argv) == 1:
         with TemporaryDirectory() as directory:

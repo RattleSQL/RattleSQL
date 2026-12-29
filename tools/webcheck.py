@@ -271,7 +271,7 @@ def release_replay(page, url):
         assert [json.loads(row) for row in page.inner_text("#example-rows").splitlines()] == query["rows"]
         assert page.locator("#outcomes strong").all_text_contents() == [
             "Match" if match else "Refused" for match in query["matches"]]
-        assert page.locator(f".cells i.selected:nth-child({i + 1})").count() == 3
+        assert page.locator(f".cells i.selected:nth-child({i + 1})").count() == len(report["releases"])
 
 
 def check_resume(page, url):
@@ -1350,6 +1350,7 @@ def main():
         raise SystemExit("Run without -O to check assertions")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true", help="check rattlesql.dev after Pages deploys")
+    parser.add_argument("--releases", action="store_true", help="check the status table and release replay only")
     args = parser.parse_args()
     with serve(args.live) as url, sync_playwright() as api:
         if args.live:
@@ -1360,19 +1361,23 @@ def main():
             page.set_default_timeout(12000)
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
-            moons(page, url)
-            middle(page, url)
+            if not args.releases:
+                moons(page, url)
+                middle(page, url)
             progress(page, url)
             release_replay(page, url)
-            transfer(page, url)
-            flight(page, url)
-            wal(page, url)
-            previous_demos(page, url)
-            coverage(page, url)
+            if not args.releases:
+                transfer(page, url)
+                flight(page, url)
+                wal(page, url)
+                previous_demos(page, url)
+                coverage(page, url)
             assert not errors, errors
-            print(f"{width}px · moons, overflow, progress, releases, transfer, rollback, flight log, WAL, decoder, page reads and coverage passed", flush=True)
+            checks = "progress and releases" if args.releases else "all website checks"
+            print(f"{width}px · {checks} passed", flush=True)
             page.close()
-        still(browser, url)
+        if not args.releases:
+            still(browser, url)
         browser.close()
 
 

@@ -66,13 +66,15 @@ CASES = [case for group in GROUPS.values() for case in group]
 FIRST = compatibility.TAG
 PREVIEW = release_compare.TAG
 PATCH = release_compare.PATCH_TAG
-RELEASES = (FIRST, PREVIEW, PATCH)
+LATEST = release_compare.LATEST_TAG
+RELEASES = (FIRST, *release_compare.PREVIEWS)
 TURSO = f"Turso {turso.VERSION}"
 BASELINES = {
     FIRST: {name for name, _ in CASES if name != "Rowid"},
     PREVIEW: {"Descending index", "View", "Union", "Recursive CTE", "Filtered sum",
               "Text", "JSON rows", "Date arithmetic", "Formatting"},
     PATCH: set(),
+    LATEST: set(),
     TURSO: set(),
 }
 
@@ -132,8 +134,8 @@ def measure(folder, binary, full=False):
         return refused
 
     if full:
-        for tag, digest in [(FIRST, compatibility.SHA256), (PREVIEW, release_compare.CLI),
-                            (PATCH, release_compare.PATCH_CLI)]:
+        for tag in RELEASES:
+            digest = compatibility.SHA256 if tag == FIRST else release_compare.PREVIEWS[tag][0]
             app = folder / tag
             app.mkdir()
             refused = run(compatibility.download(app, tag, digest))
@@ -165,25 +167,25 @@ def replay(results):
 
 
 def chart(results):
-    svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="760" height="340" viewBox="0 0 760 340" role="img" aria-labelledby="title desc">',
+    svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="760" height="381" viewBox="0 0 760 381" role="img" aria-labelledby="title desc">',
            '<title id="title">24 SQLite reads across releases</title>',
            '<desc id="desc">' + '. '.join(f'{tag} matched {24-len(gaps)}' for tag, gaps in results.items()) + '.</desc>',
-           '<rect width="760" height="340" rx="14" fill="#000621"/>',
+           '<rect width="760" height="381" rx="14" fill="#000621"/>',
            '<g font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#ffecbc">',
-           '<path d="M24 220H736" stroke="#364468"/>',
+           '<path d="M24 261H736" stroke="#364468"/>',
            '<text x="24" y="36" font-weight="bold">RattleSQL</text>',
            '<text x="734" y="36" text-anchor="end">Matched</text>']
     for i, group in enumerate(GROUPS):
         svg.append(f'<text x="{209+i*125}" y="36" text-anchor="middle">{group}</text>')
-    for (tag, gaps), y in zip(results.items(), (70, 111, 152, 193, 248, 289), strict=True):
-        color = "#ff823d" if tag == PATCH else "#ffecbc"
+    for (tag, gaps), y in zip(results.items(), (70, 111, 152, 193, 234, 289, 330), strict=True):
+        color = "#ff823d" if tag == LATEST else "#ffecbc"
         svg.append(f'<g transform="translate(0 {y})" fill="{color}"><text x="24" y="7">{tag}</text>')
         for i, (name, _) in enumerate(CASES):
             x = 155 + (i // 6) * 125 + (i % 6) * 19
             style = ' fill="none" stroke="#8591ae" stroke-width="1.5"' if name in gaps else ''
             svg.append(f'<rect x="{x}" y="-7" width="14" height="14" rx="3"{style}/>')
         svg.append(f'<text x="734" y="7" text-anchor="end" font-weight="bold">{24-len(gaps)} / 24</text></g>')
-    svg.append('<text x="24" y="324" font-size="19" fill="#bec9e2">Each square is one query. Empty squares are refusals.</text></g></svg>')
+    svg.append('<text x="24" y="365" font-size="19" fill="#bec9e2">Each square is one query. Empty squares are refusals.</text></g></svg>')
     return "\n".join(svg) + "\n"
 
 
@@ -197,7 +199,7 @@ def report(results):
              "feature, performance, writes, locking or recovery. See the [replacement goals](../PLAN.md#sqlite-replacement-gates)",
              "and the separate [application comparison](dialect.md#three-engines).", "",
              "Run `make features` on Linux x86-64. The [runner](../tools/features.py) creates a disposable",
-             "snapshot and verifies the three release archives and the pyturso wheel by SHA-256. It compares",
+             "snapshot and verifies the four release archives and the pyturso wheel by SHA-256. It compares",
              "their results and the checked CLI with local SQLite. The original reference was SQLite 3.53.1.",
              "The SQLite build needs JSON support. Column labels are outside this check.", "",
              "## Can an application write?", "",
@@ -212,8 +214,8 @@ def report(results):
              "## Unmatched reads", "",
              " → ".join(f"**{tag}** {len(results[tag])}" for tag in (*RELEASES, "main")), ""]
     for group, cases in GROUPS.items():
-        lines.extend([f"## {group}", "", f"| Example | {FIRST} | {PREVIEW} | {PATCH} | main | {TURSO} |",
-                      "| --- | --- | --- | --- | --- | --- |"])
+        headers = ["Example", *RELEASES, "main", TURSO]
+        lines.extend([f"## {group}", "", "| " + " | ".join(headers) + " |", "| --- " * len(headers) + "|"])
         for name, _ in cases:
             marks = ["Refused" if name in gaps else "Match" for tag, gaps in results.items() if tag != "SQLite"]
             lines.append(f"| {name} | " + " | ".join(marks) + " |")

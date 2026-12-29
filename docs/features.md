@@ -11,7 +11,7 @@ feature, performance, writes, locking or recovery. See the [replacement goals](.
 and the separate [application comparison](dialect.md#three-engines).
 
 Run `make features` on Linux x86-64. The [runner](../tools/features.py) creates a disposable
-snapshot and verifies the three release archives and the pyturso wheel by SHA-256. It compares
+snapshot and verifies the four release archives and the pyturso wheel by SHA-256. It compares
 their results and the checked CLI with local SQLite. The original reference was SQLite 3.53.1.
 The SQLite build needs JSON support. Column labels are outside this check.
 
@@ -29,51 +29,51 @@ The read counts below exclude these operations.
 
 ## Unmatched reads
 
-**v0.1.0** 23 → **v0.2.0** 9 → **v0.2.1** 0 → **main** 0
+**v0.1.0** 23 → **v0.2.0** 9 → **v0.2.1** 0 → **v0.2.2** 0 → **main** 0
 
 ## Lookups
 
-| Example | v0.1.0 | v0.2.0 | v0.2.1 | main | Turso 0.8.4 |
-| --- | --- | --- | --- | --- | --- |
-| Rowid | Match | Match | Match | Match | Match |
-| Range | Refused | Match | Match | Match | Match |
-| Pagination | Refused | Match | Match | Match | Match |
-| Pattern | Refused | Match | Match | Match | Match |
-| Descending index | Refused | Refused | Match | Match | Match |
-| View | Refused | Refused | Match | Match | Match |
+| Example | v0.1.0 | v0.2.0 | v0.2.1 | v0.2.2 | main | Turso 0.8.4 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Rowid | Match | Match | Match | Match | Match | Match |
+| Range | Refused | Match | Match | Match | Match | Match |
+| Pagination | Refused | Match | Match | Match | Match | Match |
+| Pattern | Refused | Match | Match | Match | Match | Match |
+| Descending index | Refused | Refused | Match | Match | Match | Match |
+| View | Refused | Refused | Match | Match | Match | Match |
 
 ## Relations
 
-| Example | v0.1.0 | v0.2.0 | v0.2.1 | main | Turso 0.8.4 |
-| --- | --- | --- | --- | --- | --- |
-| Left join | Refused | Match | Match | Match | Match |
-| Anti-join | Refused | Match | Match | Match | Match |
-| Membership | Refused | Match | Match | Match | Match |
-| Union | Refused | Refused | Match | Match | Match |
-| CTE | Refused | Match | Match | Match | Match |
-| Recursive CTE | Refused | Refused | Match | Match | Match |
+| Example | v0.1.0 | v0.2.0 | v0.2.1 | v0.2.2 | main | Turso 0.8.4 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Left join | Refused | Match | Match | Match | Match | Match |
+| Anti-join | Refused | Match | Match | Match | Match | Match |
+| Membership | Refused | Match | Match | Match | Match | Match |
+| Union | Refused | Refused | Match | Match | Match | Match |
+| CTE | Refused | Match | Match | Match | Match | Match |
+| Recursive CTE | Refused | Refused | Match | Match | Match | Match |
 
 ## Reports
 
-| Example | v0.1.0 | v0.2.0 | v0.2.1 | main | Turso 0.8.4 |
-| --- | --- | --- | --- | --- | --- |
-| Grouping | Refused | Match | Match | Match | Match |
-| Having | Refused | Match | Match | Match | Match |
-| Distinct count | Refused | Match | Match | Match | Match |
-| Filtered sum | Refused | Refused | Match | Match | Match |
-| Ranking | Refused | Match | Match | Match | Match |
-| Running total | Refused | Match | Match | Match | Match |
+| Example | v0.1.0 | v0.2.0 | v0.2.1 | v0.2.2 | main | Turso 0.8.4 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Grouping | Refused | Match | Match | Match | Match | Match |
+| Having | Refused | Match | Match | Match | Match | Match |
+| Distinct count | Refused | Match | Match | Match | Match | Match |
+| Filtered sum | Refused | Refused | Match | Match | Match | Match |
+| Ranking | Refused | Match | Match | Match | Match | Match |
+| Running total | Refused | Match | Match | Match | Match | Match |
 
 ## Functions
 
-| Example | v0.1.0 | v0.2.0 | v0.2.1 | main | Turso 0.8.4 |
-| --- | --- | --- | --- | --- | --- |
-| NULL fallback | Refused | Match | Match | Match | Match |
-| Text | Refused | Refused | Match | Match | Match |
-| JSON value | Refused | Match | Match | Match | Match |
-| JSON rows | Refused | Refused | Match | Match | Match |
-| Date arithmetic | Refused | Refused | Match | Match | Match |
-| Formatting | Refused | Refused | Match | Match | Match |
+| Example | v0.1.0 | v0.2.0 | v0.2.1 | v0.2.2 | main | Turso 0.8.4 |
+| --- | --- | --- | --- | --- | --- | --- |
+| NULL fallback | Refused | Match | Match | Match | Match | Match |
+| Text | Refused | Refused | Match | Match | Match | Match |
+| JSON value | Refused | Match | Match | Match | Match | Match |
+| JSON rows | Refused | Refused | Match | Match | Match | Match |
+| Date arithmetic | Refused | Refused | Match | Match | Match | Match |
+| Formatting | Refused | Refused | Match | Match | Match | Match |
 
 ## Reproduce in SQLite
 
