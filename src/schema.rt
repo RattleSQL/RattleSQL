@@ -458,19 +458,33 @@ fn parse_table(ddl: &str, info: &mut Option<Vec<Info>>) -> Check<Table> {
 
 // Match only complete, explicit one-column indexes in the requested direction. A partial
 // predicate, expression or trailing key changes which rows we can promise.
-pub fn covering(ddl: &str, column: &str, descending: bool) -> Check<bool> {
+pub struct Index {
+    pub unique: bool,
+    pub name: String,
+    pub table: String,
+    pub column: String,
+    pub descending: bool,
+}
+
+pub fn index(ddl: &str) -> Check<Index> {
     let mut t = Tokens { rest: ddl };
     t.expect("create")?;
-    t.eat("unique");
+    let unique = t.eat("unique");
     t.expect("index")?;
-    nm(&mut t)?;
+    let name = nm(&mut t)?;
     t.expect("on")?;
-    nm(&mut t)?;
+    let table = nm(&mut t)?;
     t.expect("(")?;
-    if !nm(&mut t)?.eq_ignore_ascii_case(column) { return Ok(false); }
+    let column = nm(&mut t)?;
     if t.eat("collate") { t.expect("binary")?; }
-    if descending { t.expect("desc")?; } else { t.eat("asc"); }
+    let descending = t.eat("desc");
+    if !descending { t.eat("asc"); }
     t.expect(")")?;
     t.end()?;
-    Ok(true)
+    Ok(Index { unique, name, table, column, descending })
+}
+
+pub fn covering(ddl: &str, column: &str, descending: bool) -> Check<bool> {
+    let key = index(ddl)?;
+    Ok(key.column.eq_ignore_ascii_case(column) && key.descending == descending)
 }

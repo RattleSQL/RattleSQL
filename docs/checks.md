@@ -10,12 +10,14 @@ Test new syntax beyond those cases with small fixtures. Retain the [91 corpus ch
 
 ## Storage contracts
 
+- [Moving a priority](transactions.md#moving-an-indexed-key) covers 12 stops on each of two SQLite files.
+  Run `make crash-test crash-verify cursor-demo bindings-test update-preview` for ties, busy and stale writers.
 - [Resizing one note](transactions.md#changing-a-file-that-sqlite-made) covers 33 stops with both journal readers.
   Run `make crash-test crash-verify` for the exact fit, split refusal, overflow neighbor and header growth.
 - `make counterexample` checks the [standalone decoder](../examples/varint/README.md) and
   replays both errors in the full reader. Use `make varint-case` to check only the small package.
 - `make fault-test disk-proof` checks [page coverage and call order](transactions.md#any-commit-any-power-cut).
-  Match three commits and two repairs against Linux traces, including both directions of resize.
+  Match three commits and two repairs against Linux traces. Keep the [28 indexed update faults](transactions.md#failed-system-calls).
 - `make crash-test crash-verify` replays [24 SQLite journals](transactions.md#replay-a-captured-journal)
   over stdin. Compare restored bytes, integrity and typed reads. Require empty output on malformed input.
 

@@ -20,9 +20,10 @@ database path. Keep it out of the CLI and bindings. It runs in a private tempora
   During rollback, restore pages and undo growth before syncing. Never truncate a live input as cleanup.
   Validate every record before the first write. Hold SQLite-compatible locks. Closing a second handle
   can silently release every POSIX lock on that inode. Test contention from a separate process.
-- [update.rt](update.rt) plans from bytes read under lock. Refuse dependencies on the changed column.
-  In test_update.py compare same-width edits byte for byte with SQLite. For resized text compare typed rows,
-  integrity and untouched pages. Compare crash outcomes with the clean commit because SQLite may pack differently.
+- [update.rt](update.rt) plans only from locked bytes after rechecking identity, sidecars and the change counter.
+  Allow one validated integer index leaf. Refuse other dependencies. Compare unindexed same-width edits byte
+  for byte with SQLite. For repacking or moving an index key compare typed rows, integrity and untouched pages.
+  Check exact crash outcomes against the clean commit in test_update.py and test_index_update.py.
 - The [shared reader](shared.rt) must acquire the pending byte before the shared range and
   release only the pending byte before reading. Check sidecars under lock, never recover.
   Both reads use the one read-only descriptor. Keep this mode out of the CLI and drivers.

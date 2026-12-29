@@ -1,23 +1,26 @@
 // UPDATE one value in a table that SQLite created. The engine finds the bytes.
-// Only the target leaf and the counters on page one may change.
+// Journal both leaves and page one together when a secondary key moves.
 use engine::{Database, Patch};
 use images::{Check, PAGE};
 use crate::changes::Changes;
 use crate::journal::word;
 
-// None means that the row already holds this value. SQLite then writes nothing,
-// not even its change counter.
+// Keep a no-op byte-identical, including an indexed column. SQLite may
+// reinsert an unchanged key and advance its counter in that case.
 pub fn plan(image: &[u8], query: &str) -> Check<Option<Changes>> {
     if image.len() < PAGE || image.len() % PAGE != 0 || image[16..18] != [16, 0] || image[20] != 0 {
         return Err("need 4096-byte pages without reserved space");
     }
     let version = word(image, 24);
     if version == 4294967295 { return Err("unsupported change counter"); }
-    let (at, bytes) = match Database::from_image(image.to_vec())?.update(query, images::put)? {
-        Patch::Bytes(at, bytes) => (at, bytes),
+    let mut after = image.to_vec();
+    let (at, bytes) = match Database::from_image(image.to_vec())?.update(query, images::put, images::integer_entry)? {
+        Patch::Bytes(at, bytes, index) => {
+            if let Some((base, page)) = index { after[base..base + PAGE].copy_from_slice(&page); }
+            (at, bytes)
+        }
         Patch::Leaf(at, cells) => (at, images::packed_leaf(&cells)?),
     };
-    let mut after = image.to_vec();
     after[at..at + bytes.len()].copy_from_slice(&bytes);
     if after == image { return Ok(None); }
     // SQLite trusts the page count at 28 only if both counters agree.
@@ -26,9 +29,13 @@ pub fn plan(image: &[u8], query: &str) -> Check<Option<Changes>> {
     after[28..32].copy_from_slice(&((image.len() / PAGE) as u32).to_be_bytes());
     after[92..96].copy_from_slice(&counter);
     // A second application must now be a no-op, even after a repack.
-    let Patch::Bytes(at, bytes) = Database::from_image(after.to_vec())?.update(query, images::put)? else {
+    let check = Database::from_image(after.to_vec())?.update(query, images::put, images::integer_entry)?;
+    let Patch::Bytes(at, bytes, index) = check else {
         return Err("the updated row still needs resizing");
     };
     if after[at..at + bytes.len()] != bytes[..] { return Err("the updated row does not read back"); }
+    if let Some((base, page)) = index {
+        if after[base..base + PAGE] != page[..] { return Err("the updated index does not read back"); }
+    }
     Ok(Some(Changes::plan(image.to_vec(), after, false)?))
 }

@@ -173,6 +173,14 @@ writer-test: writer build
 crash-demo: build .local/transactions
 	@python3 transactions/crash.py
 
+.PHONY: update-demo update-preview
+update-demo: bindings .local/transactions
+	PYTHONPATH=bindings python3 transactions/update_demo.py
+
+update-preview: bindings
+	@tools/bazel build //transactions
+	python3 tools/update_preview.py
+
 cursor-demo: .local/transactions
 	@python3 transactions/cursor_resize.py
 

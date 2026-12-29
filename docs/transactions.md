@@ -59,9 +59,10 @@ then change just the database's `user_version` to catch a mismatch with correct 
 The writer runs only in disposable directories. It accepts the transfer
 fixture, [fresh SQL scripts](#one-query-two-answers) and
 [indexed batches](#indexed-batches). Fresh scripts can name the table, columns and index.
-Only the original `items` layout can be reused. The writer compares bytes under lock. Restart needs the
+Only the original `items` layout can be reused for batch edits. Restart needs the
 known input or an [edit receipt](#restart-without-the-original-rows).
-The released CLI and the bindings remain read-only.
+The [single-row experiment](#moving-an-indexed-key) instead opens a file
+SQLite created and relies on SQLite for recovery. The released CLI and bindings remain read-only.
 
 | Question | Check |
 | --- | --- |
@@ -69,7 +70,7 @@ The released CLI and the bindings remain read-only.
 | Can each engine undo the other’s writes? | [Kill SQLite](#kill-sqlite-instead) and [interrupt recovery](#a-second-crash-during-recovery) |
 | Can we edit a file that SQLite made? | [Changing the length of a note](#changing-a-file-that-sqlite-made) |
 | Do old and new transactions mix? | [51,200 restarts](#100-seeds) and [alternating commits](#taking-turns-with-sqlite) |
-| Does an error mean rollback? | [73 syscall failures](#failed-system-calls) and [the lost reply](#the-lost-reply) |
+| Does an error mean rollback? | [164 syscall failures](#failed-system-calls) and [the lost reply](#the-lost-reply) |
 | Can a valid file lose data? | [Missing page](#the-missing-page) and [short writes](#short-writes) |
 | What does the proof assume? | [Byte model](#what-the-checker-establishes) and [898 simulated power cuts](#power-loss-model) |
 | Is the order of writes and syncs right? | [Proof for any commit](#any-commit-any-power-cut) |
@@ -215,12 +216,17 @@ a different call trips or execution proceeds past the fault.
 | Recovery after database sync | 12 | 12 | 5 | 1 |
 | Truncate and extend during edits and undo | 11 | 11 | 8 | 0 |
 | Index split and collapse during edits and undo | 19 | 19 | 16 | 0 |
+| Update an indexed priority in a SQLite file | 16 | 16 | 11 | 1 |
 | Resume queue recovery after restoring the root | 17 | 17 | 10 | 1 |
 | Confirm a commit after losing the reply | 1 | 1 | 1 | 0 |
 | [Shared reader](#holding-a-read-lock) | 6 | 6 | 0 | 2 |
 
 On Linux with strace 6.13 and SQLite 3.53.1, the two engines recovered
-identical files in all 128 writer and recovery cases. Eight more injections
+identical files in the original 128 writer and recovery cases. For the
+[indexed priority](#a-python-queue), 26 of 28 injected failures left
+the original bytes after SQLite recovery. Only EIO and ENOSPC on the
+final directory sync left the new bytes. Replay of every published
+journal before recovery also restored the original file. Eight more injections
 cover the read-only open, three lock calls and two reads. The database
 stayed unchanged. Only failure on the second read could follow a result.
 
@@ -736,7 +742,7 @@ deleting four nearby notes to make room, we replaced the 112-byte note with
 112, 210 or zero bytes. The [tests](../transactions/test_update.py) compare every
 row, value and type with SQLite's own UPDATE and run `integrity_check`. SQLite
 can pack a changed record differently. Outside the one leaf and the two copies
-of the change counter, every byte stayed put. When the value keeps its width
+of the change counter, every byte stayed put. When an unindexed value keeps its width
 the *entire file* matches SQLite, including over 120 changes to flags, text
 and integers. Setting the same value writes nothing.
 
@@ -751,14 +757,82 @@ wins and the update returns busy.
 | --- | --- |
 | A different integer width or a change of type | Only text may change length |
 | An edit needing an overflow page or a split | The replacement must fit one leaf |
-| A column that an index, trigger, CHECK or foreign key can depend on | They would need to change or run too |
+| Triggers, CHECKs, foreign keys or unsupported dependent indexes | They would need to change or run too |
 | Tables with a UNIQUE or PRIMARY KEY index of their own | We don't yet work out which columns it covers |
 | A target row on overflow pages, WITHOUT ROWID, page sizes other than 4,096 | Outside this experiment |
 
 The tests for CHECK and foreign keys look for the word anywhere in the
 declaration, so they can refuse a harmless update. Run `make crash-test crash-verify`.
-The process still opens only `transfer.db` in its own directory. It isn't part of
-the CLI or the drivers.
+The process still opens only `transfer.db` in its own directory.
+
+### Moving an indexed key
+
+An index can disagree with its table after just one page write. The
+[interruption test](../transactions/test_index_update.py) starts with a
+fragmented descending index and moves job zero into a group with equal
+priorities. Between writes, a detached database without its journal gives
+different answers for `INDEXED BY` and `NOT INDEXED`.
+
+```sql
+UPDATE tasks SET priority = -7 WHERE id = 0
+```
+
+On SQLite 3.53.1 the original pairs recovered byte for byte at all **12 stops**.
+Ten returned the old file. Only the stops after journal deletion returned
+the new one. Independent replay of all six published journals produced the
+original bytes. Both drafts were refused. Every recovered file passed
+`integrity_check`. A second fixture in the [Python tests](../bindings/test_experimental_update.py)
+repeats the 12 stops with a caller-supplied counter and five SDK reads.
+SQLite can leave a cold draft after a read. The SDK refuses that path and
+the test uses a separate SQLite backup.
+
+The [engine](../src/update.rt) checks the entire index against the table.
+It compares each stored entry with the [integer encoder](../writer/src/indexed.rt),
+validates cell spans and free space, and rewrites the key in place. Only
+the pointer order changes around it. Equal keys use ascending signed rowids
+in both directions. The planner checks the new table and index again before
+journaling page one and both leaves. The tests cover all seven integer body
+widths, including the two values that need no body bytes. A repeated update
+writes nothing. SQLite can reinsert the same index entry and advance its
+counter in that case.
+
+This requires one explicit non-unique BINARY index on one integer-affinity
+column, all keys stored as integers, schema format 4 and one index leaf.
+The other refusals above still apply. A table may span pages. The index
+cannot. The proof of commit ordering doesn't establish that the selected
+pages or their new contents are correct.
+
+Run `make cursor-demo` to watch three jobs move. A SQLite cursor, a
+reserved writer and a writer with a live journal each get priority.
+RattleSQL returns busy immediately. After SQLite commits, the same
+connection sees both changes on its cached query. The [lock tests](../transactions/test_existing.py)
+also change the file while the child waits. The child rechecks the inode,
+link count, sidecars and change counter under its exclusive lock before
+planning the update. It leaves a peer's commit in place.
+
+### A Python queue
+
+The [review guide](update.md) keeps the opt-in call and writer process
+separate from the released SDK. `make update-preview` runs the extracted
+[example](../transactions/update_demo.py) with a 12,288-byte SQLite file.
+The 40 commits move one job between two priorities. The SDK matched all
+205 reads against an independent SQLite reference, including the ordered
+index, an empty result, column names, types and a UTF-8 label.
+
+On Linux 6.18.64 with an Intel Xeon Platinum 8370C, Python 3.12.14
+and SQLite 3.53.1, the extracted example took **21.43 ms median**
+and **65.85 ms at the 95th percentile** per call. This includes starting
+the checked writer process, obtaining the lock, committing and syncing.
+It excludes preparing the token, checking results and running SQLite's
+reference update. Other checks shared the host. These timings describe
+this run only.
+
+The [Linux probe](../tools/peak.c) measured peak resident memory in three
+additional child processes at 2,472, 2,440 and 2,508 KiB. This excludes
+the Python application. The checked writer's SHA-256 was
+`f9675ee8a3b33037e22c0ac5f300ceb3cc9f9a3606a4f0b6668a7a327521a403`.
+The [review build](../tools/update_preview.py) verifies the guide's small
+example and the extracted files. It doesn't publish anything.
 
 ### When a commit returns busy
 

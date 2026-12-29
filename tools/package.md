@@ -1,5 +1,7 @@
 # Release comparisons, SDK packaging, upgrades and benchmarks
 
+- `make update-preview` checks a separate local review archive with the checked writer. Test the extracted
+  example and guide away from the checkout. Keep this process out of the published SDK and Python wheel.
 - `make preview` combines the checked CLI, backup helper and three packages. Keep the older
   `bindings-preview` alias working. Check the executable's bytes, permissions and static linkage.
   Compare library bytes, headers, source modules and notices outside the checkout. Require the

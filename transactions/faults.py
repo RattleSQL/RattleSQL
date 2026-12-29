@@ -1,5 +1,6 @@
 """Check actual Linux call ordering and inject failed calls in disposable child processes."""
 from collections import Counter
+from contextlib import closing
 from difflib import unified_diff
 from pathlib import Path
 import re
@@ -13,6 +14,7 @@ import crash
 import retry
 import sequence
 import sql_crash
+import update_demo
 
 # Invocation order, path, and (for positioned calls) byte count and offset.
 # A failure that moves to a different operation must fail the test.
@@ -269,6 +271,49 @@ def resize_faults(index=False):
     print(f"{label:9} {sites:2} calls   " + "   ".join(f"{name} × {n}" for name, n in counts.items()))
 
 
+def update_faults():
+    # The SDK example uses the same journal as the transfer but edits all
+    # three pages of an existing file. No database creation or setup writes.
+    calls = ["openat dir", "openat db", "fcntl db", "pread64 db 12288@0", *WRITE[2:],
+             "pwrite64 db 4096@0", "pwrite64 db 4096@4096", "pwrite64 db 4096@8192", *FINISH]
+    counts = Counter()
+    with TemporaryDirectory(prefix="rattlesql-update-fault-") as tmp:
+        root = Path(tmp).resolve()
+        path = root / "transfer.db"
+        update_demo.build(path)
+        original = path.read_bytes()
+        args = ["update", str(update_demo.counter(path)), update_demo.MOVE]
+        clean = crash.fork(root, "clean")
+        attempt(clean, "commit", args, calls, None)
+        changed = (clean / path.name).read_bytes()
+        crash.require(original != changed, "expected priority change")
+        for i, call in enumerate(calls):
+            errors = ["EIO"]
+            if call.startswith(("pwrite64 ", "fsync ")) or call == "openat journal":
+                errors.append("ENOSPC")
+            if call == "fcntl db":
+                errors.append("EAGAIN")
+            for error in errors:
+                folder = crash.fork(root, f"{i}-{error}")
+                result = attempt(folder, "commit", args, calls, (i, error))
+                committed = i == len(calls) - 1
+                crash.require((b"outcome uncertain" in result.stderr) == committed, result)
+                if error == "EAGAIN":
+                    crash.require(b"database busy" in result.stderr, result)
+                image = folder / path.name
+                log = folder / "transfer.db-journal"
+                if calls.index("pwrite64 journal 1@0") < i and not committed:
+                    replay = crash.replay(crash.journal_frame(image.read_bytes(), log.read_bytes()))
+                    crash.require(replay.returncode == 0 and replay.stdout == original, (call, error))
+                with closing(sqlite3.connect(image)) as db:
+                    crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], (call, error))
+                    row = db.execute("SELECT priority FROM tasks INDEXED BY queue WHERE id=1").fetchone()
+                    crash.require(row == ((3,) if committed else (7,)), (call, error, row))
+                crash.require(image.read_bytes() == (changed if committed else original), (call, error))
+                counts[error] += 1
+    print(f"update    {len(calls):2} calls   " + "   ".join(f"{name} × {n}" for name, n in counts.items()))
+
+
 def queue_faults():
     calls = [
         "openat dir", "openat db", "fcntl db", "pread64 db 20480@0",
@@ -375,6 +420,7 @@ def main():
     resize_faults()
     resize_faults(index=True)
     queue_faults()
+    update_faults()
     lost_reply_faults()
     shared_faults()
     print("Both engines recovered identical files. A failed directory sync after commit kept the new balances.")

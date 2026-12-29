@@ -16,7 +16,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::linux;
-use std::os::unix::fs::{FileExt, OpenOptionsExt};
+use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 
 const DB: &str = "transfer.db";
 const JOURNAL: &str = "transfer.db-journal";
@@ -60,8 +60,11 @@ fn create(name: &str) -> Check<File> {
 fn sidecars(recovering: bool) -> Check<()> {
     for path in [JOURNAL, "transfer.db-wal", "transfer.db-shm"] {
         if recovering && path == JOURNAL { continue; }
-        if std::fs::exists(path).map_err(|_| "cannot inspect directory")? {
-            return Err("unexpected SQLite sidecar");
+        // A dangling link still occupies SQLite's sidecar name.
+        match std::fs::symlink_metadata(path) {
+            Ok(_) => return Err("unexpected SQLite sidecar"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err("cannot inspect directory"),
         }
     }
     Ok(())
@@ -99,16 +102,31 @@ fn run() -> Check<()> {
         checkpoint(&format!("receipt {} {}", receipt::sum(&plan.before)?, receipt::sum(&plan.after)?))?;
         return persist(&dir, &db, &plan, mode == "rollback");
     }
-    if args.len() == 4 && args[2] == "update" && (mode == "commit" || mode == "rollback") {
+    if (args.len() == 4 || args.len() == 5) && args[2] == "update" && (mode == "commit" || mode == "rollback") {
         let dir = File::open(".").map_err(|_| "cannot open directory")?;
-        sidecars(false)?;
         let (db, _) = recovery::open(DB, true, 16384 * PAGE)?;
+        let version = if args.len() == 5 {
+            args[3].parse::<u32>().map_err(|_| "invalid change counter")?
+        } else {
+            // An optimistic token only. Plan from the locked image below.
+            let mut bytes = [0u8; 4];
+            db.read_exact_at(&mut bytes, 24).map_err(|_| "missing change counter")?;
+            u32::from_be_bytes(bytes)
+        };
         checkpoint("ready")?;
         exclusive(&db)?;
-        // A peer can commit or die while we wait. Look again under the lock.
+        // A peer can commit or die before this lock. Never open a second
+        // descriptor to recheck the path: closing it would drop our locks.
+        let info = db.metadata().map_err(|_| "cannot stat database")?;
+        let path = std::fs::symlink_metadata(DB).map_err(|_| "cannot stat database name")?;
+        if !path.is_file() || info.nlink() != 1 || info.dev() != path.dev() || info.ino() != path.ino() {
+            return Err("database identity changed");
+        }
         sidecars(false)?;
         let actual = recovery::read_database(&db, 16384 * PAGE)?;
-        let Some(plan) = update::plan(&actual, &args[3])? else { return checkpoint("unchanged"); };
+        if actual.len() < PAGE || journal::word(&actual, 24) != version { return Err("change counter changed"); }
+        let sql = &args[args.len() - 1];
+        let Some(plan) = update::plan(&actual, sql)? else { return checkpoint("unchanged"); };
         checkpoint("locked")?;
         return persist(&dir, &db, &plan, mode == "rollback");
     }

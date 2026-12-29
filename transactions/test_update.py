@@ -58,7 +58,7 @@ def leaf_start(image, marker):
     return image.index(marker) // 4096 * 4096
 
 
-class Update(unittest.TestCase):
+class UpdateCase(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory(prefix="rattlesql-update-")
         self.addCleanup(tmp.cleanup)
@@ -123,6 +123,60 @@ class Update(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), before)
         self.assertFalse(self.log.exists())
 
+    def interrupt(self, label, sql, tables=TABLES, index_check=None):
+        old, reference = self.path.read_bytes(), self.sqlite_does(sql)
+        whole = batches_copy(self.root, label)
+        steps = batches.complete(whole, "commit", ["update", sql])
+        clean = whole / "transfer.db"
+        new = clean.read_bytes()
+        if index_check:
+            index_check(old, clean, reference)
+        elif label == "same":
+            self.assertEqual(new, reference)
+        else:
+            self.check_resize(old, clean, reference, leaf_start(old, b"note 000700 "), TABLES)
+        self.assertEqual(steps[:6], ["ready", "locked", "draft", "records", "published", "armed"])
+        self.assertEqual(steps[-3:], ["synced", "commit", "durable"])
+        self.assertEqual(len(steps), 12 if index_check else 11)
+        states = set()
+        for cut in steps:
+            with self.subTest(cut=cut):
+                folder = batches_copy(self.root, label + "-" + cut)
+                with crash.child(folder, "commit", "update", sql) as process:
+                    for step in steps:
+                        crash.step(process, step)
+                        if step == cut:
+                            crash.kill(process)
+                            break
+                        crash.resume(process)
+                # Capture the pair before SQLite opens it and removes the journal.
+                # The pipe gets neither the UPDATE nor the original database.
+                if cut in steps[2:-2]:
+                    image = (folder / "transfer.db").read_bytes()
+                    log = (folder / "transfer.db-journal").read_bytes()
+                    replay = crash.replay(crash.journal_frame(image, log))
+                    if cut in ("draft", "records"):
+                        self.assertEqual(image, old)
+                        self.assertEqual(replay.returncode, 1)
+                        self.assertIn(b"magic", replay.stderr)
+                        self.assertEqual(replay.stdout, b"")
+                    else:
+                        self.assertEqual(replay.returncode, 0, replay.stderr)
+                        self.assertTrue(replay.stdout == old, cut)
+                if index_check and cut == steps[7]:
+                    # Detached bytes between the table and index writes.
+                    detached = self.root / "torn.db"
+                    detached.write_bytes(image)
+                    index_check(old, detached, reference, torn=True)
+                found = rows(folder / "transfer.db", tables)
+                data = (folder / "transfer.db").read_bytes()
+                wanted = new if cut in ("commit", "durable") else old
+                self.assertEqual(data, wanted)
+                states.add(found == rows(self.path, tables))
+        self.assertEqual(states, {True, False})
+
+
+class Update(UpdateCase):
     def test_same_bytes_as_sqlite(self):
         build(self.path, rows=3000)
         for sql in ("UPDATE notes SET done = 0 WHERE id = 2", "update NOTES set DONE=1 where ROWID=2;",
@@ -309,51 +363,6 @@ class Update(unittest.TestCase):
         for label, value in (("same", "NOTE 000700 " + "y"*100), ("grow", "雪"*70), ("shrink", "")):
             with self.subTest(label=label):
                 self.interrupt(label, f"UPDATE notes SET body = '{value}' WHERE id = 701")
-
-    def interrupt(self, label, sql):
-        old, reference = self.path.read_bytes(), self.sqlite_does(sql)
-        whole = batches_copy(self.root, label)
-        steps = batches.complete(whole, "commit", ["update", sql])
-        clean = whole / "transfer.db"
-        new = clean.read_bytes()
-        if label == "same":
-            self.assertEqual(new, reference)
-        else:
-            self.check_resize(old, clean, reference, leaf_start(old, b"note 000700 "), TABLES)
-        self.assertEqual(steps[:6], ["ready", "locked", "draft", "records", "published", "armed"])
-        self.assertEqual(steps[-3:], ["synced", "commit", "durable"])
-        self.assertEqual(len(steps), 11)
-        states = set()
-        for cut in steps:
-            with self.subTest(cut=cut):
-                folder = batches_copy(self.root, label + "-" + cut)
-                with crash.child(folder, "commit", "update", sql) as process:
-                    for step in steps:
-                        crash.step(process, step)
-                        if step == cut:
-                            crash.kill(process)
-                            break
-                        crash.resume(process)
-                # Capture the pair before SQLite opens it and removes the journal.
-                # The pipe gets neither the UPDATE nor the original database.
-                if cut in steps[2:-2]:
-                    image = (folder / "transfer.db").read_bytes()
-                    log = (folder / "transfer.db-journal").read_bytes()
-                    replay = crash.replay(crash.journal_frame(image, log))
-                    if cut in ("draft", "records"):
-                        self.assertEqual(image, old)
-                        self.assertEqual(replay.returncode, 1)
-                        self.assertIn(b"magic", replay.stderr)
-                        self.assertEqual(replay.stdout, b"")
-                    else:
-                        self.assertEqual(replay.returncode, 0, replay.stderr)
-                        self.assertTrue(replay.stdout == old, cut)
-                found = rows(folder / "transfer.db")
-                data = (folder / "transfer.db").read_bytes()
-                wanted = new if cut in ("commit", "durable") else old
-                self.assertEqual(data, wanted)
-                states.add(found == rows(self.path))
-        self.assertEqual(states, {True, False})
 
     def test_rollback_restores_the_file(self):
         build(self.path, rows=50)

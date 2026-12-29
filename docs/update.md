@@ -1,0 +1,101 @@
+# Move a job in a SQLite queue
+
+**Private v0.3 experiment for throwaway files only.** The released CLI, SDK and
+Python wheel are read-only. This review bundle adds a separate writer process.
+It is for Linux x86-64 with AVX2, glibc 2.34+, Python 3.10+ and a C compiler.
+Use a local filesystem with SQLite's usual POSIX locks and reliable syncs.
+
+From the checkout, `make update-demo` runs the example with the fast writer.
+`make update-preview` builds the writer with checks enabled and runs an extracted
+bundle. It places the archive and digest in `.local/review/` after the test.
+To repeat from that directory, unpack in a new private directory.
+
+```sh
+name=rattlesql-update-review-linux-x86_64
+sha256sum -c "$name.tar.gz.sha256"
+work=$(mktemp -d)
+tar -xzf "$name.tar.gz" -C "$work"
+cd "$work/$name"
+sha256sum -c SHA256SUMS
+unset RATTLESQL_LIB
+export PYTHONPATH="$PWD" RATTLESQL_TX="$PWD/bin/transactions"
+python3 -B -S transactions/update_demo.py
+```
+
+SQLite creates a 100-job queue and a separate reference copy. The demo moves
+one job back and forth between priorities 7 and 3. It checks the same five
+reads through SQLite and the Python SDK before the first commit and after
+each of 40 commits. Then it runs three more commits for the memory probe.
+All test files live in a fresh temporary directory.
+
+## One change
+
+From the unpacked directory with the environment above, try this smaller case.
+
+```python
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+from tempfile import mkdtemp
+
+import rattlesql
+from transactions.experimental import update
+
+tmp = mkdtemp()
+print("Private test directory", tmp)
+path = Path(tmp) / "transfer.db"
+with closing(sqlite3.connect(path)) as db:
+    db.executescript("""
+        CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INTEGER);
+        CREATE INDEX queue ON tasks(priority);
+        INSERT INTO tasks VALUES (1,7),(2,3),(3,3);
+    """)
+token = int.from_bytes(path.read_bytes()[24:28], "big")
+update(path, "UPDATE tasks SET priority=3 WHERE id=1",
+       expected_counter=token, experimental=True)
+print(rattlesql.query(path, "SELECT priority,id FROM tasks INDEXED BY queue "
+                      "WHERE priority=? ORDER BY priority,id", (3,)))
+```
+
+The three jobs now have priority 3. The key includes the rowid, so job 1
+comes before jobs 2 and 3 when sorted by priority and id. The example
+leaves the private directory for inspection. Discard it after checking
+the outcome. Use a closed, trusted snapshot to get the token.
+Never open and close a second handle while this Python process holds SQLite
+locks. Closing it can release the locks.
+
+## What can change
+
+Only a private, owner-only directory with an existing, single-link
+`transfer.db` qualifies. Keep the directory and filenames stable. Use UTF-8,
+rollback mode, 4,096-byte pages with no reserved bytes and at most 64 MiB.
+The child takes a nonblocking exclusive lock and checks the file identity,
+sidecars and change counter. The counter detects ordinary intervening commits.
+It cannot establish file identity across calls, protect against replacement
+or authenticate an image.
+
+Set one field by rowid or its INTEGER PRIMARY KEY alias. Use a literal
+integer of the same encoded width, or text that fits the existing table leaf.
+For an indexed field use one ordinary, non-unique, single-column BINARY
+index with a single leaf, schema format 4, integer affinity and all integer
+keys. The writer scans the table to verify the entire index. Constraints,
+triggers, expressions, overflow and other index definitions can block an edit.
+This doesn't validate arbitrary or damaged databases. The SQL travels in
+the child process arguments. Use synthetic data only.
+
+## If the call stops
+
+- `True` means the child reported a durable commit and exited successfully.
+  `False` means the requested value was already there.
+- `Busy` and `Stale` are subclasses of `Refused`. This attempt made no
+  database or journal changes. Let a live transaction finish. Reopen a
+  closed snapshot and decide again before trying another edit.
+- `OutcomeUnknown` means the reply cannot tell you whether the change stuck.
+  Preserve the database and any journal together. Open with SQLite, check
+  the rows and run `PRAGMA integrity_check`. Never blindly replay the update.
+  A reader may leave a cold journal in place. Use a SQLite backup to inspect
+  a clean copy. The SDK refuses a path with a sidecar.
+
+The crash tests exercise process death. The proof covers the order of
+persistence calls under a disk model. Neither establishes general safety
+for the SQL editor, the lock implementation, Python or arbitrary storage.

@@ -486,6 +486,12 @@ and Node package `0.0.0-dev.0` to `0.0.0-dev.2`. No registry is involved.
 The checks passed on CPython 3.10–3.14 and Node 22.14 and 24.22 on Linux x86-64.
 Compatibility beyond these reads remains untested.
 
+## Can Python save a row?
+
+The installed package is read-only. The [v0.3 review experiment](../docs/update.md)
+runs a separate writer on a private, throwaway SQLite file. It changes one
+priority and checks both the table and its index. See [the limits and crash results](../docs/transactions.md#moving-an-indexed-key).
+
 ## Shadow mode
 
 Which queries can RattleSQL answer for an application that uses SQLite?

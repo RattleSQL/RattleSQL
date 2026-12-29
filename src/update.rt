@@ -2,10 +2,11 @@
 // packing, change counter and commit. No file writes happen here.
 use crate::{Check, Database, Value, find_table, schema, tree};
 use crate::token::Tokens;
+use crate::format::{be16, be32};
 
 // File offset and either an in-place edit or complete cells in key order.
 pub enum Patch {
-    Bytes(usize, Vec<u8>),
+    Bytes(usize, Vec<u8>, Option<(usize, Vec<u8>)>), // optional secondary index page
     Leaf(usize, Vec<Vec<u8>>),
 }
 
@@ -49,21 +50,87 @@ fn width(n: i64) -> usize {
 
 // Anything else that depends on the column would also have to change. Compare
 // spellings and refuse too much rather than miss a use inside an expression.
-fn dependents(rows: &[crate::Row], table: &str, column: &str) -> Check<()> {
+fn dependents(rows: &[crate::Row], table: &str, column: &str) -> Check<Option<(u32, bool)>> {
     if column.bytes().any(|b| b"'\"`[]".contains(&b)) { return Err("unsupported column name"); }
     let wanted = column.to_ascii_lowercase();
+    let mut index = None;
     for row in rows {
-        let [Value::Text(kind), _, Value::Text(owner), _, sql] = &row.fields[..] else {
+        let [Value::Text(kind), name, Value::Text(owner), root, sql] = &row.fields[..] else {
             return Err("unexpected schema record");
         };
         if !owner.eq_ignore_ascii_case(table) { continue; }
         if kind == "trigger" { return Err("the table has a trigger"); }
         if kind == "index" {
             let Value::Text(ddl) = sql else { return Err("the table has a UNIQUE or PRIMARY KEY index"); };
-            if ddl.to_ascii_lowercase().contains(&wanted) { return Err("an index uses this column"); }
+            if !ddl.to_ascii_lowercase().contains(&wanted) { continue; }
+            let reason = "an index uses this column";
+            let (Value::Text(name), Value::Integer(root)) = (name, root) else { return Err(reason); };
+            let key = schema::index(ddl).map_err(|_| reason)?;
+            if index.is_some() || key.unique || !key.column.eq_ignore_ascii_case(column)
+                || !key.name.eq_ignore_ascii_case(name) || !key.table.eq_ignore_ascii_case(table)
+                || *root < 2 || *root > 4294967295 { return Err(reason); }
+            index = Some((*root as u32, key.descending));
         }
     }
-    Ok(())
+    Ok(index)
+}
+
+// DESC reverses the indexed column only. Equal keys always use signed rowid order.
+fn order(keys: &mut [(i64, i64, usize)], descending: bool) {
+    if descending {
+        keys.sort_unstable_by_key(|r| (std::cmp::Reverse(r.0), r.1));
+    } else {
+        keys.sort_unstable_by_key(|r| (r.0, r.1));
+    }
+}
+
+// Check the entire old leaf against the table before moving any pointer.
+// The new key occupies the old bytes. No cell, link or freeblock moves.
+fn move_key<F: Fn(i64, i64) -> Check<Vec<u8>>>(
+    db: &crate::pager::Snapshot, root: u32, slot: usize, index: (u32, bool), id: i64, value: i64, entry: F,
+) -> Check<(usize, Vec<u8>)> {
+    let (page, descending) = index;
+    let mut p = db.page(page)?;
+    if p.len() != 4096 || p[0] != 10 { return Err("need one 4096-byte index leaf"); }
+    if be32(&db.page(1)?, 44) != 4 { return Err("need schema format 4"); }
+    let cells = be16(&p, 3) as usize;
+    let top = be16(&p, 5) as usize;
+    if top < 8 + 2 * cells || top > p.len() { return Err("invalid index leaf"); }
+    let mut bounds = tree::Bounds::all();
+    bounds.selected = vec![false; slot + 1];
+    bounds.selected[slot] = true;
+    let mut keys = Vec::new();
+    let mismatch = "index disagrees with table";
+    tree::scan(db, root, &bounds, None, |row| {
+        if keys.len() >= cells { return Err(mismatch); }
+        let Some(Value::Integer(key)) = row.fields.get(slot) else { return Err("non-integer index key"); };
+        keys.push((*key, row.id, 0usize));
+        Ok(())
+    })?;
+    if keys.len() != cells { return Err(mismatch); }
+    order(&mut keys, descending);
+    let mut used = vec![false; p.len()];
+    let mut target = None;
+    for (i, (key, rowid, offset)) in keys.iter_mut().enumerate() {
+        let cell = tree::cell_at(&p, 8, cells, i)?;
+        let expected = entry(*key, *rowid)?;
+        if !cell.starts_with(&expected) { return Err(mismatch); }
+        *offset = p.len() - cell.len();
+        tree::claim(&mut used, top, *offset, expected.len())?;
+        if *rowid == id { target = Some((i, expected.len())); }
+    }
+    tree::check_space(&p, &mut used, top)?;
+    let (i, size) = target.ok_or(mismatch)?;
+    let new = entry(value, id)?;
+    if new.len() != size { return Err("index key changed size"); }
+    let at = keys[i].2;
+    p[at..at + size].copy_from_slice(&new);
+    keys[i].0 = value;
+    order(&mut keys, descending);
+    for (i, key) in keys.iter().enumerate() {
+        p[8 + 2*i..10 + 2*i].copy_from_slice(&(key.2 as u16).to_be_bytes());
+    }
+    Ok(((page as usize - 1) * db.header.size, p))
 }
 
 // Use the writer's checked round-trip encoder for all three lengths.
@@ -96,11 +163,13 @@ fn resize<F: Fn(&mut Vec<u8>, u64) -> Check<()>>(
 
 impl Database {
     // UPDATE table SET column = value WHERE key = integer
-    pub fn update<F: Fn(&mut Vec<u8>, u64) -> Check<()>>(&self, query: &str, put: F) -> Check<Patch> {
+    pub fn update<F: Fn(&mut Vec<u8>, u64) -> Check<()>, G: Fn(i64, i64) -> Check<Vec<u8>>>(
+        &self, query: &str, put: F, entry: G,
+    ) -> Check<Patch> {
         let ask = parse(query)?;
         if ask.table.to_ascii_lowercase().starts_with("sqlite_") { return Err("cannot change a system table"); }
         let (root, ddl) = find_table(&self.schema, &ask.table)?;
-        dependents(&self.schema, &ask.table, &ask.column)?;
+        let index = dependents(&self.schema, &ask.table, &ask.column)?;
         let lower = ddl.to_ascii_lowercase();
         // The words can sit in a name or a string. Then this refuses a harmless update.
         if lower.contains("check") { return Err("the table has a CHECK constraint"); }
@@ -117,6 +186,7 @@ impl Database {
         }
         let col = &layout.cols[named(&ask.column).ok_or("unknown column in SET")?];
         if col.alias { return Err("changing a rowid would move the row"); }
+        if index.is_some() && (!col.integer || !col.binary()) { return Err("an index uses this column"); }
         let place = tree::place(&self.db, root, ask.id, col.stored)?.ok_or("no such row")?;
 
         match (&ask.value, place.tag) {
@@ -125,17 +195,21 @@ impl Database {
                 if col.real || col.text { return Err("an integer would change type in this column"); }
                 // A 1 in a one-byte field would read back fine. SQLite would shrink the record.
                 if width(*n) != place.width { return Err("the new value has a different size"); }
+                let secondary = if let Some(key) = index {
+                    place.cells()?;
+                    Some(move_key(&self.db, root, col.stored, key, ask.id, *n, entry)?)
+                } else { None };
                 Ok(if place.width == 0 {
-                    Patch::Bytes(place.start + place.tag_at, vec![8 + *n as u8])
+                    Patch::Bytes(place.start + place.tag_at, vec![8 + *n as u8], secondary)
                 } else {
-                    Patch::Bytes(place.start + place.body, n.to_be_bytes()[8 - place.width..].to_vec())
+                    Patch::Bytes(place.start + place.body, n.to_be_bytes()[8 - place.width..].to_vec(), secondary)
                 })
             }
             (Value::Text(s), tag) if tag >= 13 && tag % 2 == 1 => {
                 // Text that looks like a number changes under numeric affinity.
                 if !col.text && !col.byte_equality { return Err("text can change type in this column"); }
                 if s.len() != place.width { return resize(&place, ask.id, s, self.db.header.usable, put); }
-                Ok(Patch::Bytes(place.start + place.body, s.as_bytes().to_vec()))
+                Ok(Patch::Bytes(place.start + place.body, s.as_bytes().to_vec(), None))
             }
             _ => Err("the new value has a different type"),
         }

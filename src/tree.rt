@@ -364,12 +364,38 @@ pub struct Place {
 
 // Mark a disjoint region of the old content area. Never let a bad length
 // consume space from a neighbor or put a freeblock inside a live cell.
-fn claim(used: &mut [bool], top: usize, at: usize, size: usize) -> Check<()> {
+pub fn claim(used: &mut [bool], top: usize, at: usize, size: usize) -> Check<()> {
     if at < top || at > used.len() || size > used.len() - at { return Err("invalid leaf region"); }
     for byte in &mut used[at..at + size] {
         if *byte { return Err("overlapping leaf regions"); }
         *byte = true;
     }
+    Ok(())
+}
+
+// Every remaining byte must be a declared freeblock or a counted fragment.
+pub fn check_space(p: &[u8], used: &mut [bool], top: usize) -> Check<()> {
+    let mut block = be16(p, 1) as usize;
+    while block != 0 {
+        if block + 4 > p.len() { return Err("short freeblock"); }
+        let size = be16(p, block + 2) as usize;
+        if size < 4 { return Err("short freeblock"); }
+        claim(used, top, block, size)?;
+        let next = be16(p, block) as usize;
+        // Consecutive blocks need at least one intervening cell.
+        if next != 0 && next < block + size + 4 { return Err("unordered freeblocks"); }
+        block = next;
+    }
+    let mut fragments = 0;
+    let mut gap = 0;
+    for byte in &used[top..] {
+        if *byte { gap = 0; } else {
+            gap += 1;
+            if gap > 3 { return Err("untracked leaf space"); }
+            fragments += 1;
+        }
+    }
+    if fragments != p[7] as usize || fragments > 60 { return Err("invalid fragment count"); }
     Ok(())
 }
 
@@ -403,27 +429,7 @@ impl Place {
             claim(&mut used, top, p.len() - cell.len(), size)?;
             cells.push(cell[..size].to_vec());
         }
-        let mut block = be16(p, 1) as usize;
-        while block != 0 {
-            if block + 4 > p.len() { return Err("short freeblock"); }
-            let size = be16(p, block + 2) as usize;
-            if size < 4 { return Err("short freeblock"); }
-            claim(&mut used, top, block, size)?;
-            let next = be16(p, block) as usize;
-            // Consecutive blocks need at least one intervening cell.
-            if next != 0 && next < block + size + 4 { return Err("unordered freeblocks"); }
-            block = next;
-        }
-        let mut fragments = 0;
-        let mut gap = 0;
-        for byte in &used[top..] {
-            if *byte { gap = 0; } else {
-                gap += 1;
-                if gap > 3 { return Err("untracked leaf space"); }
-                fragments += 1;
-            }
-        }
-        if fragments != p[7] as usize || fragments > 60 { return Err("invalid fragment count"); }
+        check_space(p, &mut used, top)?;
         Ok(cells)
     }
 }

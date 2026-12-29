@@ -1,0 +1,153 @@
+"""Use the checkout's separate transaction process. Keep the SDK read-only."""
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import batches
+import experimental
+import sequence
+import rattlesql
+from update_demo import BACK, MOVE, build, check, counter
+
+
+class ExperimentalUpdate(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory(prefix="rattlesql-experimental-")
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "transfer.db"
+        self.log = self.path.with_name("transfer.db-journal")
+        self.reference = self.path.with_name("control.db")
+        build(self.path)
+        self.old = self.path.read_bytes()
+        self.reference.write_bytes(self.old)
+        self.token = counter(self.path)
+
+    def change(self, sql=MOVE):
+        return experimental.update(self.path, sql, expected_counter=self.token, experimental=True)
+
+    def test_explicit_switch(self):
+        with self.assertRaises(experimental.Refused):
+            experimental.update(self.path, MOVE, expected_counter=self.token)
+        for sql in ("DROP TABLE tasks", "UPDATE tasks SET priority=999 WHERE id=1", MOVE+";"+BACK):
+            with self.assertRaises(experimental.Refused):
+                self.change(sql)
+        with closing(rattlesql.connect(self.path)) as db:
+            with self.assertRaises(rattlesql.OperationalError):
+                db.execute(MOVE)
+        self.assertEqual(self.path.read_bytes(), self.old)
+        self.assertFalse(self.log.exists())
+
+    def test_launch_failures(self):
+        with self.assertRaisesRegex(experimental.Refused, "UTF-8"):
+            self.change("UPDATE tasks SET body='\udcc3\udca9' WHERE id=1")
+        with patch.object(experimental, "WRITER", self.path.parent / "missing"):
+            with self.assertRaisesRegex(experimental.Refused, "start"):
+                self.change()
+        for reason in (subprocess.TimeoutExpired("writer", 30), OSError("pipe")):
+            with patch.object(subprocess, "run", side_effect=reason):
+                with self.assertRaises(experimental.OutcomeUnknown):
+                    self.change()
+        self.assertEqual(self.path.read_bytes(), self.old)
+        self.assertFalse(self.log.exists())
+
+    def test_file_scope(self):
+        for path, token in ((self.reference, self.token), (self.path, True), (self.path, 2**32-1)):
+            with self.assertRaises(experimental.Refused):
+                experimental.update(path, MOVE, expected_counter=token, experimental=True)
+        self.path.parent.chmod(0o755)
+        with self.assertRaisesRegex(experimental.Refused, "private"):
+            self.change()
+        self.path.parent.chmod(0o700)
+        self.path.unlink()
+        with self.assertRaises(experimental.Refused):
+            self.change()
+        self.assertFalse(self.path.exists())
+        self.path.symlink_to(self.reference)
+        with self.assertRaises(experimental.Refused):
+            self.change()
+        self.assertEqual(self.reference.read_bytes(), self.old)
+
+    def test_busy_retry_stale(self):
+        check(self.path, self.reference)
+        with closing(sqlite3.connect(self.path, timeout=0)) as db:
+            for command in ("BEGIN", "BEGIN IMMEDIATE"):
+                db.execute(command)
+                db.execute("SELECT * FROM tasks").fetchall()
+                for _ in range(2):
+                    with self.assertRaises(experimental.Busy):
+                        self.change()
+                db.rollback()
+        self.assertFalse(self.change(BACK))
+        self.assertEqual(self.path.read_bytes(), self.old)
+        self.assertTrue(self.change())
+        with self.assertRaises(experimental.Stale):
+            self.change(BACK)
+        with closing(sqlite3.connect(self.reference)) as db:
+            db.execute(MOVE)
+            db.commit()
+        check(self.path, self.reference)
+
+    def test_every_stop(self):
+        # The same command, token, schema, reads and parameters as the call.
+        args = ["update", str(self.token), MOVE]
+        folder = self.path.parent
+        steps = batches.complete(folder, "commit", args)
+        self.assertEqual(len(steps), 12)
+        committed = self.path.read_bytes()
+        self.assertNotEqual(committed, self.old)
+        after = folder / "after.db"
+        after.write_bytes(self.old)
+        with closing(sqlite3.connect(after)) as db:
+            db.execute(MOVE)
+            db.commit()
+        for step in steps:
+            with self.subTest(step=step):
+                case = folder / step
+                case.mkdir()
+                path = case / self.path.name
+                path.write_bytes(self.old)
+                sequence.stop(case, "commit", args, step)
+                saved = step in ("commit", "durable")
+                # A read can leave a cold journal beside an intact database.
+                # Even then the path reader must refuse it. Keep the pair and
+                # compare the closed backup independently.
+                snapshot = case / "snapshot.db"
+                with closing(sqlite3.connect(path)) as db, closing(sqlite3.connect(snapshot)) as copy:
+                    self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+                    db.backup(copy)
+                self.assertEqual(path.read_bytes(), committed if saved else self.old)
+                if (case / self.log.name).exists():
+                    self.assertIn(step, ("draft", "records"))
+                    with self.assertRaises(rattlesql.OperationalError):
+                        rattlesql.query(path, "SELECT * FROM tasks")
+                    path = snapshot
+                check(path, after if saved else self.reference)
+
+    def test_disconnect(self):
+        # Stop acknowledging after the table write or after journal removal.
+        real_run = subprocess.run
+        for count in (7, 10):
+            def disconnect(*args, **kwargs):
+                kwargs["input"] = b"+" * count
+                return real_run(*args, **kwargs)
+
+            with patch.object(subprocess, "run", disconnect):
+                with self.assertRaises(experimental.OutcomeUnknown):
+                    self.change()
+            if count == 7:
+                self.assertTrue(self.log.exists())
+                with self.assertRaises(experimental.Refused):
+                    self.change()
+                with self.assertRaises(rattlesql.OperationalError):
+                    rattlesql.query(self.path, "SELECT * FROM tasks")
+                self.assertTrue(self.log.exists())
+            else:
+                self.assertFalse(self.log.exists())
+                with closing(sqlite3.connect(self.reference)) as db:
+                    db.execute(MOVE)
+                    db.commit()
+            check(self.path, self.reference)

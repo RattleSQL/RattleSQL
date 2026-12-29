@@ -21,22 +21,22 @@ what it refused or got wrong. Users risk nothing, and "drop-in" becomes a number
 Spend roughly 70% on that write path, 20% on proofs and [the Rattle Foundation](docs/foundation.md) and 10% on
 wrong answers. Add SQL syntax only when an application, an issue or the shadow list needs it, and name which.
 [v0.2.2](docs/release.md) is read-only. Keep the [writer](writer/README.md) and [crash tests](docs/transactions.md)
-on disposable files. Existing-file and receipt modes remain restricted to the canonical items fixture
-until journal recovery, same-size updates and locking pass and the owner approves a release.
+on disposable files. Only canonical items batches support receipt replay. Leave recovery of the separate
+[one-row experiment](docs/update.md) to SQLite. Keep it out of the released drivers pending owner review.
 
-**Next action.** In src/update.rt move a same-width integer key within one ordinary index leaf.
-Validate every old key and rowid against its table. Journal both pages in transactions/src/update.rt.
-Keep the other refusals and check every stop with SQLite and `make crash-test crash-verify`.
+**Next action.** Add v0.2.2 to [the release comparison](tools/release_compare.py) with the digests in docs/release.md.
+Run `make release-compare` on all 36 requests, preserving each tag's page visits and measuring peak memory.
+Update tools/features.py, run `make features-record features` and check the release replay on coverage.html.
 
 **Queue.** When the next action is done, move the top item up and make it concrete. Split anything too big for
 one run. Add a discovery where it belongs in the order. Skip an item only if it is blocked, and say by what.
 
-1. Take SQLite's locks around that update. Return busy to a live SQLite reader or writer, and let it win.
-   Recheck the change counter under the lock. Extend make cursor-demo and test_existing.py.
-2. Offer it from Python as an experimental call on an existing file. Prepare v0.3 and ask the owner to release it.
-3. Add v0.2.2 to the [release comparison](tools/release_compare.py) with the digests in docs/release.md. Compare all
-   36 application requests, page visits and memory with the earlier releases, then update features.py and the
-   replay on coverage.html.
+1. Keep v0.3 unpublished pending the owner's decision on the [local review build](docs/update.md).
+   Follow the [staging guide](CONTRIBUTING.md#stage-a-linux-release) only after approval.
+2. Test integer moves in an index with more than one leaf. Start with moves that stay between the same
+   separators. Check adjacent promoted keys and ties before allowing a write across a page boundary.
+3. Reduce the most frequent [SQLAlchemy refusal](docs/applications.md) to a two-table SELECT.
+   Pin empty matches, duplicates and parameter order before widening the reader.
 
 ## SQLite replacement gates
 

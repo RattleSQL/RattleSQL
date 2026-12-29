@@ -515,6 +515,57 @@ class Existing(unittest.TestCase):
         self.assertEqual(path.stat().st_ino, inode)
         self.assertEqual(compare(folder, after), committed)
 
+    def test_indexed_update_contention(self):
+        folder = self.root / "sqlite"
+        folder.mkdir()
+        self.assertEqual(cursor_resize.indexed_update(folder)[-1], [(3, 1), (3, 3), (9, 2)])
+
+    def test_update_rechecks_under_lock(self):
+        self.path.unlink()
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executescript("""CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INTEGER);
+                              CREATE INDEX queue ON tasks(priority);
+                              INSERT INTO tasks VALUES(1,7),(2,9);""")
+        sql = "UPDATE tasks SET priority=5 WHERE id=1"
+        for explicit in (False, True):
+            version = int.from_bytes(self.path.read_bytes()[24:28], "big")
+            args = ["update", str(version), sql] if explicit else ["update", sql]
+            with crash.child(self.root, "commit", *args) as writer:
+                crash.step(writer, "ready")
+                with closing(sqlite3.connect(self.path, timeout=0)) as db:
+                    db.execute("UPDATE tasks SET priority=priority+1 WHERE id=2")
+                    db.commit()
+                changed = self.path.read_bytes()
+                crash.resume(writer)
+                self.assertEqual(writer.wait(timeout=10), 1)
+                self.assertIn(b"change counter", writer.stderr.read())
+                self.assertEqual(self.path.read_bytes(), changed)
+                self.assertFalse(self.log.exists())
+        self.reject(["update", str(version), sql], b"change counter")
+        for name in ("replace", "link", "-journal", "-shm", "-wal"):
+            with self.subTest(name=name), crash.child(self.root, "commit", "update", sql) as writer:
+                crash.step(writer, "ready")
+                other = self.root / ("transfer.db" + name)
+                if name == "replace":
+                    self.path.rename(other)
+                    self.path.write_bytes(changed)
+                elif name == "link":
+                    os.link(self.path, other)
+                else:
+                    other.symlink_to("missing")
+                crash.resume(writer)
+                self.assertEqual(writer.wait(timeout=10), 1)
+                self.assertIn(b"sidecar" if name.startswith("-") else b"identity", writer.stderr.read())
+                self.assertEqual(self.path.read_bytes(), changed)
+                other.unlink()
+        fresh = ["update", str(version + 1), sql]
+        self.assertEqual(complete(self.root, "commit", fresh)[-1], "durable")
+        self.reject(fresh, b"change counter")
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT priority FROM tasks INDEXED BY queue ORDER BY priority").fetchall(),
+                             [(5,), (11,)])
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+
     def test_sqlite_commits_while_writer_waits(self):
         with crash.child(self.root, "commit", *self.args) as writer:
             crash.step(writer, "ready")

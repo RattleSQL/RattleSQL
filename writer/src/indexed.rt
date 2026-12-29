@@ -22,9 +22,13 @@ fn row(item: &Item) -> Check<Vec<u8>> {
 
 // Each index record contains the integer key and its signed rowid.
 fn entry(item: &Item) -> Check<Vec<u8>> {
+    integer_entry(item.rank, item.id)
+}
+
+pub fn integer_entry(key: i64, rowid: i64) -> Check<Vec<u8>> {
     let mut body = Vec::new();
-    let rank = integer::append(&mut body, item.rank);
-    let id = integer::append(&mut body, item.id);
+    let rank = integer::append(&mut body, key);
+    let id = integer::append(&mut body, rowid);
     let mut cell = Vec::new();
     put(&mut cell, (3 + body.len()) as u64)?;
     cell.extend_from_slice(&[3u8, rank, id]);

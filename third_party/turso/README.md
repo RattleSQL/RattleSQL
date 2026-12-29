@@ -17,6 +17,10 @@ outside RattleSQL packages.
   [Turso's comparison](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/affinity.rs#L678-L728)
   with SQLite indexes and mixed stored types. [The schema reader](../../src/schema.rt) keeps its
   substring search and separates affinity from rowid eligibility.
+* Turso checks [the insertion slot](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L3507-L3525)
+  and tests [reinsertion after deletion](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L13094-L13124)
+  against duplicate keys. Its cursor needs a pager. The [single-leaf test](../../transactions/test_index_update.py)
+  instead deletes scattered rows in SQLite, moves a key through ties and compares the full table and index.
 * [Leaf defragmentation](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L10457-L10635)
   moves cells in place via PageContent. [The update test](../../transactions/test_update.py) adapts
   [the three-cell case](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L14032-L14069)

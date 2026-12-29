@@ -211,6 +211,40 @@ def run(root, release):
     return snapshots
 
 
+def indexed_update(folder):
+    """A cached SQLite index scan, a RESERVED writer, then a committed key move."""
+    path = folder / "transfer.db"
+    query = "SELECT priority,id FROM tasks INDEXED BY queue ORDER BY priority,id"
+    with closing(sqlite3.connect(path, timeout=0)) as db:
+        db.executescript("""CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INTEGER);
+                          CREATE INDEX queue ON tasks(priority);
+                          INSERT INTO tasks VALUES (1,7),(2,3),(3,3);""")
+        inode = path.stat().st_ino
+        before = [(3, 2), (3, 3), (7, 1)]
+        args = ["update", "UPDATE tasks SET priority=3 WHERE id=1"]
+        scan = db.execute(query)
+        head = scan.fetchone()
+        blocked(folder, args)
+        crash.require([head] + scan.fetchall() == before, "cursor changed while busy")
+        db.execute("BEGIN IMMEDIATE")
+        blocked(folder, args)
+        db.execute("UPDATE tasks SET priority=9 WHERE id=2")
+        # SQLite now has a journal. Lock contention must still report busy.
+        result = batches.execute(folder, "commit", args)
+        crash.require(result.returncode == 1 and b"database busy" in result.stderr, result)
+        db.commit()
+        peer = db.execute(query).fetchall()
+        crash.require(peer == [(3, 3), (7, 1), (9, 2)], "lost the SQLite commit")
+        prior = db.execute("PRAGMA data_version").fetchone()
+        crash.require(batches.complete(folder, "commit", args)[-1] == "durable", "no commit")
+        after = db.execute(query).fetchall()
+        crash.require(after == [(3, 1), (3, 3), (9, 2)], "cached index did not refresh")
+        crash.require(db.execute("PRAGMA data_version").fetchone() != prior, "missed commit")
+        crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "index integrity")
+        crash.require(path.stat().st_ino == inode, "changed inode")
+        return before, peer, after
+
+
 RELEASES = ("drain", "close", "rollback", "interrupt", "interrupt-tx", "peer", "kill-first", "kill-last")
 
 
@@ -228,3 +262,7 @@ if __name__ == "__main__":
             results = run(Path(tmp), release)
             for name, (undo, commit) in zip(("split", "merge"), (results[:2], results[2:])):
                 print(f"{release:14}{name:10}{summary(undo):24}{summary(commit)}")
+    with TemporaryDirectory(prefix="rattlesql-key-") as tmp:
+        print("Indexed update · busy at scan, reservation and dirty write · priority and id")
+        for label, keys_seen in zip(("Before", "SQLite", "RattleSQL"), indexed_update(Path(tmp))):
+            print(f"{label:12}", keys_seen)
