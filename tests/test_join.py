@@ -19,7 +19,9 @@ class JoinTests(DatabaseCase):
                            ('nil', NULL, 10), ('max', 9223372036854775807, 11);""", 512)
 
     def compare(self, *queries, params=()):
-        args = ["null" if p is None else "text:" + p if isinstance(p, str) else str(p) for p in params]
+        # Python 3.12 warns on a sequence for numbered SQLite parameters.
+        values = [params[str(i+1)] for i in range(len(params))] if isinstance(params, dict) else params
+        args = ["null" if p is None else "text:" + p if isinstance(p, str) else str(p) for p in values]
         with closing(sqlite3.connect(self.file)) as db:
             for sql in queries:
                 with self.subTest(sql=sql, params=params):
@@ -337,7 +339,9 @@ class JoinTests(DatabaseCase):
         for owner in (7, 8, 9, None):
             self.compare(sql, "SELECT tag FROM links WHERE NOT (? == owner) ORDER BY tag", params=(owner,))
         self.compare("SELECT ?2,t.id FROM tags t,links l WHERE ?1=l.owner AND t.id=l.tag "
-                     "AND ?2=t.name ORDER BY t.id LIMIT ?3", params=(7, 'b', 1))
+                     "AND ?2=t.name ORDER BY t.id LIMIT ?3", params={"1": 7, "2": 'b', "3": 1})
+        self.compare("SELECT ?,t.id FROM tags t,links l WHERE ?=l.owner AND t.id=l.tag "
+                     "AND ?=t.name ORDER BY t.id LIMIT ?", params=('label', 7, 'b', 1))
         self.compare("SELECT id FROM tags WHERE ?=rowid OR id=3 ORDER BY id", params=(1,))
         self.compare("SELECT id FROM tags WHERE ?=? AND ?=name", params=(1, 1, 'a'))
         self.cli(sql, error=True)
