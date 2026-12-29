@@ -222,7 +222,9 @@ For the experimental writer, run `make update-preview` on that same revision aft
 Keep the writer in its own archive, `rattlesql-update-preview-linux-x86_64.tar.gz`, with its
 checksum. Run `PYTHONPATH=examples python3 tools/check_release.py --update` before attaching
 the pair. Add the download directory as an argument to check all six files from the draft and
-again after publication. The [update example](docs/update.md) uses only disposable files.
+again after publication. Alternatively, dispatch the same workflow with `update=true` and
+`sdk=false` after staging the SDK. It reproduces all four earlier files before attaching
+the writer and its checksum. The [update example](docs/update.md) uses only disposable files.
 
 The [PyPI workflow](.github/workflows/pypi.yml) takes the Python wheel from a published release, gives it the
 release's version and tests it. The library stays the same byte for byte. With `publish=true` it then

@@ -14,6 +14,10 @@ on:
         description: Add the experimental SDK to an already staged CLI
         type: boolean
         default: false
+      update:
+        description: Add the separate experimental writer after the SDK
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -25,6 +29,8 @@ jobs:
     permissions:
       contents: write
     env:
+      SDK: ${{ inputs.sdk }}
+      UPDATE: ${{ inputs.update }}
       VERSION: ${{ inputs.version }}
       REVISION: ${{ inputs.revision }}
     steps:
@@ -32,13 +38,14 @@ jobs:
         run: |
           [[ "$REVISION" =~ ^[0-9a-f]{64}$ ]]
           [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$SDK" != true || "$UPDATE" != true ]]
           git init --object-format=sha256 .
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           git fetch --no-tags origin "$GITHUB_SHA"
           git merge-base --is-ancestor "$REVISION" "$GITHUB_SHA"
           git checkout --detach "$REVISION"
       - name: Check proofs and compare the release binary with SQLite
-        if: inputs.sdk != true
+        if: inputs.sdk != true && inputs.update != true
         run: |
           make context verify mutation package
           name="rattlesql-$VERSION-linux-x86_64"
@@ -52,22 +59,32 @@ jobs:
         run: |
           make context package preview
           PYTHONPATH=examples python3 tools/check_release.py
+      - name: Test the writer and reproduce the CLI and SDK
+        if: inputs.update
+        run: |
+          make context package preview update-preview
+          PYTHONPATH=examples python3 tools/check_release.py --update
       - name: Attach to the matching draft without publishing or replacing assets
         env:
           GH_TOKEN: ${{ github.token }}
-          SDK: ${{ inputs.sdk }}
         run: |
           draft=$(gh release view "$VERSION" --json isDraft,targetCommitish,tagName,assets)
           jq -e --arg rev "$REVISION" --arg tag "$VERSION" \
             '.isDraft and .targetCommitish == $rev and .tagName == $tag' <<< "$draft"
           cli="rattlesql-$VERSION-linux-x86_64.tar.gz"
-          if [[ "$SDK" == true ]]; then
-            jq -e --arg cli "$cli" \
-              '([.assets[].name] | sort) == [$cli, ($cli + ".sha256")]' <<< "$draft"
-            gh release download "$VERSION" -D "$RUNNER_TEMP/cli" -p "$cli" -p "$cli.sha256"
-            cmp "$RUNNER_TEMP/cli/$cli" ".local/dist/$cli"
-            cmp "$RUNNER_TEMP/cli/$cli.sha256" ".local/dist/$cli.sha256"
-            name=".local/dist/rattlesql-sdk-preview-linux-x86_64.tar.gz"
+          sdk="rattlesql-sdk-preview-linux-x86_64.tar.gz"
+          if [[ "$SDK" == true || "$UPDATE" == true ]]; then
+            expected=("$cli" "$cli.sha256")
+            name=".local/dist/$sdk"
+            if [[ "$UPDATE" == true ]]; then
+              expected+=("$sdk" "$sdk.sha256")
+              name=".local/dist/rattlesql-update-preview-linux-x86_64.tar.gz"
+            fi
+            jq -e --args '([.assets[].name] | sort) == ($ARGS.positional | sort)' "${expected[@]}" <<< "$draft"
+            gh release download "$VERSION" -D "$RUNNER_TEMP/staged"
+            for asset in "${expected[@]}"; do
+              cmp "$RUNNER_TEMP/staged/$asset" ".local/dist/$asset"
+            done
           else
             jq -e '.assets | length == 0' <<< "$draft"
             name=".local/dist/$cli"
