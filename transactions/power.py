@@ -1,5 +1,6 @@
 """Enumerate a small power-loss model using real writer bytes on disposable files."""
 from collections import Counter
+from contextlib import closing
 from dataclasses import dataclass
 from itertools import product
 from pathlib import Path
@@ -12,6 +13,7 @@ import batches
 import crash
 import shrink
 import sql_crash
+import test_index_update
 
 SECTOR = 4096
 
@@ -236,6 +238,104 @@ def resize(shrinking, split=False):
         return counts, len(seen)
 
 
+def split_frames(root):
+    path = root / "transfer.db"
+    sql = test_index_update.build_split(path)
+    args = ["update", sql]
+    saved = (1, 4, 7, 8, 9)
+    steps = ["ready", "locked", "draft", "records", "published", "armed",
+             *(f"write-{n}" for n in saved), "write-10", "synced"]
+    restore = ["recover-locked", "verified", *(f"undo-{n}" for n in saved),
+               "undo-size", "undo-synced", "undo-delete", "recovered"]
+    # An UPDATE has no restart receipt. Capture a real explicit rollback,
+    # then commit on the restored file. Use the rollback capture through
+    # sync so the journal keeps its original random seed throughout undo.
+    rollback = capture(root, "rollback", steps + restore, args)
+    commit = capture(root, "commit", steps + ["commit", "durable"], args)
+    for step in steps:
+        crash.require(commit[step].db == rollback[step].db, step)
+    frames = {step: rollback[step] for step in steps}
+    frames.update(commit=commit["commit"], durable=commit["durable"])
+    start, final = frames["ready"].db, frames["durable"].db
+    crash.require((len(start), len(final)) == (9 * SECTOR, 10 * SECTOR), "expected a 9-to-10 split")
+    crash.require(rollback["undo-9"].db == start + final[-SECTOR:], "missing untrimmed tail")
+    crash.require(rollback["undo-size"].db == start and rollback["recovered"] == Image(start, None),
+                  "rollback did not restore original bytes")
+    return sql, frames, {step: rollback[step] for step in restore}
+
+
+def update_split():
+    with TemporaryDirectory(prefix="rattlesql-update-power-") as tmp:
+        root = Path(tmp)
+        sql, frames, undo = split_frames(root)
+        start, final = frames["ready"].db, frames["durable"].db
+        reference = root / "reference.db"
+        reference.write_bytes(start)
+        ordered = test_index_update.ordered
+        with closing(sqlite3.connect(reference)) as db:
+            original = ordered(db, "NOT INDEXED")
+            crash.require(db.execute(sql).rowcount == 1, "expected one updated row")
+            changed = ordered(db, "NOT INDEXED")
+        counts, seen = Counter(), set()
+        replays = 0
+        for i, (cut, image, expected) in enumerate(outcomes(frames, undo)):
+            folder = root / str(i)
+            materialize(folder, image)
+            try:
+                crash.require(prediction(frames, cut, image) == expected, "wrong split prediction")
+                # Only a published journal has an independent byte replay.
+                # SQLite alone opens and recovers the actual file pair.
+                if image.log == frames["armed"].log:
+                    replay = crash.replay(crash.journal_frame(image.db, image.log))
+                    crash.require(replay.returncode == 0 and replay.stdout == start, replay.stderr)
+                    replays += 1
+                else:
+                    crash.require(image.db == expected, "dirty database without a published journal")
+                path = folder / "transfer.db"
+                wanted = original if expected == start else changed
+                with closing(sqlite3.connect(path)) as db:
+                    crash.require(ordered(db, "NOT INDEXED") == wanted, "wrong table rows")
+                    crash.require(ordered(db, 'INDEXED BY "by priority"') == wanted, "wrong index rows")
+                    crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "bad index")
+                crash.require(path.read_bytes() == expected, "wrong recovered bytes or length")
+            except Exception as exc:
+                raise AssertionError(f"UPDATE split case {i}, after {cut}") from exc
+            counts[cut] += 1
+            seen.add(image)
+        crash.require((sum(counts.values()), len(counts), len(seen), replays) == (432, 26, 227, 292),
+                      (counts, len(seen), replays))
+        return counts, len(seen), replays
+
+
+def broken_split(checked, broken):
+    with TemporaryDirectory(prefix="rattlesql-bad-split-") as tmp:
+        root = Path(tmp)
+        _, frames, _ = split_frames(root)
+        start, final = frames["ready"].db, frames["durable"].db
+        # Length and the first nine pages reached disk, but page ten did
+        # not. Early journal deletion exposes a zero-filled index child.
+        dirty = final[:-SECTOR] + bytes(SECTOR)
+        crash.require(dirty in database_images(start, final), "unreachable split witness")
+        for binary, name, expected in ((checked, "checked", start), (broken, "broken", dirty)):
+            result = predict(binary, start, final, dirty, False, True)
+            crash.require(result == expected, "unexpected split witness")
+            path = root / (name + ".db")
+            path.write_bytes(result)
+            with closing(sqlite3.connect(path)) as db:
+                priority, = db.execute("SELECT priority FROM tasks NOT INDEXED WHERE id=-2").fetchone()
+                crash.require(priority == (773 if name == "checked" else 2090), "unexpected table priority")
+                try:
+                    index = test_index_update.ordered(db, 'INDEXED BY "by priority"')
+                except sqlite3.DatabaseError as error:
+                    crash.require(name == "broken" and "malformed" in str(error), error)
+                    status = "malformed index"
+                else:
+                    crash.require(name == "checked" and index == test_index_update.ordered(db, "NOT INDEXED"),
+                                  "missing index failure")
+                    status = "both scans agree"
+                print(f"{name:7} model   {len(result)//SECTOR} pages · job -2 priority {priority} · {status}")
+
+
 def broken_order(checked, broken):
     with TemporaryDirectory(prefix="rattlesql-bad-order-") as tmp:
         root = Path(tmp)
@@ -254,6 +354,7 @@ def broken_order(checked, broken):
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--contrast"]:
         broken_order(*sys.argv[2:])
+        broken_split(*sys.argv[2:])
         raise SystemExit(0)
     counts, distinct = exercise()
     print(f"SQLite {sqlite3.sqlite_version} · model with {SECTOR}-byte atomic sectors")
@@ -264,4 +365,7 @@ if __name__ == "__main__":
         print(f"{name}: {sum(cases.values())} cases at {len(cases)} boundaries · {states} distinct disk images")
     print("Typed batches and receipts also recovered every SQL index split and collapse image.")
     print("Both engines matched the byte model. Every transfer kept 100 credits.")
+    cases, states, replays = update_split()
+    print(f"UPDATE split: {sum(cases.values())} cases at {len(cases)} boundaries · {states} distinct disk images")
+    print(f"SQLite recovery matched the byte model. RattleSQL replayed {replays} published journals in memory.")
     print("Control: omit the database sync before unlink and just 60 credits survive.")
