@@ -474,14 +474,14 @@ pub fn temporal_argument(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usi
     Ok(Some(primary(t, params, next, &mut Eval::new(false), 0, true)?))
 }
 
-fn pattern_result(x: Value, y: Value, negated: bool, glob: bool, active: bool) -> Prepared<Value> {
-    if !active { return Ok(Value::Null); }
+fn pattern_result(x: Value, y: Value, negated: bool, op: Option<crate::filter::PatternOp>) -> Prepared<Value> {
+    let Some(op) = op else { return Ok(Value::Null); };
     if matches!(x, Value::Null) || matches!(y, Value::Null) { return Ok(Value::Null); }
     let Value::Text(pattern) = y else { return Err(PrepareError::Sql("expected text pattern")); };
     if pattern.len() > crate::filter::MAX_PATTERN_LENGTH {
         return Err(PrepareError::Sql("pattern exceeds 50000 bytes"));
     }
-    let test = crate::filter::Test::Pattern { pattern, negated, glob };
+    let test = crate::filter::Test::Pattern { pattern, negated, op };
     return Ok(Value::Integer(test.accepts(&x)? as i64));
 }
 
@@ -623,9 +623,10 @@ fn primary(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
         let pattern = evaluate(t, params, next, state, depth+1, active)?;
         t.expect(",")?;
         let value = evaluate(t, params, next, state, depth+1, active)?;
+        let op = crate::sql::pattern_op(t, params, next, glob, ",", active)?;
         t.expect(")")?;
         state.json = false;
-        return pattern_result(value, pattern, false, glob, active);
+        return pattern_result(value, pattern, false, op);
     }
     if t.eat("cast") {
         t.expect("(")?;
@@ -755,7 +756,8 @@ fn evaluate(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
     if glob || t.eat("like") {
         let y = parse(t, params, next, state, depth, 2, active)?;
         state.json = false;
-        return pattern_result(x, y, negated, glob, active);
+        let op = crate::sql::pattern_op(t, params, next, glob, "escape", active)?;
+        return pattern_result(x, y, negated, op);
     }
     if negated { return Err(PrepareError::Sql("expected LIKE or GLOB")); }
     state.json = json;

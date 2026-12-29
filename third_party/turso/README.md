@@ -321,7 +321,12 @@ outside RattleSQL packages.
   stack of `Option<bool>` values so NOT preserves it until the final WHERE decision.
 * [wildcard_ascii](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L2154-L2200)
   supplies the last-wildcard restart strategy for [LIKE and GLOB](../../src/filter.rt).
-  Our adaptation advances by UTF-8 characters, handles zero bytes and limits retries. It omits ESCAPE.
+  Our adaptation advances by UTF-8 characters, handles zero bytes and limits retries.
+  [Escapes](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L2236-L2256)
+  take priority over wildcards, even when the escape itself is `%` or `_`. We use one bounded
+  UTF-8 matcher for both ASCII and Unicode. The [SQLite comparison](../../tests/test_sql.py) adapts
+  [Turso's pattern matrix](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L3802-L3825)
+  to 156 texts, 85 patterns and four escapes. Also see [escaped percent](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/like.sqltest#L138-L166).
   [GLOB sets](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/value.rs#L2298-L2357)
   use the same range and negation rules with an explicit byte cursor and work counter.
   [Two GLOB tests](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/glob/default.sqltest#L21-L35) and

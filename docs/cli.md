@@ -2335,8 +2335,8 @@ WHERE like(concat('%', Name, '%'), Title) = 1
 
 The results are “House of Pain” and “LOST, Season 4”. A miss returns 0.
 A NULL pattern or input returns NULL, so use `like(Name, Title) IS NULL`
-to find missing data. The three-argument form with an escape character
-is unsupported here.
+to find missing data. On main, `like(Name, Title, '~')` treats a tilde in
+the pattern as an escape for the following character.
 
 #### Lists and ranges
 
@@ -3985,7 +3985,12 @@ and `[^0-9]`. For example, `Name GLOB '[A-C]*'` finds names beginning with
 an uppercase A, B or C. An unclosed set matches nothing.
 
 A zero byte ends the pattern or value. NULL matches neither the positive nor
-the negative form. Non-text values and ESCAPE clauses are unsupported.
+the negative form. On main, use `name NOT LIKE 'sqlite~_%' ESCAPE '~'`
+to exclude names starting with a literal `sqlite_`. This keeps `sqliteXdemo`.
+The [SQLAlchemy example](applications.md) uses this filter for table discovery.
+Supply one character as a literal or bound parameter. An escaped wildcard
+matches itself. A trailing escape cannot match. A NULL escape makes the
+result NULL. GLOB has no escape clause. Pattern inputs must be text.
 Patterns allow 50,000 UTF-8 bytes. A match stops with an error after
 four million steps per value, including wildcard retries.
 

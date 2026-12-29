@@ -1,4 +1,5 @@
 from contextlib import closing
+import itertools
 import json
 import random
 import sqlite3
@@ -76,7 +77,7 @@ class QueryTests(DatabaseCase):
                          f"NOT ({call} BETWEEN 0 AND 1 OR id=1)", f"{call} IS NOT TRUE"):
                 self.compare(q + expr + " ORDER BY id")
         self.compare(q + "like IS NULL OR glob IS NULL ORDER BY id")
-        for bad in ("like(x)", "like(p,x,'!')", "glob(p,1)", "like(p,bad.x)", "like(id,x)",
+        for bad in ("like(x)", "like(p,x,'!!')", "glob(p,1)", "like(p,bad.x)", "like(id,x)",
                     "glob(glob,x)", "like('a',id)", "like(p,glob)", "glob(concat(p,x),x)"):
             self.cli(q + bad, error=True)
         self.create(schema, rows=[(1,b"x","%",None,None)])
@@ -109,7 +110,7 @@ class QueryTests(DatabaseCase):
         for op in ("LIKE", "GLOB", "NOT LIKE", "NOT GLOB"):
             for expr in (f"x {op} q.p", f"NOT (q.x {op} p OR id=1)", f"p {op} x", f"x {op} 'a%'"):
                 self.compare(q + expr + " ORDER BY id")
-        for expr in ("x LIKE c", "c GLOB p", "x LIKE bad.p", "id LIKE p", "x NOT LIKE id", "x LIKE p ESCAPE '!'"):
+        for expr in ("x LIKE c", "c GLOB p", "x LIKE bad.p", "id LIKE p", "x NOT LIKE id", "x LIKE p ESCAPE q.c"):
             self.cli(q + expr, error=True)
         for x, pattern, reason in (("a","雪"*16667,"50000"), ("a",b"a","stored text"),
                                    (b"a","%","stored text"), ("a"*6000,"%"+"a"*2000+"b","work limit")):
@@ -1788,9 +1789,61 @@ class QueryTests(DatabaseCase):
         self.assertEqual(self.cli("SELECT id FROM t WHERE n = ?", "text:it's?"), "[12]\n")
         self.assertEqual(self.cli("SELECT id FROM t WHERE n = ?", "text:"), "[1]\n")
         self.assertEqual(self.cli("SELECT id FROM t WHERE n = ?", "text:' OR 1=1 --"), "")
-        for sql, args in (("n LIKE 's%' ESCAPE 'x'", []), ("n LIKE ?", ["42"]), ("id LIKE '1'", []),
+        for sql, args in (("n LIKE 's%' ESCAPE 'xx'", []), ("n LIKE ?", ["42"]), ("id LIKE '1'", []),
                           ("n LIKE ?", ["text:"+"a"*50001]), ("n LIKE ?", [])):
             self.cli("SELECT id FROM t WHERE " + sql, *args, error=True)
+
+    def test_sqlalchemy_reflection(self):
+        self.create("""CREATE TABLE sqliteXdemo(id INTEGER PRIMARY KEY AUTOINCREMENT);
+                       CREATE TABLE orders(value TEXT);
+                       CREATE VIEW active AS SELECT * FROM orders;""")
+        query = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE "
+        self.compare(query + "'sqlite~_%' ESCAPE '~' ORDER BY name")
+        self.assertEqual(self.cli(query + "?2 ESCAPE ?1 ORDER BY name LIMIT ?3",
+                                  "text:~", "text:sqlite~_%", "2"), '["orders"]\n["sqliteXdemo"]\n')
+
+    def test_like_escape(self):
+        # Turso like.sqltest #94 and #138-166, plus escaped wildcards
+        # after retries, non-ASCII escapes, NULL and a literal escape.
+        values = [None, "", "Walter", "Wal#ter", "abc%", "abc5", "abc", "abcX%", "abc%%",
+                  "a_b", "a~b", "ab", "a雪", "%", "_", "A", "ab%a_B", "a\0_", "\ufffd%", "a5%", "_item", "~x", "a%"]
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,n TEXT)", rows=list(enumerate(values)))
+        for pattern, escape in (("Wal#ter", "#"), ("abcX%", "X"), ("%~_b", "~"), ("a~~b", "~"),
+                                ("%雪_", "雪"), ("a🐍%", "🐍"), ("%a~%b", "~"), ("%_%", "_"),
+                                ("a%_", "%"), ("%%", "%"), ("_", "_"), ("a%", "%"), ("%~", "~"),
+                                ("a~雪", "~"), ("a~A", "~"), ("\ufffe%", "\ufffd")):
+            expr = f"LIKE '{pattern}' ESCAPE '{escape}'"
+            self.compare(f"SELECT id,n {expr},like('{pattern}',n,'{escape}') FROM t ORDER BY id",
+                         f"SELECT id FROM t WHERE n NOT {expr} ORDER BY id")
+        self.compare("SELECT n LIKE NULL ESCAPE '!', n NOT LIKE '%' ESCAPE NULL FROM t ORDER BY id",
+                     "SELECT id FROM t WHERE NOT (n NOT LIKE '%' ESCAPE NULL OR id=1)",
+                     "SELECT n LIKE '~_%' ESCAPE '~',n LIKE '~_%' ESCAPE '!',count(*) "
+                     "FROM t GROUP BY 1,2 ORDER BY 1,2",
+                     "SELECT n FROM t GROUP BY n HAVING n NOT LIKE '%~_' ESCAPE '~' ORDER BY n",
+                     "SELECT count(*) FROM t WHERE like('%~_%',n,'~')=1")
+        query = "SELECT id FROM t WHERE n LIKE ? ESCAPE ? AND id>? ORDER BY id"
+        self.assertEqual(self.cli(query, "text:a雪_b", "text:雪", "1"), "[9]\n")
+        self.assertEqual(self.cli(query, "text:a5%", "5", "1"), "[22]\n")
+        self.assertEqual(self.cli(query, "text:%", "null", "1"), "")
+        self.assertEqual(self.cli(query, "null", "text:!", "1"), "")
+        for bad in ("text:", "text:ab", "text:雪雪", "10"):
+            self.assertIn("single character", self.cli(query, "text:%", bad, "1", error=True))
+        self.cli("SELECT id FROM t WHERE n LIKE NULL ESCAPE ?", error=True)
+
+    def test_like_escape_matrix(self):
+        # Turso like_ascii_escaped_agrees_with_pattern_compare, shortened
+        # and checked against SQLite. Include both wildcards as escapes.
+        def words(alphabet):
+            return ["".join(w) for n in range(4) for w in itertools.product(alphabet, repeat=n)]
+        rows = list(itertools.product(words("aA%_\\"), words("a%_\\")))
+        self.create("CREATE TABLE t(s TEXT,p TEXT)", 512, rows)
+        for escape in ("\\", "%", "_", "a"):
+            source = f"s LIKE p ESCAPE '{escape}'"
+            self.compare(f"SELECT rowid FROM t WHERE {source} ORDER BY rowid",
+                         f"SELECT count(*) FROM t WHERE NOT like(p,s,'{escape}')")
+        self.compare("SELECT n FROM (SELECT rowid AS n,s,p FROM t) WHERE s NOT LIKE p ESCAPE '%' ORDER BY n",
+                     "SELECT count(*) FROM (SELECT s,p FROM t) WHERE like(p,s,NULL) IS NULL",
+                     "SELECT count(*) FROM t WHERE NOT (s LIKE p ESCAPE NULL)")
 
     def test_glob_sets_and_restarts(self):
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY, n TEXT)",
@@ -1917,13 +1970,15 @@ class QueryTests(DatabaseCase):
         self.assertIn("work limit", self.cli("SELECT count(*) FROM t WHERE s GLOB p", error=True))
         for term in ("n LIKE p", "s GLOB rowid", "x GLOB p", "s GLOB x", "s LIKE concat(p,s)",
                      "s LIKE concat(p,1)", "s GLOB concat(p,?)", "s GLOB unknown", "s LIKE wrong.p",
-                     "glob(p,NULL)", "like(p,s,1)", "s LIKE p ESCAPE '!'"):
+                     "glob(p,NULL)", "like(p,s,10)", "s LIKE p ESCAPE ''"):
             self.cli("SELECT count(*) FROM t WHERE " + term, error=True)
 
     def test_like_work_limit(self):
         self.create("CREATE TABLE t(n TEXT)", rows=[("a"*7000,)])
         msg = self.cli("SELECT n FROM t WHERE n LIKE ?", "text:%" + "a"*3000 + "z", error=True)
         self.assertIn("work limit", msg)
+        self.assertIn("work limit", self.cli("SELECT n FROM t WHERE n LIKE ? ESCAPE '~'",
+                                             "text:%" + "~a"*3000 + "z", error=True))
         for pattern in ("*" + "a"*3000 + "z", "*[" + "b"*3000 + "]"):
             for sql in ("SELECT n FROM t WHERE n GLOB ?", "SELECT glob(?,n) FROM t",
                         "SELECT n FROM t WHERE glob(?,n)", "SELECT count(*) FROM t GROUP BY glob(?,n)"):

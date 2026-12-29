@@ -75,7 +75,7 @@ pub enum Key {
     NumericTime(crate::time::Shift),
     Encode { format: Encoding, real: bool },
     Date(crate::time::Shift),
-    Pattern { pattern: Option<String>, glob: bool, negated: bool },
+    Pattern(crate::filter::Test), // LIKE or GLOB with a constant pattern
     CompareValue { op: crate::filter::ComparisonOp, value: Value, bound: bool, real: bool },
     List { items: Vec<Value>, negated: bool, bound: u64, real: bool },
     Between { lo: (Value, bool), hi: (Value, bool), negated: bool }, // values and parameter origins before FROM
@@ -106,7 +106,7 @@ fn flag_value(flag: Option<bool>) -> Value {
 impl Key {
     pub fn flag(&self) -> bool {
         matches!(self, Key::CompareValue { .. } | Key::Between { .. } | Key::Range(..) | Key::List { .. } | Key::CompareName(..)
-            | Key::Pair { op: PairOp::Compare(_), .. } | Key::Is(..) | Key::NullTest(_) | Key::Pattern { .. })
+            | Key::Pair { op: PairOp::Compare(_), .. } | Key::Is(..) | Key::NullTest(_) | Key::Pattern(_))
     }
 
     pub fn second(&self) -> Option<usize> {
@@ -146,8 +146,7 @@ impl Key {
             (Key::Is(a, _), Key::Is(b, _)) => a == b,
             (Key::Slice(a), Key::Slice(b)) => a == b,
             (Key::Json(a), Key::Json(b)) => a == b,
-            (Key::Pattern { pattern: a, glob: g, negated: x }, Key::Pattern { pattern: b, glob: h, negated: y }) =>
-                a == b && g == h && x == y,
+            (Key::Pattern(a), Key::Pattern(b)) => a == b,
             (Key::CompareValue { op: x, value: a, real: l, .. }, Key::CompareValue { op: y, value: b, real: r, .. }) =>
                 x == y && l == r && a == b,
             _ => false,
@@ -191,14 +190,7 @@ impl Key {
             Key::NumericTime(shift) | Key::Date(shift) => crate::time::calendar(cell, *shift, room),
             Key::Slice(slice) => slice.evaluate(cell, room),
             Key::Json(call) => call.run(cell, room),
-            Key::Pattern { pattern, glob, negated } => {
-                let Some(pattern) = pattern else { return Ok(Value::Null); };
-                match cell {
-                    Cell::Null => Ok(Value::Null),
-                    Cell::Text(s) => Ok(Value::Integer((crate::filter::wildcard(pattern, s, *glob)? != *negated) as i64)),
-                    _ => Err("pattern matching requires stored text"),
-                }
-            }
+            Key::Pattern(test) => Ok(flag_value(test.outer_truth(cell)?)),
             Key::CompareValue { op, value, real, .. } =>
                 Ok(comparison_flag(crate::filter::ColumnOp::Compare(*op), cell, *real, &value.cell(), false)),
         }

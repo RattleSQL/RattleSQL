@@ -3,7 +3,7 @@
 use crate::{Cell, Check, Row, Value};
 use crate::function::{Calculation, Key};
 use crate::group::Kind;
-use crate::filter::{ColumnOp, ComparisonOp, Test};
+use crate::filter::{ColumnOp, ComparisonOp, PatternOp, Test};
 use crate::tree::Bounds;
 use crate::sql::{self, Item, Plan, Prepared, PrepareError, Target};
 use crate::token::Tokens;
@@ -25,7 +25,7 @@ impl Operand {
 enum Condition {
     Single(Option<Key>, Test),
     Storage(Test),
-    Pattern { pattern: Operand, concat: Option<Calculation>, glob: bool, test: Test },
+    Pattern { pattern: Operand, concat: Option<Calculation>, op: Option<PatternOp>, test: Test },
     List { items: Vec<Operand>, negated: bool, rowid: bool },
     Between { lo: Operand, hi: Operand, text: bool, negated: bool },
 }
@@ -71,9 +71,9 @@ impl Outer {
                 }
                 Condition::Storage(test) => test.outer_truth(&Cell::Text(crate::function::storage(value)))?,
                 Condition::Single(None, test) => test.outer_truth(value)?,
-                Condition::Pattern { pattern, concat, glob, test } => {
+                Condition::Pattern { pattern, concat, op, test } => {
                     let pattern = pattern.cell(row)?;
-                    let flag = crate::filter::match_pattern(value, &pattern, concat.as_ref(), *glob)?;
+                    let flag = crate::filter::match_pattern(value, &pattern, concat.as_ref(), *op)?;
                     test.truth(&flag)?
                 }
                 Condition::List { items, negated, rowid } => {
@@ -718,10 +718,11 @@ fn pattern_call(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], t
     call.expect(",")?;
     if crate::scalar::starts(&call, booleans) { return Err(PrepareError::Sql("expected pattern input column")); }
     let slot = text_slot(&mut call, source, names, types)?;
+    let op = sql::pattern_op(&mut call, params, next, glob, ",", true)?;
     call.expect(")")?;
     let test = sql::numeric_test(&mut call, params, next, booleans)?;
     t.rest = call.rest;
-    Ok(Some((slot, Condition::Pattern { pattern, concat, glob, test })))
+    Ok(Some((slot, Condition::Pattern { pattern, concat, op, test })))
 }
 
 fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], types: &[sql::Domain],
@@ -773,8 +774,9 @@ fn predicates(t: &mut Tokens<'_>, source: &Option<String>, names: &[String], typ
                 let (right, concat) = sql::row_pattern(&mut pattern, params, next, booleans,
                     |arg| text_slot(arg, source, names, types))?;
                 t.rest = pattern.rest;
+                let op = sql::pattern_op(t, params, next, glob, "escape", true)?;
                 let test = Test::Equal(crate::filter::Number::Int(if negate { 0 } else { 1 }));
-                Condition::Pattern { pattern: Operand::Column(right), concat, glob, test }
+                Condition::Pattern { pattern: Operand::Column(right), concat, op, test }
             } else if (domain.numeric_column() || domain.binary_text()) && probe.eat("in") {
                 t.rest = probe.rest;
                 membership(t, source, names, types, domain, params, next, booleans, negate)?

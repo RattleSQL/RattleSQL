@@ -194,6 +194,17 @@ class ConstantTests(DatabaseCase):
         for expr in ("glob('a')", "glob('a','b','c')", "glob(7,'s')", "like('%',x'11')"):
             self.cli("SELECT " + expr, error=True)
 
+    def test_like_escape(self):
+        # Turso like.sqltest #249-263 and #341-381.
+        self.compare("SELECT like('ÄX%','ä%','X'),like('ÄX%','Ä%','X')",
+                     r"SELECT '' LIKE '' ESCAPE 0,'abc' LIKE 'abc\' ESCAPE '\',"
+                     "'a%bc' LIKE 'a5%%' ESCAPE 5,'' LIKE '' ESCAPE NULL",
+                     "SELECT CASE WHEN 1 THEN 3 ELSE 'abc' LIKE 'a%' ESCAPE '' END")
+        self.assertEqual(self.cli("SELECT coalesce(1,like(?,?,?)),? LIKE ? ESCAPE ?",
+                                  "text:%", "text:x", "text:!!", "text:_", "text:!!_", "text:!"), "[1,0]\n")
+        for escape in ("10", "1.5", "''", "'AB'", "x'12'"):
+            self.cli("SELECT '' LIKE '' ESCAPE " + escape, error=True)
+
     def test_integer_cast(self):
         values = ("NULL", "0", "true", "0.99", "-1.99", "1e99", "-1e99", "-9223372036854775808",
                   "'9223372036854775808'", "'-9223372036854775809'", "'+0x10'", "'0012.3'", "'1e4'",

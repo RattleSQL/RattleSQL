@@ -1,7 +1,7 @@
 // Intentionally small grammar. Reject unknown syntax before reading any rows.
 use crate::{Check, scalar};
 use crate::function::{Calculation, Encoding, Key, LetterCase, PairOp, Slice};
-use crate::filter::{ColumnOp, ComparisonOp, Field, MAX_TERMS, Number, Step, Test};
+use crate::filter::{ColumnOp, ComparisonOp, Field, MAX_TERMS, Number, PatternOp, Step, Test};
 use crate::record::{Cell, Row, Value};
 use crate::tree::{Access, Bounds};
 use crate::sort::{ASC, Collation, Direction, Frame, Neighbor, Order, Pick, RowBound, Window, WindowArg, WindowCalc, WindowFunction,
@@ -698,7 +698,7 @@ fn bind_comparison(op: &mut Key, key: usize, table: &Table, visible: &Scope) -> 
         }
     } else if let Key::Is(test, bound) = op {
         bind_identity(test, &domain(table, key), visible.booleans && unshadowed(table), *bound)?;
-    } else if matches!(op, Key::Pattern { .. } | Key::Json(_)) && !domain(table, key).bytes {
+    } else if matches!(op, Key::Pattern(_) | Key::Json(_)) && !domain(table, key).bytes {
         return Err(PrepareError::Sql("expected a BINARY byte column"));
     }
     Ok(())
@@ -718,9 +718,39 @@ pub fn pattern_argument(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usiz
     }
 }
 
+// The same third operand follows ESCAPE in infix SQL and a comma in
+// like(pattern, value, escape). Bind it even when the pattern was NULL.
+pub fn pattern_op(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, glob: bool,
+                  separator: &str, active: bool) -> Prepared<Option<PatternOp>> {
+    let before = *next;
+    let escape = if !glob && t.eat(separator) {
+        Some(scalar::fallback_literal(t, params, next)?.ok_or("expected an ESCAPE literal or parameter")?)
+    } else { None };
+    // A skipped CASE arm consumes its placeholder without checking length.
+    if !active { return Ok(None); }
+    if let Some(value) = escape {
+        return PatternOp::escaped(value).map_err(|e| operand_error(before, *next, e));
+    }
+    Ok(Some(if glob { PatternOp::Glob } else { PatternOp::Like }))
+}
+
+fn pattern_test(pattern: Option<String>, op: Option<PatternOp>, negated: bool) -> Test {
+    match (pattern, op) {
+        (Some(pattern), Some(op)) => Test::Pattern { pattern, negated, op },
+        _ => Test::Unknown,
+    }
+}
+
+fn infix_pattern(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, glob: bool,
+                 negated: bool) -> Prepared<Test> {
+    let pattern = pattern_argument(t, params, next)?;
+    let op = pattern_op(t, params, next, glob, "escape", true)?;
+    Ok(pattern_test(pattern, op, negated))
+}
+
 // Function syntax puts the pattern first. Leave an ordinary column
 // named glob or like alone unless it is followed by an opening paren.
-fn pattern_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<Key>> {
+fn pattern_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<Option<(Option<String>, bool)>> {
     let mut probe = Tokens { rest: t.rest };
     let glob = probe.eat("glob");
     if (!glob && !probe.eat("like")) || !probe.eat("(") { return Ok(None); }
@@ -728,7 +758,14 @@ fn pattern_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pr
     probe.expect(",")?;
     if probe.eat("null") { return Err(PrepareError::Sql("expected a pattern input column")); }
     t.rest = probe.rest;
-    Ok(Some(Key::Pattern { pattern, glob, negated: false }))
+    Ok(Some((pattern, glob)))
+}
+
+fn finish_pattern(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
+                  (pattern, glob): (Option<String>, bool)) -> Prepared<Key> {
+    let op = pattern_op(t, params, next, glob, ",", true)?;
+    t.expect(")")?;
+    Ok(Key::Pattern(pattern_test(pattern, op, false)))
 }
 
 // A JSON read can consume the completed aggregate instead of a source
@@ -892,8 +929,7 @@ pub fn key_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pr
     } else if let Some(op) = json {
         Key::Json(crate::json::finish(t, op, params, next)?)
     } else {
-        t.expect(")")?;
-        pattern.ok_or("missing pattern")?
+        finish_pattern(t, params, next, pattern.ok_or("missing pattern")?)?
     };
     let expression = start[..start.len()-t.rest.len()].to_string();
     let label = alias(t, false)?;
@@ -922,11 +958,10 @@ fn json_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cel
 
 fn pattern_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
                   next: &mut usize) -> Prepared<Option<(usize, Key)>> {
-    let Some(op) = pattern_call(t, params, next)? else { return Ok(None); };
+    let Some(pattern) = pattern_call(t, params, next)? else { return Ok(None); };
     let key = key_slot(t, table, visible, KeyUse::Input)?;
     if !domain(table, key).bytes { return Err(PrepareError::Sql("expected a BINARY byte column")); }
-    t.expect(")")?;
-    Ok(Some((key, op)))
+    Ok(Some((key, finish_pattern(t, params, next, pattern)?)))
 }
 
 fn clock_shift(base: crate::time::Shift, t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Prepared<crate::time::Shift> {
@@ -1075,17 +1110,19 @@ fn stored_pattern(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[
     let (pattern, concat) = row_pattern(&mut probe, params, next, booleans,
         |t| pattern_slot(t, table, visible, booleans))?;
 
-    let (input, test) = if let Some(key) = lhs {
+    let (input, op, test) = if let Some(key) = lhs {
         if !domain(table, key).bytes { return Err(PrepareError::Sql("expected a BINARY byte column")); }
-        (table.cols[key].stored, bound_test("=", Number::Int(if negated { 0 } else { 1 }))?)
+        let op = pattern_op(&mut probe, params, next, glob, "escape", true)?;
+        (table.cols[key].stored, op, bound_test("=", Number::Int(if negated { 0 } else { 1 }))?)
     } else {
         probe.expect(",")?;
         let slot = pattern_slot(&mut probe, table, visible, booleans)?;
+        let op = pattern_op(&mut probe, params, next, glob, ",", true)?;
         probe.expect(")")?;
-        (slot, numeric_test(&mut probe, params, next, booleans)?)
+        (slot, op, numeric_test(&mut probe, params, next, booleans)?)
     };
     t.rest = probe.rest;
-    Ok(Some(Step::Pattern { input, pattern, concat, glob, test }))
+    Ok(Some(Step::Pattern { input, pattern, concat, op, test }))
 }
 
 fn numeric_step(table: &Table, key: usize, calc: Key, test: Test) -> Step {
@@ -1345,11 +1382,7 @@ pub fn condition(t: &mut Tokens<'_>, domain: &Domain, params: &[Cell<'_>], next:
         if !bytes {
             return Err(PrepareError::Sql("pattern matching requires a BINARY text, BLOB or untyped column"));
         }
-        let test = match pattern_argument(t, params, next)? {
-            None => Test::Unknown,
-            Some(pattern) => Test::Pattern { pattern, negated, glob },
-        };
-        return Ok(test);
+        return infix_pattern(t, params, next, glob, negated);
     }
     if t.eat("between") {
         if domain.text && domain.binary() {
@@ -3292,8 +3325,7 @@ fn comparison_key(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> 
     let glob = probe.eat("glob");
     if glob || probe.eat("like") {
         t.rest = probe.rest;
-        let pattern = pattern_argument(t, params, next)?;
-        return Ok(Some(Key::Pattern { pattern, glob, negated }));
+        return Ok(Some(Key::Pattern(infix_pattern(t, params, next, glob, negated)?)));
     }
     let Some(op) = probe.next().ok().and_then(ComparisonOp::parse) else { return Ok(None); };
     if negated { return Err(PrepareError::Sql("expected LIKE or GLOB after NOT")); }
@@ -3539,10 +3571,7 @@ impl HavingBinder<'_> {
             let negated = t.eat("not");
             let glob = t.eat("glob");
             if !glob { t.expect("like")?; }
-            let test = match pattern_argument(t, params, next)? {
-                Some(pattern) => Test::Pattern { pattern, negated, glob },
-                None => Test::Unknown,
-            };
+            let test = infix_pattern(t, params, next, glob, negated)?;
             return Ok(Some(Having::Test(HavingValue { slot, calc: None, key: None }, test)));
         }
         if t.eat("(") { return Ok(None); }

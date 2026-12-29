@@ -1624,10 +1624,11 @@ class Functions(DatabaseCase):
     def test_pattern_refusals(self):
         for sql in ("SELECT glob('a',id) FROM t", "SELECT glob('a',missing) FROM t",
                     "SELECT glob('a',x.s) FROM t", "SELECT glob(?,s) FROM t",
-                    "SELECT glob(1,s) FROM t", "SELECT like('%',s,'!') FROM t",
+                    "SELECT glob(1,s) FROM t", "SELECT like('%',s,'!!') FROM t",
                     "SELECT id FROM t WHERE glob('a',s,1)", "SELECT id FROM t ORDER BY glob('a',s,1)",
                     "SELECT glob('a',s),count(*) FROM t GROUP BY like('a',s)",
                     "SELECT glob('a',s),count(*) FROM t GROUP BY glob('b',s)",
+                    "SELECT s LIKE 'a_' ESCAPE 'a',count(*) FROM t GROUP BY like('a_',s,'!')",
                     "SELECT glob('a',b) FROM t WHERE id=2"):
             self.cli(sql, error=True)
         self.cli("SELECT glob(?,s) FROM t", "text:" + "é"*25001, error=True)

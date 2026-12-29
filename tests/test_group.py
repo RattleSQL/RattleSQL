@@ -1274,7 +1274,7 @@ class GroupTests(DatabaseCase):
         for test in ("k", "k+0=1", "k=1", "k=1.5", "k IS FALSE", "k IS 1", "k IN (NULL,1)", "k=x'31'",
                      "k<>x'31'", "k IS x'31'", "k IN ('1',x'31')", "k LIKE x'31'", "k>count(*)",
                      "count(*)>k", "v='1'", "k=v", "k=i", "i IS k", "k BETWEEN 'a' AND 1",
-                     "k IN (SELECT v FROM t)", "k LIKE 'q' ESCAPE '_'"):
+                     "k IN (SELECT v FROM t)", "k LIKE 'q' ESCAPE '__'"):
             self.cli("SELECT k FROM t GROUP BY k,i HAVING " + test + " LIMIT 0", error=True)
         self.cli("SELECT b FROM t GROUP BY b HAVING b=x'31' LIMIT 0", error=True)
         for collation in ("NOCASE", "RTRIM"):
@@ -2624,6 +2624,7 @@ class GroupTests(DatabaseCase):
             self.compare("SELECT k,k || sum(n),count(DISTINCT n) || k FROM t GROUP BY k ORDER BY k",
                          "SELECT k,min(n) || k FROM t GROUP BY k HAVING (k || count(*)) LIKE 'A' ORDER BY k",
                          "SELECT k,count(*) || k FROM t GROUP BY k HAVING (k || sum(n)) LIKE NULL",
+                         "SELECT k FROM t GROUP BY k HAVING (k || sum(n)) LIKE 'c~2' ESCAPE '~' ORDER BY k",
                          "SELECT k FROM t GROUP BY k ORDER BY (count(*) || k) DESC,k LIMIT 2 OFFSET 1")
 
     def test_aggregate_label_matrix(self):
@@ -2680,7 +2681,7 @@ class GroupTests(DatabaseCase):
                 self.cli(f"SELECT {expr} FROM t GROUP BY k LIMIT 0", error=True)
         for tail in ("ORDER BY (count(*) || x)", "HAVING (count(*) || k) LIKE 4",
                      "HAVING (count(*) || x) LIKE 'x'", "HAVING (k || min(x)) LIKE 'a%' OR x=1",
-                     "HAVING (sum(x) || k) LIKE 'ab' ESCAPE 'c'", "HAVING (k || sum(x)) LIKE ?"):
+                     "HAVING (sum(x) || k) LIKE 'ab' ESCAPE 'cc'", "HAVING (k || sum(x)) LIKE ?"):
             self.cli("SELECT k FROM t GROUP BY k " + tail, error=True)
         self.cli("SELECT max(r) || k FROM t GROUP BY k", error=True)
         self.create("CREATE TABLE t(k,x); INSERT INTO t VALUES (x'00ff',1)")

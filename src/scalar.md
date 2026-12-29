@@ -7,7 +7,8 @@
   false versus unknown inside NOT. Compare test_identity and test_identity_pages across SQLite versions.
   Share the match budget across wildcard retries and GLOB set scans. Verify both signs and malformed sets
   against SQLite. Keep LIKE's ASCII folding separate from GLOB. Share the operation across projection,
-  grouping and filters. In a group key compare the pattern, operator and negation before sharing a slot.
+  grouping and filters. Compare the escape, pattern, operator and negation before sharing a group key.
+  Keep an omitted escape distinct from ESCAPE NULL. Check test_like_escape_matrix in tests/test_sql.py.
   Select both physical slots for stored patterns, including the right side of an outer join.
   Use sql::row_pattern for both stored and derived CONCAT patterns. Resolve just the column
   in the caller so the 64 arguments and parameter order stay consistent. Check test_derived_concat_patterns.

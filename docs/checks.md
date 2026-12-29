@@ -108,6 +108,8 @@ Manual runs also install the verified v0.2.0 SDK and check both library versions
 
 ## SQL
 
+- [SQLAlchemy table discovery](applications.md) needs a literal underscore in `NOT LIKE`.
+  Check test_sqlalchemy_reflection and all 53,040 cases of test_like_escape_matrix against SQLite.
 - [SQLAlchemy relationship loads](applications.md#loading-a-relationship) use `? = column`.
   In tests/test_join.py, keep test_relationship_parameter for duplicate links, missing rows, NULL and slot order.
 
