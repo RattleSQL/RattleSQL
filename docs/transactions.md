@@ -67,7 +67,7 @@ The released CLI and the bindings remain read-only.
 | --- | --- |
 | What if a WAL commit loses one byte? | [Offline replay](wal.md) |
 | Can each engine undo the other’s writes? | [Kill SQLite](#kill-sqlite-instead) and [interrupt recovery](#a-second-crash-during-recovery) |
-| Can we edit a file that SQLite made? | [One value, byte for byte](#changing-a-file-that-sqlite-made) |
+| Can we edit a file that SQLite made? | [Changing the length of a note](#changing-a-file-that-sqlite-made) |
 | Do old and new transactions mix? | [51,200 restarts](#100-seeds) and [alternating commits](#taking-turns-with-sqlite) |
 | Does an error mean rollback? | [73 syscall failures](#failed-system-calls) and [the lost reply](#the-lost-reply) |
 | Can a valid file lose data? | [Missing page](#the-missing-page) and [short writes](#short-writes) |
@@ -713,40 +713,52 @@ Other tests hold the lock in either engine and check the other sees busy.
 
 ### Changing a file that SQLite made
 
-The commits above write files that we also created. This one starts from an
-ordinary database with several tables, an index and a view, made by SQLite.
+Can a longer note fit even when the largest gap is too small? On a 4,096-byte
+page, SQLite stored three text values of 100, 1,900 and 1,500 bytes. We deleted
+the middle row, then asked RattleSQL to grow the first. **2,570 bytes fit
+exactly.** One byte more would split the page. The writer refused it before
+creating a journal.
+
+The prototype takes one `UPDATE` that sets one column of one row by integer key.
+The [engine](../src/update.rt) locates the field in a file SQLite made. For longer
+or shorter text it checks the leaf's cells, freeblocks and fragments, then rebuilds
+the record. The [writer](../writer/src/lib.rt) packs the cells into a fresh page
+and commits through the [proved order of calls](#any-commit-any-power-cut).
+The capacity check includes two bytes for each pointer. The proof of that check
+doesn't cover the whole edit.
 
 ```sql
-UPDATE notes SET done = 1 WHERE id = 1
+UPDATE notes SET body = '' WHERE id = 701
 ```
 
-The prototype takes one `UPDATE` that sets one column of one row, chosen by its
-integer key. The new value has to fit the space of the old one. The
-[engine](../src/update.rt) finds the bytes through the B-tree. The writer
-changes them and the counters in the file header, then commits through the
-[proved order of calls](#any-commit-any-power-cut).
+We also tried this on a 900-note database with an index on the owner. After
+deleting four nearby notes to make room, we replaced the 112-byte note with
+112, 210 or zero bytes. The [tests](../transactions/test_update.py) compare every
+row, value and type with SQLite's own UPDATE and run `integrity_check`. SQLite
+can pack a changed record differently. Outside the one leaf and the two copies
+of the change counter, every byte stayed put. When the value keeps its width
+the *entire file* matches SQLite, including over 120 changes to flags, text
+and integers. Setting the same value writes nothing.
 
-We ran each statement in SQLite too, on a copy, and compared the files. **All bytes
-are the same**, for more than 120 updates to flags, text and integers of every stored
-width. A kill at each of the 11 steps leaves the old file or the new one after SQLite
-reopens it. At all five stops with a published journal, [replay over stdin](#replay-a-captured-journal)
-also returned the exact old bytes. Both unpublished drafts were refused without output.
-A live SQLite reader wins and the update returns busy. If the row already
-has the value, neither engine writes anything.
+On Linux with SQLite 3.53.1, killing the writer at each of 11 steps for each
+edit gave 33 restarts. SQLite recovered the original file at 27 stops and
+the exact committed file at six. At all 15 stops with a published journal,
+[replay over stdin](#replay-a-captured-journal) also returned the original bytes.
+All six unpublished drafts were refused without output. A live SQLite reader
+wins and the update returns busy.
 
-Everything else is refused before the journal exists.
-
-| Refused | Because |
+| Refused before journaling | Why |
 | --- | --- |
-| A value of a different size | The record would have to move |
+| A different integer width or a change of type | Only text may change length |
+| An edit needing an overflow page or a split | The replacement must fit one leaf |
 | A column that an index, trigger, CHECK or foreign key can depend on | They would need to change or run too |
 | Tables with a UNIQUE or PRIMARY KEY index of their own | We don't yet work out which columns it covers |
-| Rows on overflow pages, WITHOUT ROWID, page sizes other than 4,096 | Not supported yet |
+| A target row on overflow pages, WITHOUT ROWID, page sizes other than 4,096 | Outside this experiment |
 
 The tests for CHECK and foreign keys look for the word anywhere in the
-declaration, so they can refuse a harmless update. Run `make crash-test`, or
-[these tests](../transactions/test_update.py) alone. The process still opens only
-`transfer.db` in its own directory. It isn't part of the CLI or the drivers.
+declaration, so they can refuse a harmless update. Run `make crash-test crash-verify`.
+The process still opens only `transfer.db` in its own directory. It isn't part of
+the CLI or the drivers.
 
 ### When a commit returns busy
 

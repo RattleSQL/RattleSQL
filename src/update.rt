@@ -1,12 +1,13 @@
-// Replace one stored value with another of the same size. The record, its cell
-// and the page keep their layout, so nothing else in the file has to move.
-// This finds the bytes and says no to everything that would need more. It
-// writes nothing. The caller owns the image, the change counter and the commit.
+// Plan one field edit on a rowid leaf. The caller owns the image, page
+// packing, change counter and commit. No file writes happen here.
 use crate::{Check, Database, Value, find_table, schema, tree};
 use crate::token::Tokens;
 
-// Offsets from the start of the file, each with its new bytes.
-pub struct Patch { pub writes: Vec<(usize, Vec<u8>)> }
+// File offset and either an in-place edit or complete cells in key order.
+pub enum Patch {
+    Bytes(usize, Vec<u8>),
+    Leaf(usize, Vec<Vec<u8>>),
+}
 
 struct Request { table: String, column: String, value: Value, key: String, id: i64 }
 
@@ -49,7 +50,7 @@ fn width(n: i64) -> usize {
 // Anything else that depends on the column would also have to change. Compare
 // spellings and refuse too much rather than miss a use inside an expression.
 fn dependents(rows: &[crate::Row], table: &str, column: &str) -> Check<()> {
-    if column.bytes().any(|b| b"\"`[]".contains(&b)) { return Err("unsupported column name"); }
+    if column.bytes().any(|b| b"'\"`[]".contains(&b)) { return Err("unsupported column name"); }
     let wanted = column.to_ascii_lowercase();
     for row in rows {
         let [Value::Text(kind), _, Value::Text(owner), _, sql] = &row.fields[..] else {
@@ -65,9 +66,37 @@ fn dependents(rows: &[crate::Row], table: &str, column: &str) -> Check<()> {
     Ok(())
 }
 
+// Use the writer's checked round-trip encoder for all three lengths.
+// A header includes its own varint. On these 4 KiB leaves it needs one
+// byte for up to 126 bytes of tags and two bytes thereafter.
+fn resize<F: Fn(&mut Vec<u8>, u64) -> Check<()>>(
+    place: &tree::Place, id: i64, value: &str, usable: usize, put: F,
+) -> Check<Patch> {
+    if usable != 4096 { return Err("need a 4096-byte leaf"); }
+    if value.len() > usable { return Err("the new row needs overflow pages"); }
+    let old = place.record();
+    let mut tags = old[place.tags..place.tag_at].to_vec();
+    put(&mut tags, 13 + 2 * value.len() as u64)?;
+    tags.extend_from_slice(&old[place.tag_end..place.header]);
+    let header = tags.len() + if tags.len() <= 126 { 1 } else { 2 };
+    let len = header + (old.len() - place.header - place.width) + value.len();
+    if wire::local_payload(usable, len) != len { return Err("the new row needs overflow pages"); }
+    let mut cell = Vec::new();
+    put(&mut cell, len as u64)?;
+    put(&mut cell, id as u64)?;
+    put(&mut cell, header as u64)?;
+    cell.extend_from_slice(&tags);
+    cell.extend_from_slice(&old[place.header..place.body]);
+    cell.extend_from_slice(value.as_bytes());
+    cell.extend_from_slice(&old[place.body + place.width..]);
+    let mut cells = place.cells()?;
+    cells[place.index] = cell;
+    Ok(Patch::Leaf(place.base, cells))
+}
+
 impl Database {
     // UPDATE table SET column = value WHERE key = integer
-    pub fn update(&self, query: &str) -> Check<Patch> {
+    pub fn update<F: Fn(&mut Vec<u8>, u64) -> Check<()>>(&self, query: &str, put: F) -> Check<Patch> {
         let ask = parse(query)?;
         if ask.table.to_ascii_lowercase().starts_with("sqlite_") { return Err("cannot change a system table"); }
         let (root, ddl) = find_table(&self.schema, &ask.table)?;
@@ -90,27 +119,25 @@ impl Database {
         if col.alias { return Err("changing a rowid would move the row"); }
         let place = tree::place(&self.db, root, ask.id, col.stored)?.ok_or("no such row")?;
 
-        let mut writes = Vec::new();
         match (&ask.value, place.tag) {
             (Value::Integer(n), 1..=6 | 8 | 9) => {
                 // Affinity would store 7 as 7.0 or '7' here.
                 if col.real || col.text { return Err("an integer would change type in this column"); }
                 // A 1 in a one-byte field would read back fine. SQLite would shrink the record.
                 if width(*n) != place.width { return Err("the new value has a different size"); }
-                writes.push(if place.width == 0 {
-                    (place.tag_at, vec![8 + *n as u8])
+                Ok(if place.width == 0 {
+                    Patch::Bytes(place.start + place.tag_at, vec![8 + *n as u8])
                 } else {
-                    (place.body, n.to_be_bytes()[8 - place.width..].to_vec())
-                });
+                    Patch::Bytes(place.start + place.body, n.to_be_bytes()[8 - place.width..].to_vec())
+                })
             }
             (Value::Text(s), tag) if tag >= 13 && tag % 2 == 1 => {
                 // Text that looks like a number changes under numeric affinity.
                 if !col.text && !col.byte_equality { return Err("text can change type in this column"); }
-                if s.len() != place.width { return Err("the new value has a different size"); }
-                writes.push((place.body, s.as_bytes().to_vec()));
+                if s.len() != place.width { return resize(&place, ask.id, s, self.db.header.usable, put); }
+                Ok(Patch::Bytes(place.start + place.body, s.as_bytes().to_vec()))
             }
-            _ => return Err("the new value has a different type"),
+            _ => Err("the new value has a different type"),
         }
-        Ok(Patch { writes })
     }
 }

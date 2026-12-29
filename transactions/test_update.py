@@ -1,6 +1,5 @@
-"""Change one value in files that SQLite made, then compare the whole file with SQLite's own UPDATE."""
+"""Change one value in files that SQLite made, then compare with SQLite's own UPDATE."""
 from contextlib import closing
-import json
 import random
 import shutil
 import sqlite3
@@ -49,6 +48,16 @@ def rows(path, tables=TABLES):
         return found
 
 
+def typed(path, tables):
+    # Python considers 1 and 1.0 equal. Keep the SQLite storage class too.
+    return [[[(type(v), v) for v in row] for row in table] for table in rows(path, tables)]
+
+
+def leaf_start(image, marker):
+    assert image.count(marker) == 1
+    return image.index(marker) // 4096 * 4096
+
+
 class Update(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory(prefix="rattlesql-update-")
@@ -75,6 +84,36 @@ class Update(unittest.TestCase):
         self.assertFalse(self.log.exists())
         self.assertEqual(self.path.stat().st_ino, inode)
         self.assertEqual(self.path.read_bytes(), expected, sql)
+
+    def check_resize(self, before, path, reference, at, tables):
+        # SQLite can choose a different packing, even a different tree. Only
+        # the one leaf and the two copies of the counter may change here.
+        copy = self.root / "reference.db"
+        copy.write_bytes(reference)
+        self.assertEqual(typed(path, tables), typed(copy, tables))
+        copy.unlink()
+        ours = path.read_bytes()
+        self.assertEqual(len(ours), len(before))
+        self.assertGreaterEqual(at, 4096)
+        self.assertEqual(before[at], 13)
+        self.assertEqual(ours[at], 13)
+        wanted = bytearray(before)
+        for i in (24, 92):
+            wanted[i:i+4] = reference[i:i+4]
+        wanted[at:at+4096] = ours[at:at+4096]
+        self.assertEqual(ours, wanted)
+        self.assertEqual(ours[at+1:at+3], b"\0\0")
+        self.assertEqual(ours[at+7], 0)
+        self.assertNotEqual(ours[at:at+4096], before[at:at+4096])
+
+    def resize(self, sql, at=4096, tables=("t",)):
+        before = self.path.read_bytes()
+        expected = self.sqlite_does(sql)
+        inode = self.path.stat().st_ino
+        batches.complete(self.root, "commit", ["update", sql])
+        self.assertFalse(self.log.exists())
+        self.assertEqual(self.path.stat().st_ino, inode)
+        self.check_resize(before, self.path, expected, at, tables)
 
     def refuse(self, sql, reason):
         before = self.path.read_bytes()
@@ -136,8 +175,81 @@ class Update(unittest.TestCase):
             quoted = text.replace("'", "''")
             self.commit(f"UPDATE notes SET body = '{quoted}' WHERE id = {key}")
 
+    def test_fragmented_leaf_exact_fit(self):
+        # Turso test_defragment drops the middle of three cells. Here the
+        # hole alone and the contiguous space alone are both too small.
+        build(self.path, "CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT)")
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executemany("INSERT INTO t VALUES (?,?)", [(1, "a"*100), (2, "b"*1900), (3, "c"*1500)])
+            db.execute("DELETE FROM t WHERE id=2")
+            db.commit()
+        before = self.path.read_bytes()[4096:]
+        self.assertNotEqual(before[1:3], b"\0\0")
+        sql = "UPDATE t SET v='{}' WHERE id=1"
+        self.refuse(sql.format("d"*2571), "split")
+        self.resize(sql.format("d"*2570))
+        full = self.path.read_bytes()[4096:]
+        self.assertEqual(int.from_bytes(full[5:7], "big"), 12)
+        # The untouched cell has exactly its old bytes even though it moved.
+        def cell(page):
+            return int.from_bytes(page[10:12], "big")
+
+        self.assertNotEqual(cell(before), cell(full))
+        self.assertEqual(before[cell(before):cell(before)+1507], full[cell(full):cell(full)+1507])
+        self.resize(sql.format(""))
+        self.commit(sql.format(""))
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("INSERT INTO t VALUES (2, ?)", ("z"*2400,))
+            db.commit()
+        self.assertEqual(len(rows(self.path, ("t",))[0]), 3)
+        self.assertEqual(self.path.stat().st_size, 8192)
+
+    def test_invalid_leaf_space(self):
+        build(self.path, "CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT);"
+                         "INSERT INTO t VALUES(1,'a'),(2,'bbb'),(3,'ccc'); DELETE FROM t WHERE id=2")
+        original = self.path.read_bytes()
+        block = int.from_bytes(original[4097:4099], "big")
+        self.assertGreater(block, 0)
+        for offset, data, error in (
+            (5, b"\0\x0b", "content area"), (7, b"\x01", "fragment count"),
+            (block, block.to_bytes(2, "big"), "unordered freeblocks"),
+            (block, (block+4).to_bytes(2, "big") + b"\0\x04\0\0\0\x04", "unordered freeblocks"),
+            (block+2, b"\0\x09", "overlapping leaf regions"),
+            (1, b"\0\0", "untracked leaf space"),
+        ):
+            with self.subTest(error=error):
+                bad = bytearray(original)
+                bad[4096+offset:4096+offset+len(data)] = data
+                self.path.write_bytes(bad)
+                self.refuse("UPDATE t SET v='long' WHERE id=1", error)
+
+    def test_payload_and_tag_boundaries(self):
+        build(self.path, "CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT); INSERT INTO t VALUES(1, '')")
+        sql = "UPDATE t SET v='{}' WHERE id=1"
+        for length in (57, 58, 123, 124, 123, 57, 4057):
+            self.resize(sql.format("x"*length))
+        self.refuse(sql.format("x"*4058), "overflow")
+        self.resize(sql.format("雪''s"))
+        self.resize(sql.format(""))
+
+    def test_record_header_grows_by_two(self):
+        # At 126 one-byte serial types, the header length itself widens.
+        cols = ",".join(f"x{i}" for i in range(124))
+        build(self.path, f"CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT, {cols});"
+                         "INSERT INTO t(id,v,x123) VALUES(-9223372036854775808,'a',X'FF00')")
+        for value in ("雪"*19+"!", "a"):
+            self.resize(f"UPDATE t SET v='{value}' WHERE id=-9223372036854775808")
+
+    def test_neighbor_with_overflow(self):
+        build(self.path, "CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT)")
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executemany("INSERT INTO t VALUES (?,?)", [(-1, "a"*9000), (0, "old"), (1, "z"*5000)])
+            db.commit()
+        self.resize("UPDATE t SET v='a longer value' WHERE id=0")
+        self.refuse("UPDATE t SET v='x' WHERE id=-1", "overflow")
+
     def test_random_updates_on_application_tables(self):
-        """Either every byte matches SQLite, or nothing is touched. No third outcome."""
+        """Require exact bytes except on one repacked leaf. Refusals never write."""
         rng = random.Random(11)
         values = ["0", "1", "2", "-1", "127", "128", "300", "70000", "'a'", "'v1'", "'zz'", "'{}'", "'12'", "''",
                   "'2026-12-28 21:00:00'"]
@@ -161,21 +273,28 @@ class Update(unittest.TestCase):
                 column = rng.choice(columns[name])[0]
                 key, value = rng.randint(1, 42), rng.choice(values)
                 before = self.path.read_bytes()
+                with closing(sqlite3.connect(self.path)) as db:
+                    root, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name=?", (name,)).fetchone()
+                    row = db.execute(f"SELECT {column} FROM {name} WHERE rowid=?", (key,)).fetchone()
                 if rng.random() < .6 and key <= 40:
                     # Mostly the kind of edit an application makes, near the size that is there.
-                    with closing(sqlite3.connect(self.path)) as db:
-                        old, = db.execute(f"SELECT {column} FROM {name} WHERE rowid = ?", (key,)).fetchone()
+                    old, = row
                     value = str(1 - old if old in (0, 1) else old + rng.choice((-1, 1, 3))) if isinstance(old, int) \
                         else f"'{old[::-1].upper()}'" if isinstance(old, str) else value
                 sql = f"UPDATE {name} SET {column} = {value} WHERE rowid = {key}"
                 if batches.execute(self.root, "commit", ["update", sql]).returncode:
                     self.assertEqual(self.path.read_bytes(), before, sql)
+                    self.assertFalse(self.log.exists())
                     refused += 1
                     continue
                 ours = self.path.read_bytes()
                 self.path.write_bytes(before)
-                self.assertEqual(self.sqlite_does(sql), ours, sql)
+                reference = self.sqlite_does(sql)
                 self.path.write_bytes(ours)
+                if isinstance(row[0], str) and value.startswith("'") and len(row[0]) != len(value)-2:
+                    self.check_resize(before, self.path, reference, (root-1)*4096, tables)
+                else:
+                    self.assertEqual(reference, ours, sql)
                 changed += 1
             self.assertFalse(self.log.exists())
             with closing(sqlite3.connect(self.path)) as db:
@@ -184,16 +303,30 @@ class Update(unittest.TestCase):
 
     def test_kill_at_every_step(self):
         build(self.path, rows=900)
-        sql = "UPDATE notes SET body = 'NOTE 000700 " + "y" * (700 % 120) + "' WHERE id = 701"
-        old, new = self.path.read_bytes(), self.sqlite_does(sql)
-        steps = batches.complete(batches_copy(self.root, "whole"), "commit", ["update", sql])
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("DELETE FROM notes WHERE id IN (699,700,702,703)")
+            db.commit()
+        for label, value in (("same", "NOTE 000700 " + "y"*100), ("grow", "雪"*70), ("shrink", "")):
+            with self.subTest(label=label):
+                self.interrupt(label, f"UPDATE notes SET body = '{value}' WHERE id = 701")
+
+    def interrupt(self, label, sql):
+        old, reference = self.path.read_bytes(), self.sqlite_does(sql)
+        whole = batches_copy(self.root, label)
+        steps = batches.complete(whole, "commit", ["update", sql])
+        clean = whole / "transfer.db"
+        new = clean.read_bytes()
+        if label == "same":
+            self.assertEqual(new, reference)
+        else:
+            self.check_resize(old, clean, reference, leaf_start(old, b"note 000700 "), TABLES)
         self.assertEqual(steps[:6], ["ready", "locked", "draft", "records", "published", "armed"])
         self.assertEqual(steps[-3:], ["synced", "commit", "durable"])
         self.assertEqual(len(steps), 11)
         states = set()
         for cut in steps:
             with self.subTest(cut=cut):
-                folder = batches_copy(self.root, "kill-" + cut)
+                folder = batches_copy(self.root, label + "-" + cut)
                 with crash.child(folder, "commit", "update", sql) as process:
                     for step in steps:
                         crash.step(process, step)
@@ -219,14 +352,16 @@ class Update(unittest.TestCase):
                 data = (folder / "transfer.db").read_bytes()
                 wanted = new if cut in ("commit", "durable") else old
                 self.assertEqual(data, wanted)
-                states.add(json.dumps(found, default=list) == json.dumps(rows(self.path), default=list))
+                states.add(found == rows(self.path))
         self.assertEqual(states, {True, False})
 
     def test_rollback_restores_the_file(self):
         build(self.path, rows=50)
         before = self.path.read_bytes()
-        batches.complete(self.root, "rollback", ["update", "UPDATE notes SET done = 1 WHERE id = 1"])
-        self.assertEqual(self.path.read_bytes(), before)
+        for sql in ("UPDATE notes SET done = 1 WHERE id = 1", "UPDATE notes SET body = '' WHERE id = 1"):
+            batches.complete(self.root, "rollback", ["update", sql])
+            self.assertEqual(self.path.read_bytes(), before)
+            self.assertFalse(self.log.exists())
 
     def test_a_reader_wins(self):
         build(self.path, rows=50)
@@ -255,7 +390,7 @@ assert db.execute('SELECT done FROM notes WHERE id = 1').fetchall() == first
             ("UPDATE notes SET owner = 3 WHERE id = 1", "an index uses this column"),
             ("UPDATE notes SET id = 3 WHERE id = 1", "an index uses this column"),
             ("UPDATE users SET id = 3 WHERE id = -50", "move the row"),
-            ("UPDATE notes SET body = 'longer than before' WHERE id = 1", "different size"),
+            ("UPDATE notes SET body = '" + "x"*4096 + "' WHERE id = 1", "overflow"),
             ("UPDATE notes SET stars = 5 WHERE id = 60", "different size"),
             ("UPDATE notes SET done = 2 WHERE id = 1", "different size"),
             ("UPDATE users SET karma = 1 WHERE id = -50", "different size"),
@@ -278,6 +413,14 @@ assert db.execute('SELECT done FROM notes WHERE id = 1').fetchall() == first
         ]:
             with self.subTest(sql=sql):
                 self.refuse(sql, reason)
+
+    def test_escaped_index_column(self):
+        # SQLite treats this single-quoted spelling as a column in CREATE INDEX.
+        build(self.path, """CREATE TABLE t(id INTEGER PRIMARY KEY, "a'b" TEXT);
+                           CREATE INDEX i ON t('a''b'); INSERT INTO t VALUES(1,'hi');""")
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("PRAGMA index_info(i)").fetchone(), (0, 1, "a'b"))
+        self.refuse("""UPDATE t SET "a'b"='longer' WHERE id=1""", "unsupported column name")
 
     def test_refuses_what_else_depends_on_the_row(self):
         item = "UPDATE t SET v = 'b' WHERE id = 1"

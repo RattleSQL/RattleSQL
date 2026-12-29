@@ -344,8 +344,89 @@ impl TablePage {
     }
 }
 
-// One stored field, as offsets from the start of the file.
-pub struct Place { pub tag_at: usize, pub tag: u64, pub body: usize, pub width: usize }
+// Keep the leaf that supplied the field. A larger or smaller value needs
+// the other cells as well. Offsets within the record exclude both varints
+// at the front of the cell.
+pub struct Place {
+    page: TablePage,
+    pub base: usize,
+    pub index: usize,
+    pub start: usize,
+    len: usize,
+    pub tags: usize,
+    pub header: usize,
+    pub tag_at: usize,
+    pub tag_end: usize,
+    pub tag: u64,
+    pub body: usize,
+    pub width: usize,
+}
+
+// Mark a disjoint region of the old content area. Never let a bad length
+// consume space from a neighbor or put a freeblock inside a live cell.
+fn claim(used: &mut [bool], top: usize, at: usize, size: usize) -> Check<()> {
+    if at < top || at > used.len() || size > used.len() - at { return Err("invalid leaf region"); }
+    for byte in &mut used[at..at + size] {
+        if *byte { return Err("overlapping leaf regions"); }
+        *byte = true;
+    }
+    Ok(())
+}
+
+impl Place {
+    pub fn record(&self) -> &[u8] {
+        let offset = self.start - self.base;
+        &self.page.bytes[offset..offset + self.len]
+    }
+
+    // Return exact cell spans in key order. Keep an overflow neighbor's
+    // four-byte link in its cell without reading or moving the linked page.
+    pub fn cells(&self) -> Check<Vec<Vec<u8>>> {
+        let p = &self.page.bytes;
+        if self.page.slots != 8 { return Err("cannot repack the schema page"); }
+        let top = be16(p, 5) as usize;
+        if top < 8 + 2 * self.page.cells || top > p.len() { return Err("invalid leaf content area"); }
+        let mut used = vec![false; p.len()];
+        let mut cells = Vec::new();
+        let mut previous = None;
+        for i in 0..self.page.cells {
+            let cell = cell_at(p, 8, self.page.cells, i)?;
+            let mut pos = 0;
+            let len = varint(cell, &mut pos)? as usize;
+            let id = varint(cell, &mut pos)? as i64;
+            if let Some(last) = previous {
+                if id <= last { return Err("unordered leaf keys"); }
+            }
+            previous = Some(id);
+            let local = wire::local_payload(p.len(), len);
+            let size = (pos + local + if local < len { 4 } else { 0 }).max(4);
+            claim(&mut used, top, p.len() - cell.len(), size)?;
+            cells.push(cell[..size].to_vec());
+        }
+        let mut block = be16(p, 1) as usize;
+        while block != 0 {
+            if block + 4 > p.len() { return Err("short freeblock"); }
+            let size = be16(p, block + 2) as usize;
+            if size < 4 { return Err("short freeblock"); }
+            claim(&mut used, top, block, size)?;
+            let next = be16(p, block) as usize;
+            // Consecutive blocks need at least one intervening cell.
+            if next != 0 && next < block + size + 4 { return Err("unordered freeblocks"); }
+            block = next;
+        }
+        let mut fragments = 0;
+        let mut gap = 0;
+        for byte in &used[top..] {
+            if *byte { gap = 0; } else {
+                gap += 1;
+                if gap > 3 { return Err("untracked leaf space"); }
+                fragments += 1;
+            }
+        }
+        if fragments != p[7] as usize || fragments > 60 { return Err("invalid fragment count"); }
+        Ok(cells)
+    }
+}
 
 // Descend to a rowid and walk its record header to a physical slot. Only a
 // record that lies whole on its leaf has a place that an update can use.
@@ -366,11 +447,14 @@ pub fn place(db: &Snapshot, root: u32, id: i64, slot: usize) -> Check<Option<Pla
         if wire::local_payload(db.header.usable, len) != len { return Err("the row uses overflow pages"); }
         if len > cell.len() - at { return Err("truncated local payload"); }
         let record = &cell[at..at + len];
-        let start = (n as usize - 1) * db.header.size + be16(&page.bytes, page.slots + i * 2) as usize + at;
+        let base = (n as usize - 1) * db.header.size;
+        let start = base + page.bytes.len() - cell.len() + at;
         let mut pos = 0;
         let header = varint(record, &mut pos)? as usize;
         if header < pos || header > len { return Err("invalid record header"); }
+        let tags = pos;
         let mut body = header;
+        let mut found = None;
         let mut field = 0;
         while pos < header {
             let tag_at = pos;
@@ -378,13 +462,15 @@ pub fn place(db: &Snapshot, root: u32, id: i64, slot: usize) -> Check<Option<Pla
             let size = width(tag)?;
             if size > len - body { return Err("short record body"); }
             if field == slot {
-                return Ok(Some(Place { tag_at: start + tag_at, tag, body: start + body, width: size }));
+                found = Some((tag_at, pos, tag, body, size));
             }
             body += size;
             field += 1;
         }
         // ADD COLUMN leaves older records short. The default lives in the schema.
-        return Err("the row was written before this column existed");
+        if body != len { return Err("extra bytes in record body"); }
+        let (tag_at, tag_end, tag, body, width) = found.ok_or("the row was written before this column existed")?;
+        return Ok(Some(Place { page, base, index: i, start, len, tags, header, tag_at, tag_end, tag, body, width }));
     }
     Err("table too deep")
 }

@@ -8,6 +8,11 @@ The [runtime comparison](../../docs/dialect.md#three-engines) runs a separately 
 inputs. The [runner](../../tools/turso_compare.py) verifies both downloads and keeps the wheel
 outside RattleSQL packages.
 
+* [Leaf defragmentation](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L10457-L10635)
+  moves cells in place via PageContent. [The update test](../../transactions/test_update.py) adapts
+  [the three-cell case](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L14032-L14069)
+  by deleting the middle row in SQLite and growing the first into the hole. RattleSQL checks the original
+  spans and packs into a new page in key order using the writer's existing varint encoder.
 * [Comparison::key_use](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/expr/comparison.rs#L135-L150)
   marks an IS probe as null-matching when the other side can be NULL. The [join](../../src/join.rt)
   carries this bit into a sorted lookup. Compare the upstream test at lines 441–451 with

@@ -20,7 +20,7 @@ fn room(top: usize, slot: usize, size: usize) -> bool
     free >= 2 && size <= free - 2
 }
 
-fn put(out: &mut Vec<u8>, n: u64) -> Check<()> {
+pub fn put(out: &mut Vec<u8>, n: u64) -> Check<()> {
     let mut pos = out.len();
     encode::write_varint_to_vec(n, out);
     let (ok, decoded) = wire::varint(out, &mut pos);
@@ -102,6 +102,17 @@ impl Page {
         be16(page, self.base + 5, next);
         Ok(())
     }
+}
+
+// Build a fresh non-root or root table leaf from complete cells. Starting
+// from zero clears both the old freeblock chain and the fragment count.
+pub fn packed_leaf(cells: &[Vec<u8>]) -> Check<Vec<u8>> {
+    let mut bytes = vec![0u8; PAGE];
+    let mut page = Page::start(&mut bytes, 0, false);
+    for cell in cells {
+        page.append(&mut bytes, cell).map_err(|_| "the new row would split the leaf")?;
+    }
+    Ok(bytes)
 }
 
 fn schema(image: &mut Vec<u8>, name: &str, ddl: &str) -> Check<Page> {

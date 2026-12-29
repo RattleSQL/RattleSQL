@@ -10,6 +10,8 @@ Test new syntax beyond those cases with small fixtures. Retain the [91 corpus ch
 
 ## Storage contracts
 
+- [Resizing one note](transactions.md#changing-a-file-that-sqlite-made) covers 33 stops with both journal readers.
+  Run `make crash-test crash-verify` for the exact fit, split refusal, overflow neighbor and header growth.
 - `make counterexample` checks the [standalone decoder](../examples/varint/README.md) and
   replays both errors in the full reader. Use `make varint-case` to check only the small package.
 - `make fault-test disk-proof` checks [page coverage and call order](transactions.md#any-commit-any-power-cut).

@@ -1,6 +1,6 @@
 {
   "release": "v0.2.2",
-  "updated": "2026-12-28",
+  "updated": "2026-12-29",
   "today": "The latest release answers queries on SQLite files that nothing else has open. Writing, crash recovery and sharing exist as prototypes that only touch throwaway files.",
   "rows": [
     {
@@ -28,7 +28,7 @@
       "name": "Save changes",
       "detail": "Create tables, add, edit and delete rows",
       "works": [1, "Prototype"],
-      "tested": [1, "Same bytes as SQLite"],
+      "tested": [1, "Longer and shorter notes"],
       "proved": [0, "Not yet"]
     },
     {
