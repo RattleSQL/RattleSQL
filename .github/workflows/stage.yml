@@ -10,6 +10,10 @@ on:
         description: Full SHA-256 commit of the reviewed source on main
         type: string
         required: true
+      complete:
+        description: Build and verify all three archives, then attach them to an empty draft in order
+        type: boolean
+        default: false
       sdk:
         description: Add the experimental SDK to an already staged CLI
         type: boolean
@@ -29,6 +33,7 @@ jobs:
     permissions:
       contents: write
     env:
+      COMPLETE: ${{ inputs.complete }}
       SDK: ${{ inputs.sdk }}
       UPDATE: ${{ inputs.update }}
       VERSION: ${{ inputs.version }}
@@ -39,6 +44,7 @@ jobs:
           [[ "$REVISION" =~ ^[0-9a-f]{64}$ ]]
           [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$SDK" != true || "$UPDATE" != true ]]
+          [[ "$COMPLETE" != true || ( "$SDK" != true && "$UPDATE" != true ) ]]
           git init --object-format=sha256 .
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           git fetch --no-tags origin "$GITHUB_SHA"
@@ -60,7 +66,7 @@ jobs:
           make context package preview
           PYTHONPATH=examples python3 tools/check_release.py
       - name: Test the writer and reproduce the CLI and SDK
-        if: inputs.update
+        if: inputs.update || inputs.complete
         run: |
           make context package preview update-preview
           PYTHONPATH=examples python3 tools/check_release.py --update
@@ -68,26 +74,35 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          draft=$(gh release view "$VERSION" --json isDraft,targetCommitish,tagName,assets)
-          jq -e --arg rev "$REVISION" --arg tag "$VERSION" \
-            '.isDraft and .targetCommitish == $rev and .tagName == $tag' <<< "$draft"
           cli="rattlesql-$VERSION-linux-x86_64.tar.gz"
           sdk="rattlesql-sdk-preview-linux-x86_64.tar.gz"
-          if [[ "$SDK" == true || "$UPDATE" == true ]]; then
-            expected=("$cli" "$cli.sha256")
-            name=".local/dist/$sdk"
-            if [[ "$UPDATE" == true ]]; then
-              expected+=("$sdk" "$sdk.sha256")
-              name=".local/dist/rattlesql-update-preview-linux-x86_64.tar.gz"
+          writer="rattlesql-update-preview-linux-x86_64.tar.gz"
+
+          # Recheck the draft between each pair. Never replace or silently reuse an asset.
+          attach() {
+            local name=".local/dist/$1" draft asset dir
+            shift
+            draft=$(gh release view "$VERSION" --json isDraft,targetCommitish,tagName,assets)
+            jq -e --arg rev "$REVISION" --arg tag "$VERSION" --args '
+              .isDraft and .targetCommitish == $rev and .tagName == $tag and
+              (([.assets[].name] | sort) == ($ARGS.positional | sort))' "$@" <<< "$draft"
+            if (( $# )); then
+              dir=$(mktemp -d "$RUNNER_TEMP/staged.XXXXXX")
+              gh release download "$VERSION" -D "$dir"
+              for asset in "$@"; do
+                cmp "$dir/$asset" ".local/dist/$asset"
+              done
             fi
-            jq -e --args '([.assets[].name] | sort) == ($ARGS.positional | sort)' "${expected[@]}" <<< "$draft"
-            gh release download "$VERSION" -D "$RUNNER_TEMP/staged"
-            for asset in "${expected[@]}"; do
-              cmp "$RUNNER_TEMP/staged/$asset" ".local/dist/$asset"
-            done
-          else
-            jq -e '.assets | length == 0' <<< "$draft"
-            name=".local/dist/$cli"
+            sha256sum "$name" "$name.sha256"
+            gh release upload "$VERSION" "$name" "$name.sha256"
+          }
+
+          if [[ "$SDK" != true && "$UPDATE" != true ]]; then
+            attach "$cli"
           fi
-          sha256sum "$name" "$name.sha256"
-          gh release upload "$VERSION" "$name" "$name.sha256"
+          if [[ "$SDK" == true || "$COMPLETE" == true ]]; then
+            attach "$sdk" "$cli" "$cli.sha256"
+          fi
+          if [[ "$UPDATE" == true || "$COMPLETE" == true ]]; then
+            attach "$writer" "$cli" "$cli.sha256" "$sdk" "$sdk.sha256"
+          fi

@@ -204,7 +204,9 @@ change executable bytes.
 The manual [Stage release workflow](.github/workflows/stage.yml) can also
 build and attach the two files to an empty draft. Create the draft with
 `--target` set to the full 64-character commit on main. Dispatch from main
-with that revision and version tag. To add drivers, dispatch again with
+with that revision and version tag. Choose `complete=true` to check all three archives in one run.
+It verifies the earlier downloads before attaching each subsequent pair. Leave `sdk` and `update` off.
+For just the CLI, leave all three options off. To add drivers separately, dispatch again with
 the same inputs and `sdk=true`. The second run builds and tests the SDK and
 requires the draft to contain only the matching CLI and checksum. Neither
 run publishes the release or replaces an asset.

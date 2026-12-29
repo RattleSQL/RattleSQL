@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { runInNewContext } = require('node:vm');
 const { query, queryImage, visit, visitImage } = require('rattlesql');
 const path = '星.db';
 const image = fs.readFileSync(path);
@@ -86,6 +87,25 @@ for (const [read, stream, input] of [[query, visit, path], [queryImage, visitIma
   assert.deepEqual(read(input, sql).rows, rows);
 }
 
+// A Uint8Array created in another JS context has a different constructor.
+const foreign = runInNewContext('Uint8Array');
+const padded = new foreign(image.length + 2);
+padded.set(image, 1);
+const slice = padded.subarray(1, -1);
+const blob = new foreign([7, 0, 255, 9]).subarray(1, 3);
+const other = runInNewContext('new Uint16Array(2)');
+for (const [read, stream, source] of [[query, visit, path], [queryImage, visitImage, slice]]) {
+  const lookup = 'SELECT id, ? FROM t WHERE id=?';
+  const args = [blob, 42n];
+  const expected = [[42n, Buffer.from([0, 255])]];
+  assert.deepEqual(read(source, lookup, args).rows, expected);
+  const received = [];
+  assert.equal(stream(source, lookup, row => { received.push(row); return false; }, args), false);
+  assert.deepEqual(received, expected);
+  assert.throws(() => read(source, 'SELECT ?', [other]), TypeError);
+}
+assert.throws(() => queryImage(other, sql), TypeError);
+assert.throws(() => queryImage(new DataView(slice.buffer), sql), TypeError);
 assert.throws(() => query(image, sql), TypeError);
 assert.throws(() => queryImage(path, sql), TypeError);
 assert.throws(() => queryImage(image.subarray(1), sql), { code: 'RSQL_OPEN', message: /header/ });

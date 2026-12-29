@@ -9,7 +9,7 @@ From the checkout, `make update-demo` runs the example with the fast writer.
 `make update-preview` builds the writer with checks enabled and runs an extracted
 bundle. It places the archive and digest in `.local/dist/` after the test.
 To try the prebuilt version, download the update preview and its checksum from
-[the v0.3.0 release](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.3.0).
+[the v0.3.1 release](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.3.1).
 From the directory containing both files, unpack in a new private directory.
 
 ```sh

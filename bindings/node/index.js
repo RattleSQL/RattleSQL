@@ -1,5 +1,6 @@
 'use strict';
 
+const { isUint8Array } = require('node:util').types;
 const select = require('./bridge.node');
 
 function utf8(text) {
@@ -25,7 +26,7 @@ function bind(params) {
   for (let i = 0; i < params.length; i++) {
     const value = params[i];
     if (value === null) continue;
-    if (typeof value === 'string' || value instanceof Uint8Array) {
+    if (typeof value === 'string' || isUint8Array(value)) {
       const text = typeof value === 'string';
       const bytes = text ? utf8(value) : value;
       words[i * 4] = text ? 3n : 4n;
@@ -46,7 +47,7 @@ function read(image, source, sql, onRow, params = [], onColumns = () => {}, buff
   if ((!buffered && typeof onRow !== 'function') || typeof onColumns !== 'function') {
     throw new TypeError('Expected row and column callbacks');
   }
-  if (image && !(source instanceof Uint8Array)) throw new TypeError('Expected snapshot bytes');
+  if (image && !isUint8Array(source)) throw new TypeError('Expected snapshot bytes');
   const { every, onProgress } = progress === undefined ? { every: 0 } : progress;
   if (progress !== undefined) {
     if (typeof onProgress !== 'function') throw new TypeError('Expected a progress handler');

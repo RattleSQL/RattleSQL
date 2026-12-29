@@ -26,6 +26,9 @@ It prints `[('Titan',)]`.
 - The proofs cover parts of the engine. They don't cover this Python adapter or all of SQL.
 - The Python API may change.
 
+For BLOB parameters, pass `bytes`, a `bytearray` or a C-contiguous `memoryview`
+inside the parameter list. The driver copies the selected bytes and returns BLOBs as `bytes`.
+
 ## Compare your queries
 
 With Python 3.11+ and `sqlite3.Connection.serialize`, try

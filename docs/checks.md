@@ -38,6 +38,10 @@ The C API accepts paths and complete byte images. Column names arrive before sca
 - [Python cursors](../bindings/README.md#python-cursors) buffer one result. Use `visit` for streaming.
   `make bindings-test bindings-wheel` checks callbacks, cleanup, 12 crash outcomes and an isolated install.
   The local wheel passed on CPython 3.10–3.14. [PyPI](release.md) has the released one.
+- Compare BLOB parameters against SQLite with `test_parameters.TypedParameters.test_blob_buffers`.
+  The Python adapter copies bytearrays and contiguous memoryviews, including slices and multi-byte elements.
+  The [Turso buffer test](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/bindings/python/tests/test_database.py#L679-L684)
+  exercises both types. `make bindings-node` checks foreign `Uint8Array` snapshots and BLOB slices in both APIs.
 - [Python shadow mode](../bindings/README.md#shadow-mode) compares typed rows on private copies.
   Run `make bindings-test bindings-wheel` for live WAL, rollback, cursor failures and value-free reports.
 - Run `make application-shadow` before each release. Compare [three upstream suites](applications.md) with

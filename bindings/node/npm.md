@@ -35,7 +35,8 @@ console.log(result.rows);
 
 Expect `[ 'id', 'name' ]` and `[ [ 128n, 'Titan' ] ]`. Results use arrays
 to preserve duplicate column names. Pass an integer as a signed 64-bit
-`bigint` or a safe JavaScript integer.
+`bigint` or a safe JavaScript integer. For BLOBs, pass a `Buffer` or
+`Uint8Array`. Slices from other JavaScript contexts work too.
 
 Give the reader a **trusted, closed UTF-8 snapshot** in rollback journal mode.
 It cannot lock a live database, read a WAL or recover an interrupted write.

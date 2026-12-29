@@ -2084,12 +2084,32 @@ class TypedParameters(unittest.TestCase):
                     self.assertEqual(failed.exception.code, "RSQL_READ")
                     self.assertEqual(columns, [(name,)])
 
+    def test_blob_buffers(self):
+        # Turso's test_buffer_protocol_parameter_binds_as_blob, exercised on a closed snapshot.
+        sql = "SELECT ?2,?1,?3,?4,?5,?2"
+        for source, connect, visit in [(self.path, rattlesql.connect, rattlesql.visit),
+                                       (self.image, rattlesql.connect_image, rattlesql.visit_image)]:
+            data = bytearray(b"a\0\xffz")
+            values = [data, memoryview(data)[1:-1], memoryview(data).cast("H"), memoryview(b""), "end"]
+            with closing(sqlite3.connect(":memory:")) as db:
+                expected = db.execute(sql, values).fetchall()
+            with closing(connect(source)) as reader:
+                cursor = reader.execute(sql, values)
+                data[:] = b"1234"
+                self.assertEqual(typed(cursor.fetchall()), typed(expected))
+            data[:] = b"a\0\xffz"
+            seen = []
+            self.assertTrue(visit(source, sql, seen.append, values))
+            self.assertEqual(typed(seen), typed(expected))
+            with self.assertRaises(TypeError):
+                visit(source, "SELECT ?", self.fail, [memoryview(data)[::2]], on_columns=self.fail)
+
     def test_rejections_before_callbacks(self):
         for sql, params in REJECTED:
             with self.subTest(sql=sql), self.assertRaises(rattlesql.OperationalError):
                 rattlesql.visit(self.path, sql, self.fail, params, on_columns=self.fail)
         sql = "SELECT id FROM sample WHERE raw=?"
-        for params in ([1.5], [True], [memoryview(b"x")], [bytearray(b"x")], b"x", "x"):
+        for params in ([1.5], [True], memoryview(b"x"), bytearray(b"x"), b"x", "x"):
             with self.assertRaises(TypeError):
                 rattlesql.query_image(self.image, sql, params)
         with self.assertRaises(UnicodeEncodeError):

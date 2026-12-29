@@ -34,6 +34,7 @@ Keep the workflows independent. Never grant deployment permissions to reader cod
   commit. Stage the CLI on an empty matching draft. Stage an optional SDK only when that draft contains
   exactly the CLI and checksum and both match a fresh build. Stage the separate update preview only
   after reproducing all four CLI and SDK files. Never replace an asset. Scope GH_TOKEN to the upload step.
+  In complete mode, test all three before the first upload and repeat each draft check between pairs.
   Keep publication separate so the downloaded archives can be verified first.
 - [Release packages](distribute.yml) tests both read-only packages without OIDC. Manual dispatch from main
   is a rehearsal. Only an owner-published stable release authorizes distribution. [Verify](verify-package.yml)

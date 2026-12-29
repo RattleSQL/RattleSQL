@@ -3,7 +3,7 @@
 The [Rattle library](../src/lib.rt) exposes typed rows. These experimental
 C, Python and [Node.js](node/README.md) adapters use it in process.
 The engine has no SQLite dependency.
-[Download](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.3.0) the SDK preview
+[Download](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.3.1) the SDK preview
 for Linux x86-64 with AVX2 and glibc 2.34+, or build it from source.
 
 ```sh
@@ -38,12 +38,12 @@ The [example](node/npm.md) reads a closed SQLite file and returns integers as Ja
 
 ## Offline preview
 
-The v0.3.0 preview includes the checked CLI, a SQLite backup helper, a
+The v0.3.1 preview includes the checked CLI, a SQLite backup helper, a
 sample database and all three drivers. The APIs and ABI may change.
 These packages keep their own development versions and need no registry.
 
 ```sh
-url=https://github.com/RattleSQL/RattleSQL/releases/download/v0.3.0
+url=https://github.com/RattleSQL/RattleSQL/releases/download/v0.3.1
 name=rattlesql-sdk-preview-linux-x86_64
 curl -fLO "$url/$name.tar.gz"
 curl -fLO "$url/$name.tar.gz.sha256"
@@ -502,7 +502,7 @@ priority and checks both the table and its index. See [the limits and crash resu
 Which queries can RattleSQL answer for an application that uses SQLite?
 Try the opt-in Python module with a disposable application database.
 SQLite runs the application, including all writes. The native reader sees only
-a private copy. Use the v0.3.0 SDK wheel or a checkout, with Python's
+a private copy. Use the v0.3.1 SDK wheel or a checkout, with Python's
 `sqlite3.Connection.serialize` (usually 3.11+). Here is a checkout example.
 
 ```sh
@@ -600,8 +600,12 @@ print(rattlesql.query(".local/corpus/Chinook_Sqlite.sqlite", sql, ["AC/DC"]))
 | --- | --- | --- |
 | `int` | `RSQL_INTEGER` | Signed 64-bit integer comparisons, LIMIT and OFFSET |
 | `str` | `RSQL_TEXT` | UTF-8 text equality, inequality, IN lists, LIKE and GLOB |
-| `bytes` | `RSQL_BLOB` | BLOB equality, inequality and IN lists |
+| `bytes`, `bytearray`, C-contiguous `memoryview` | `RSQL_BLOB` | BLOB equality, inequality and IN lists |
 | `None` | `RSQL_NULL` | `column = ?` matches no rows, including rows with NULL |
+
+The reader copies BLOB parameters before the first callback. Pass the buffer as one value
+in a sequence, for example `[memoryview(data)[1:5]]`. A strided view must be copied first
+with `.tobytes()`. The database image itself still requires immutable `bytes`.
 
 Text and BLOB equality supports TEXT, BLOB or untyped columns with BINARY
 collation. A [covering index](../docs/indexes.md#text-and-blob-parameters) can

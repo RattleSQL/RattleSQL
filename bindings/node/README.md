@@ -60,7 +60,9 @@ console.log(artist.rows); // [ [ 1n ] ]
 ```
 
 `queryImage(bytes, sql, params)` takes a complete snapshot as a Uint8Array
-or Buffer. Only use bytes known to be consistent. No sidecar is visible
+or Buffer. Both snapshots and BLOB parameters accept `Uint8Array` slices from
+other JavaScript contexts such as `node:vm`. Only the bytes in the slice
+are read. Only use bytes known to be consistent. No sidecar is visible
 to the image API. The native bridge copies inputs to keep them valid
 even if a callback detaches the original buffer. The reader takes its own
 copy of an image. Use a path for large files.
@@ -153,5 +155,4 @@ older integer-only engine, `require('rattlesql')` throws
 `ERR_DLOPEN_FAILED` before a query runs. Check `LD_LIBRARY_PATH` for
 another copy of `librattlesql.so`.
 
-The C adapter and Node module are unproved. This is a development build
-with no stable API or registry release.
+The C adapter and Node module are unproved. The API may change.

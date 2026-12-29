@@ -95,12 +95,15 @@ def _bind(params):
             if not -(1 << 63) <= value < (1 << 63):
                 raise OverflowError("parameter outside the signed 64-bit range")
             args[i] = _Parameter(1, value, 0, 0)
-        elif type(value) in (str, bytes):
-            data = value.encode("utf-8") if type(value) is str else value
+        elif type(value) in (str, bytes, bytearray, memoryview):
+            if type(value) is memoryview and not value.c_contiguous:
+                raise TypeError("expected a C-contiguous BLOB parameter")
+            # len(view) counts elements. Copy the selected bytes before computing offsets.
+            data = value.encode("utf-8") if type(value) is str else bytes(value)
             args[i] = _Parameter(3 if type(value) is str else 4, 0, len(payload), len(data))
             payload.extend(data)
         else:
-            raise TypeError("expected int, str, bytes or None as parameter")
+            raise TypeError("expected int, str, bytes, bytearray, memoryview or None as parameter")
     return args, bytes(payload)
 
 
