@@ -28,18 +28,24 @@ SQLite creates a 100-job queue and a separate reference copy. The demo moves
 one job back and forth between priorities 7 and 3. It checks the same five
 reads through SQLite and the Python SDK before the first commit and after
 each of 40 commits. Then it runs three more commits for the memory probe.
-A build from main also tries the same move on a 1,100-job queue.
-One leaf is a byte short. The writer redistributes keys across two
-siblings and changes six pages without growing the file. Each of
-20 timed attempts starts from the same image. The demo checks five
-SDK reads against SQLite before the first change and after each commit.
 
-A third queue on main has 1,400 jobs. Job 2225 moves from priority
-7448 to 3773. Its old entry was in the root. The first two leaves
-each have eight free bytes and the new entry needs ten. The writer
-splits the first leaf and appends one page. On SQLite 3.53.1 the same
-change needs no extra page. Compare all five reads on 20 fresh copies
-or [stop the writer mid-split](https://rattlesql.dev/coverage.html?cut=synced#index-split).
+On main four larger queues each run on 20 fresh copies. The demo checks
+the same five reads before and after the edits, for 625 SDK comparisons
+across all five queues.
+
+- **1,100 jobs.** One index leaf is a byte short. The writer shares
+  keys with its neighbor and changes six pages without growing the file.
+- **[1,400 jobs](https://rattlesql.dev/coverage.html?jobs=1400&cut=synced#index-split).**
+  Moving job 2225 from priority 7448 to 3773 used to add a twelfth page.
+  The writer now shares keys across three leaves and stays at eleven.
+- **[1,700 jobs](https://rattlesql.dev/coverage.html?cut=synced#index-split).**
+  Job 2634 moves from priority 8675 to 3773. Each of the first three
+  leaves has eight free bytes. The new entry needs ten, so both the
+  writer and SQLite grow the file from 13 to 14 pages.
+- **[1,699 jobs](https://rattlesql.dev/coverage.html?jobs=1699&cut=synced#index-split).**
+  Delete job 1900 before moving job 2634. The third leaf now has 18
+  free bytes. The writer changes seven pages and the file stays at 13.
+
 All test files live in fresh temporary directories.
 
 ## One change
@@ -97,15 +103,16 @@ preview requires a single index leaf. A build from main also handles
 A key in the root can stay there, trade places with an adjacent key
 or cross other separators. For a distant move the last key of the
 left child takes its place. A full destination can share entries with
-one neighbor. If a root entry moves into its full left child and the
-pair cannot fit, the right child supplies the replacement instead.
+up to two neighboring leaves. A root entry moving to its full left
+child can also take its replacement from the right child.
 Every leaf must stay nonempty.
 
-If that fails, a build from main can append one 4,096-byte index leaf.
-The root must have room for the extra entry. Only files with no free
-pages and auto-vacuum disabled qualify for growth. The 64 MiB limit
-includes the new page. Table splits, deeper indexes, merges and page
-reuse are outside the preview. SQLite may pack the same rows more tightly.
+A split needs room in the root and auto-vacuum off. With no free pages
+the writer can append one 4,096-byte leaf within the 64 MiB limit. With
+exactly one free page, it can [reuse the empty trunk](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#reusing-a-free-page)
+if the schema contains only rowid tables and this one index, with no overflow.
+Other freelists, table splits, deeper indexes and merges are outside the preview.
+SQLite may pack the same rows more tightly.
 
 The writer scans the table to verify the entire index. Constraints,
 triggers, expressions, overflow and other index definitions can block an edit.

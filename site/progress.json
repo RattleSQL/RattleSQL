@@ -28,7 +28,7 @@
       "name": "Save changes",
       "detail": "Create tables, add, edit and delete rows",
       "works": [1, "One-row update preview"],
-      "tested": [1, "Index splits on main"],
+      "tested": [1, "Balance three leaves on main"],
       "proved": [0, "Not yet"]
     },
     {

@@ -16,7 +16,7 @@ what it refused or got wrong. Users risk nothing, and "drop-in" becomes a number
 
 ## Now
 
-**M21 is active.** Keep an indexed UPDATE in the existing file when three neighboring leaves have room.
+**M22 is active.** Reuse free pages during an index split, including a leaf listed on a trunk.
 Spend roughly 70% on that write path, 20% on proofs and [the Rattle Foundation](docs/foundation.md) and 10% on
 wrong answers. Add SQL syntax only when an application, an issue or the shadow list needs it, and name which.
 [v0.3.1](docs/release.md) keeps the CLI and SDK read-only. Use the separate [update preview](docs/update.md)
@@ -24,25 +24,25 @@ only on disposable files. Leave recovery to SQLite. Only canonical items batches
 Keep the writer out of the Python wheel. Before each release repeat `make application-shadow` and follow
 the [staging guide](CONTRIBUTING.md#stage-a-linux-release). The owner publishes the stable GitHub release.
 
-**Next action.** In transactions/test_index_update.py use test_remote_split as the before case. After moving
-job 2,225, SQLite keeps 12 pages and RattleSQL needs 13. In src/update.rt try three children before appending.
-Adapt Turso's balance_non_root in core/storage/btree.rs lines 3860–3890 and 4258–4458. Charge both dividers
-to the parent, remove the donor once and keep the fourth leaf unchanged. Expect root IDs 1407, 1816, 2224.
-Keep the [744-job split](transactions/test_split_chain.py) for the case that still needs a page. Move the
-growth demo to a genuine split and check the recorded bytes. Run `make crash-test power-test fault-test`.
+**Next action.** In transactions/test_index_update.py split test_split_refusals into two cases. Keep
+auto-vacuum refused. After dropping tables a and b, page 10 is a trunk with one leaf on page 11.
+SQLite puts the new index child on page 11 and keeps page 10 as an empty trunk. Port that case of
+Turso's core/storage/pager.rs lines 6130–6166 and 6199–6258 to IndexPlan::allocate in src/update.rt.
+Claim both pages in tree::check_ownership. Check seven undo records including the header, trunk and
+old leaf. Add process stops in transactions/test_index_reuse.py. Run `make crash-test power-test fault-test`.
 
 **Queue.** When the next action is done, move the top item up and make it concrete. Split anything too big for
 one run. Add a discovery where it belongs in the order. Skip an item only if it is blocked, and say by what.
 
-1. In test_split_chain, delete BASE+400 before the edit. A third leaf can absorb the key and a separate
-   donor must change. Check seven writes, seven undo records, 16 acknowledgements and every interruption.
-   Run `make crash-verify bindings-test update-preview`. Keep the 64 MiB guard for actual growth.
-2. Check the three leaf budgets and both promotions in wire/src/lib.rt. Require a mutation to catch a
-   divider counted twice or a missing slot. Compare the measured cost of split and redistribution.
-3. Reduce Wagtail's [eight nested NOT EXISTS refusals](docs/applications.md#most-frequent-native-refusals).
-   Test the correlated key and inner IN in isolation. Reuse a pinned Turso case and run `make application-shadow`.
-4. Reuse one free leaf before appending. Start with an empty freelist trunk and auto-vacuum off.
-   Restore both the trunk and the header on rollback. Refuse invalid links before journal creation.
+1. Use a second split on the same inode to consume the empty trunk. Include a nonterminal free leaf.
+   Test stale payloads, corrupt links, a leaf claimed twice, overflow aliases and interrupted undo.
+2. Generalize to several leaf pointers on one trunk. Check the slot offsets and count bounds in wire.
+   Reject a one-slot overrun with `make mutation`. Compare allocation order and file sizes with SQLite.
+3. In tests/test_join.py, test_wagtail_nested_exists isolates the [nested refusal](docs/applications.md).
+   Bind a noncorrelated inner IN inside a correlated NOT EXISTS, keeping duplicate and NULL behavior.
+   Check the joined outer shape and both partial predicates. Rerun `make application-shadow`.
+4. Handle a one-key source leaf in src/update.rt. Try to refill it by redistribution before packing
+   the removal separately. Refuse an empty result until a merge can return the page to the freelist.
 
 ## SQLite replacement gates
 
@@ -135,7 +135,8 @@ Keep the [checks that already pass](docs/checks.md) green. No SQLite fallback in
 - [x] M18. [Move a leaf key across a two-level index](docs/transactions.md#moving-an-indexed-key) with crash tests.
 - [x] M19. [Update root keys and redistribute a full leaf](docs/transactions.md#when-a-leaf-is-full) in place.
 - [x] M20. [Move a separator and grow an index](docs/transactions.md#when-the-index-grows) on a disposable file.
-- [ ] M21. Redistribute three index leaves before growing a disposable SQLite file.
+- [x] M21. [Balance three leaves](docs/transactions.md#three-leaves) and journal a separate donor.
+- [ ] M22. Reuse pages during splits. [One empty trunk](docs/transactions.md#reusing-a-free-page) works.
 
 ## How to iterate
 

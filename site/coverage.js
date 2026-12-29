@@ -113,23 +113,58 @@ function showPriority({jobs, stops}) {
   replayStops('full-leaf', 'job', stops, 'write-10', show);
 }
 
-function showSplit({job, jobs, sqlitePages, stops}) {
+function showSplit({queues}) {
+  const controls = document.getElementById('split-queues');
+  const requested = location.hash === '#index-split' && new URLSearchParams(location.search).get('jobs');
+  const selected = queues.find(q => q.jobs === Number(requested)) ?? queues.at(-1);
+  for (const queue of queues) {
+    const input = append(controls, 'input');
+    input.type = 'radio';
+    input.name = 'split-queue';
+    input.id = 'queue-' + queue.jobs;
+    input.checked = queue === selected;
+    append(controls, 'label', queue.jobs.toLocaleString('en-US') + ' jobs').htmlFor = input.id;
+    input.addEventListener('change', () => {
+      const cut = document.querySelector('#split-cuts input:checked').value;
+      const next = queue.stops.some(s => s.step === cut) ? cut : 'synced';
+      saveReplay('index-split', next, queue.jobs);
+      showSplitQueue(queue);
+    });
+  }
+  showSplitQueue(selected);
+}
+
+function showSplitQueue({job, jobs, beforePages, sqlitePages, stops}) {
   const format = n => n.toLocaleString('en-US');
-  document.getElementById('split-size').textContent = sqlitePages;
-  document.getElementById('split-edit').textContent =
-    `In a queue of ${format(jobs)} jobs, job ${job} moves from priority ${format(stops[0].priority)} to ${format(stops.at(-1).priority)}. ` +
-    'Choose when to stop the writer. We killed it at each step and reopened the file in SQLite.';
-  const notes = {
-    'write-1': 'The header says 12 pages, but the writer has yet to append page 12.',
-    'write-6': 'The table now holds the new priority. The journal still holds the original table page.',
-    'write-7': 'The index root now points to page 12. The file still ends at page 11.',
-    'write-8': 'Page 8 holds the left half of the split. Its new neighbor is still missing.',
-    'write-10': 'Page 10 has given a key to the root. The next write will grow the file.',
-    'write-12': 'Page 12 now holds the right half. SQLite uses the journal to restore the old file length.',
-    synced: 'All 12 pages survived the stop. The journal still exists, so SQLite rolls back the edit and removes page 12.',
-    commit: 'The writer deleted the journal. SQLite keeps page 12 and the new priority.'
+  const grows = beforePages < stops.at(-1).pages;
+  const explanation = {
+    1400: 'This move used to add a twelfth page. Sharing keys across three leaves now keeps the file at eleven.',
+    1699: 'Removing job 1900 before the move leaves 18 bytes free on the third leaf. The ten-byte entry fits.',
+    1700: 'Each of the first three leaves has eight bytes free. The ten-byte entry forces a split.'
   };
-  function bar(id, count, total) {
+  document.getElementById('split-edit').textContent =
+    `Job ${job} moves from priority ${format(stops[0].priority)} to ${format(stops.at(-1).priority)}. ` + explanation[jobs];
+  document.getElementById('split-size').textContent =
+    `${beforePages} pages before the edit · ${sqlitePages} pages if SQLite makes the edit`;
+  const notes = {
+    'write-1': grows ? 'The header already names page 14. The file still ends at page 13.'
+      : 'The header has a new change counter. The page count stays the same.',
+    [stops[1].step]: 'The table now holds the new priority. The journal still holds the original table page.',
+    [stops[2].step]: grows ? 'The index root points to page 14. That page does not exist yet.'
+      : 'The index root has new separator keys. The leaves still hold their old entries.',
+    [stops[3].step]: grows ? 'Page 9 holds the left half of the split. Its new neighbor is still missing.'
+      : 'The first leaf holds the new entry. Its last key moved up to the root.',
+    [stops[4].step]: grows ? 'Page 12 has given a key to the root. The next write will grow the file.'
+      : 'The second leaf takes a key from the old root and gives its last key to the new root.',
+    [stops[5].step]: grows ? 'Page 14 now holds the right half. SQLite uses the journal to restore the old file length.'
+      : 'The third leaf takes a key from the old root. All three leaves fit in the original file.',
+    synced: grows ? 'All 14 pages survived the stop. The journal still exists, so SQLite rolls back the edit and removes page 14.'
+      : 'The writer synced the database. SQLite still finds the journal and restores the old priority.',
+    commit: grows ? 'The writer deleted the journal. SQLite keeps page 14 and the new priority.'
+      : 'The writer deleted the journal. SQLite keeps the new priority without adding a page.'
+  };
+  if (jobs === 1699) notes['write-12'] = 'Page 12 gave job 2633 to the root to replace job 2634. Seven pages changed in place.';
+  function bar(id, count, total, writes = []) {
     const row = document.getElementById(id);
     row.replaceChildren();
     const strip = append(row, 'span');
@@ -137,20 +172,35 @@ function showSplit({job, jobs, sqlitePages, stops}) {
     for (let n = 1; n <= total; ++n) {
       const cell = append(strip, 'i', n <= count ? n : '');
       if (n > count) cell.className = 'missing';
+      if (writes.includes('write-' + n)) cell.className = 'written';
     }
     append(row, 'strong', count + ' pages');
   }
-  replayStops('index-split', 'split', stops, 'synced', ({step, header, pages, recoveredPages, priority}) => {
+  replayStops('index-split', 'split', stops, 'synced', stop => {
+    const {step, header, pages, recoveredPages, priority} = stop;
+    const writes = stops.slice(0, stops.indexOf(stop) + 1).map(s => s.step).filter(s => s.startsWith('write-'));
     bar('split-header', header, header);
-    bar('split-pages', pages, header);
+    bar('split-pages', pages, header, writes);
     bar('split-recovered', recoveredPages, header);
+    document.getElementById('split-count').textContent = `${writes.length} of ${stops.length - 2} pages written`;
     document.getElementById('split-result').textContent = `Priority on restart · ${format(priority)}`;
     document.getElementById('split-note').textContent = notes[step];
-  });
+  }, jobs);
 }
 
-function replayStops(anchor, prefix, stops, fallback, show) {
-  const controls = document.querySelector('#' + anchor + ' fieldset');
+function saveReplay(anchor, cut, jobs) {
+  const url = new URL(location.href);
+  if (jobs && jobs !== 1700) url.searchParams.set('jobs', jobs);
+  else url.searchParams.delete('jobs');
+  url.searchParams.set('cut', cut);
+  url.hash = anchor;
+  history.replaceState(history.state, '', url);
+}
+
+function replayStops(anchor, prefix, stops, fallback, show, jobs) {
+  const controls = document.getElementById(prefix + '-cuts');
+  controls.replaceChildren(controls.querySelector('legend'));
+  controls.classList.toggle('nine', stops.length === 9);
   const initial = location.hash === '#' + anchor && new URLSearchParams(location.search).get('cut');
   const selected = stops.find(s => s.step === initial) ?? stops.find(s => s.step === fallback);
   for (const stop of stops) {
@@ -158,15 +208,13 @@ function replayStops(anchor, prefix, stops, fallback, show) {
     input.type = 'radio';
     input.name = prefix + '-stop';
     input.id = prefix + '-' + stop.step;
+    input.value = stop.step;
     input.checked = stop === selected;
     const label = {synced: 'Sync', commit: 'Commit'}[stop.step] ?? stop.step.replace('write-', 'Page ');
     append(controls, 'label', label).htmlFor = input.id;
     input.addEventListener('change', () => {
       show(stop);
-      const url = new URL(location.href);
-      url.searchParams.set('cut', stop.step);
-      url.hash = anchor;
-      history.replaceState(history.state, '', url);
+      saveReplay(anchor, stop.step, jobs);
     });
   }
   show(selected);

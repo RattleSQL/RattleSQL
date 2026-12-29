@@ -31,6 +31,8 @@
     .page-replay summary { font-size: 1.2rem; color: var(--cream); }
     .page-replay summary::marker { color: var(--orange); }
     .page-replay fieldset { display: grid; grid-template-columns: repeat(8, 1fr); padding: .3rem; border-radius: .7rem; }
+    .page-replay fieldset.nine { grid-template-columns: repeat(9, 1fr); }
+    #split-queues { grid-template-columns: repeat(3, 1fr); }
     .page-replay label { text-align: center; padding-inline: .1rem; }
     .page-replay input:focus-visible + label { outline-offset: 1px; }
     #full-leaf dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: .8rem; }
@@ -50,13 +52,17 @@
     #split-bars i { flex: 1; text-align: center; background: #202c50; color: #c3cce5;
       border-radius: .22rem; font: 500 .78rem/1.75rem var(--mono); }
     #split-bars i:last-child { color: var(--ink); background: var(--cream); font-weight: bold; }
-    #split-pages i:last-child { background: var(--orange); }
+    #split-pages i:last-child { color: #c3cce5; background: #202c50; font-weight: 500; }
+    #split-pages i.written { color: var(--ink); background: var(--orange); font-weight: bold; }
     #split-recovered i:last-child { background: #80e6c7; }
     #split-bars i.missing { background: none; border: 1px dashed #65739c; }
+    #split-size, #split-count { font: 500 .88rem/1.5 var(--mono); }
+    #split-count { color: var(--orange); }
     #split-note { margin-bottom: .85rem; }
     #split-result { font: 600 1.3rem Space, sans-serif; }
     @media (max-width: 630px) {
       .page-replay fieldset { grid-template-columns: repeat(4, 1fr); }
+      .page-replay fieldset.nine { grid-template-columns: repeat(3, 1fr); }
       #full-leaf dl { grid-template-columns: repeat(2, 1fr); }
       #split-bars div { display: block; position: relative; }
       #split-bars dd { display: block; margin-top: .35rem; }
@@ -481,7 +487,7 @@
         <div id="job-replay" hidden>
           <p>Stop the writer after a page write, sync or commit. Read a copy without its journal,
             then see which priority SQLite finds when it reopens the original.</p>
-          <fieldset><legend>Stop the writer after</legend></fieldset>
+          <fieldset id="job-cuts"><legend>Stop the writer after</legend></fieldset>
           <div aria-live="polite" aria-atomic="true">
             <dl>
               <div><dt>Table priority</dt><dd id="job-table"></dd></div>
@@ -495,13 +501,16 @@
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#when-a-leaf-is-full">Check all 15 crash stops</a>
       </details>
       <details id="index-split" class="page-replay">
-        <summary>Can a new page disappear after a sync?</summary>
-        <p>The experimental writer on main splits a full index page, adding 4 KiB to the file.
-          SQLite fits the same edit into the original <span id="split-size">11</span> pages.</p>
+        <summary>Can ten free bytes save a 4 KiB page?</summary>
+        <p>Try the same priority change with 1,700 jobs and with one job removed.
+          We killed the experimental writer on main at each stop, then reopened the original file in SQLite.</p>
         <div id="split-replay" hidden>
+          <fieldset id="split-queues"><legend>Choose a queue</legend></fieldset>
           <p id="split-edit"></p>
-          <fieldset><legend>Stop the writer after</legend></fieldset>
+          <p id="split-size"></p>
+          <fieldset id="split-cuts"><legend>Stop the writer after</legend></fieldset>
           <div aria-live="polite" aria-atomic="true">
+            <p id="split-count"></p>
             <dl id="split-bars">
               <div><dt>File header</dt><dd id="split-header"></dd></div>
               <div><dt>File at stop</dt><dd id="split-pages"></dd></div>
@@ -548,9 +557,9 @@
         v0.1.0 matched SQLite once, v0.2.0 matched 15 times and <a href="#releases">v0.2.1 through v0.3.1 matched all 24</a>.
         The last gap was <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#recursive-integer-series">an integer series</a>.</p>
       <p>What did SQLAlchemy, Django and Wagtail ask SQLite to do?
-        On main, 6,932 of 9,439 SELECTs matched SQLite. Joining the results of subqueries added
-        114 SQLAlchemy matches, including all 12 queries shaped like the keyword lookup for an order.
-        No completed comparison differed. The other 2,507 SELECTs could not be compared.
+        On main, 6,958 of 9,439 SELECTs matched SQLite. Longer IN lists added 26 matches,
+        including 16 Wagtail queries that each used 164 placeholders.
+        No completed comparison differed. The other 2,481 SELECTs could not be compared.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md">See which queries stopped where</a>.</p>
       <p>RattleSQL matched SQLite on <strong>450 parameterized queries</strong>.
         Turso 0.8.4 matched 448. The two differences involve

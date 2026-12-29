@@ -17,10 +17,15 @@ Test new syntax beyond those cases with small fixtures. Retain the [91 corpus ch
   Run `make crash-test crash-verify cursor-demo bindings-test update-preview` for both scans and stale writers.
 - [A full leaf](transactions.md#when-a-leaf-is-full) covers 171 stops, including a six-page commit.
   Run `make mutation` for the parent budget and test_redistribute for a one-byte miss in either direction.
-- [Index growth](transactions.md#when-the-index-grows) covers 266 commit and 88 rollback stops.
+- [Index growth](transactions.md#when-the-index-grows) covers 236 commit and 88 rollback stops.
   Check test_root_budget at the last byte, test_last_page at 64 MiB and test_split_replay for undo after sync.
   `make mutation` must reject an extra page in index_append.limit. In test_fourth_separator both writers
   use the new leaf on the same inode. Compare both engines and both scans after every commit.
+- [Three leaves](transactions.md#three-leaves) covers 154 commit and 24 rollback stops.
+  Test the left, middle and right windows and a donor outside the window. Require index_triple.parent
+  to reject a missing slot. Run `make update-preview` for the 1,699 and 1,700 job comparison.
+- [Freelist reuse](transactions.md#reusing-a-free-page) covers 30 commit and 22 rollback stops.
+  Check the old trunk byte for byte and reject a forged pointer to a live overflow page before journaling.
 - In test_adjacent_fragments, two SQLite replacements leave four adjacent fragment bytes on both pages.
   Count all unclaimed bytes after checking disjoint cells and freeblocks. Refuse a wrong total on either page.
 - [Resizing one note](transactions.md#changing-a-file-that-sqlite-made) covers 33 stops with both journal readers.
@@ -28,7 +33,7 @@ Test new syntax beyond those cases with small fixtures. Retain the [91 corpus ch
 - `make counterexample` checks the [standalone decoder](../examples/varint/README.md) and
   replays both errors in the full reader. Use `make varint-case` to check only the small package.
 - `make fault-test disk-proof` checks [page coverage and call order](transactions.md#any-commit-any-power-cut).
-  Match Linux call traces, including the [212 indexed update faults](transactions.md#failed-system-calls).
+  Match Linux call traces, including the [358 indexed update faults](transactions.md#failed-system-calls).
 - `make crash-test crash-verify` replays [24 SQLite journals](transactions.md#replay-a-captured-journal)
   over stdin. Compare restored bytes, integrity and typed reads. Require empty output on malformed input.
 
@@ -60,7 +65,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](corpus.md) with SQLite.
-  [2,014 binding cases](../bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [2,016 binding cases](../bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality and text ranges](indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. Byte seeks need BINARY.
   [Parameter slices](../bindings/README.md#what-was-checked) have checked bounds and contents.
@@ -69,7 +74,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
 The [fresh writer](../writer/README.md#create-a-unique-index) builds ordinary and unique indexes with user-chosen names.
 At 4,096 full-width keys both readers agree before and after SQLite deletes and reuses a promoted rank.
 [SQL recovery](transactions.md#when-the-index-outgrows-its-root) matches across 47 process stops.
-[Power model](transactions.md#power-loss-model) checks 1,330 cases, including 432 for an indexed UPDATE.
+[Power model](transactions.md#power-loss-model) checks 2,898 cases, including 2,000 for indexed UPDATEs.
 [Fresh typed batches](transactions.md#indexed-batches) match both SQL images and all 520 resize cases.
 [Supplied rows](transactions.md#reusing-a-database) also cross both boundaries on one disposable inode.
 [Receipt recovery](transactions.md#restart-without-the-original-rows) checks 90 stops and the 520 cases.
@@ -117,6 +122,8 @@ Manual runs also install the verified v0.2.0 SDK and check both library versions
   Keep test_relationship_order_ties for repeated keys, NULLs and explicit CROSS joins. Run
   test_join_prefix_pages for 864 paginated results with both lookup directions.
 - [SQLAlchemy table discovery](applications.md) needs a literal underscore in `NOT LIKE`.
+  Run test_wagtail_nested_exists and test_long_in_parameters to isolate correlated predicates and
+  164-item IN lists. Compare both installed drivers and `make application-shadow` on the same library.
   Check test_sqlalchemy_reflection and all 53,040 cases of test_like_escape_matrix against SQLite.
 - [SQLAlchemy relationship loads](applications.md#loading-a-relationship) use `? = column`.
   In tests/test_join.py, keep test_relationship_parameter for duplicate links, missing rows, NULL and slot order.

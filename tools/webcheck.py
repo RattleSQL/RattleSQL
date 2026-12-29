@@ -302,29 +302,44 @@ def full_leaf(page, url):
 
 def index_split(page, url):
     replay = url + "coverage.html"
-    data = json.loads((SITE / "split.json").read_text())
+    queues = json.loads((SITE / "split.json").read_text())["queues"]
     visit(page, replay + "#index-split", "#index-split[open] #split-replay")
     assert page.is_checked("#split-synced")
-    assert page.inner_text("#split-size") == str(data["sqlitePages"])
-    assert f"{data['jobs']:,}" in page.inner_text("#split-edit")
-    assert str(data["job"]) in page.inner_text("#split-edit")
-    for i, stop in enumerate(data["stops"]):
-        if i == 0:
-            press(page, "#split-write-1", "Space")
-        else:
-            press(page, "#index-split input:checked", "ArrowRight")
-        assert page.is_checked("#split-" + stop["step"])
-        assert page.url == replay + "?cut=" + stop["step"] + "#index-split"
-        counts = [stop[key] for key in ("header", "pages", "recoveredPages")]
-        assert page.locator("#split-bars strong").all_text_contents() == [f"{n} pages" for n in counts]
-        for row, count in zip(page.locator("#split-bars dd").all(), counts, strict=True):
-            assert row.locator("i").all_text_contents() == [
-                str(n) if n <= count else "" for n in range(1, stop["header"] + 1)]
-        assert f"{stop['priority']:,}" in page.inner_text("#split-result")
-        assert page.inner_text("#split-note")
-    page.reload(wait_until="domcontentloaded")
-    page.locator("#index-split[open] #split-commit:checked").wait_for(state="attached")
-    assert f"{data['stops'][-1]['priority']:,}" in page.inner_text("#split-result")
+    assert page.is_checked("#queue-1700")
+    for data in queues:
+        jobs = data["jobs"]
+        press(page, "#split-queues input:checked", "ArrowRight")
+        assert page.is_checked(f"#queue-{jobs}")
+        assert page.inner_text("#split-size") == (
+            f"{data['beforePages']} pages before the edit · {data['sqlitePages']} pages if SQLite makes the edit")
+        assert str(data["job"]) in page.inner_text("#split-edit")
+        writes = []
+        for stop in data["stops"]:
+            if not writes:
+                press(page, "#split-write-1", "Space")
+            else:
+                press(page, "#split-cuts input:checked", "ArrowRight")
+            step = stop["step"]
+            assert page.is_checked("#split-" + step)
+            params = {"cut": [step]}
+            if jobs != 1700:
+                params["jobs"] = [str(jobs)]
+            assert parse_qs(urlsplit(page.url).query) == params and page.url.endswith("#index-split")
+            counts = [stop[key] for key in ("header", "pages", "recoveredPages")]
+            assert page.locator("#split-bars strong").all_text_contents() == [f"{n} pages" for n in counts]
+            for row, count in zip(page.locator("#split-bars dd").all(), counts, strict=True):
+                assert row.locator("i").all_text_contents() == [
+                    str(n) if n <= count else "" for n in range(1, stop["header"] + 1)]
+            if step.startswith("write-"):
+                writes.append(step[6:])
+            assert page.locator("#split-pages .written").all_text_contents() == writes
+            assert page.inner_text("#split-count") == f"{len(writes)} of {len(data['stops']) - 2} pages written"
+            assert f"{stop['priority']:,}" in page.inner_text("#split-result")
+            assert page.inner_text("#split-note")
+        page.reload(wait_until="domcontentloaded")
+        page.locator("#index-split[open] #split-commit:checked").wait_for(state="attached")
+        assert page.is_checked(f"#queue-{jobs}")
+        assert f"{data['stops'][-1]['priority']:,}" in page.inner_text("#split-result")
     # Both replays accept ?cut=commit. Only the targeted one should change.
     assert page.is_checked("#job-write-10")
     press(page, "#index-split summary")
