@@ -26,6 +26,21 @@
     th, td { padding: .48rem .45rem; border-bottom: 1px solid var(--line); text-align: left; overflow-wrap: anywhere; }
     th { color: var(--orange); font: 500 .78rem var(--mono); }
     td:first-child { font-variant-numeric: tabular-nums; }
+    #full-leaf { max-width: 52rem; border-bottom: 1px solid var(--line); }
+    #full-leaf summary { font-size: 1.2rem; color: var(--cream); }
+    #full-leaf summary::marker { color: var(--orange); }
+    #full-leaf fieldset { display: grid; grid-template-columns: repeat(8, 1fr); padding: .3rem; border-radius: .7rem; }
+    #full-leaf label { text-align: center; padding-inline: .1rem; }
+    #full-leaf input:focus-visible + label { outline-offset: 1px; }
+    #full-leaf dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: .8rem; }
+    #full-leaf dt { color: #b3bbd7; font-size: .88rem; }
+    #full-leaf dd { margin: 0; font: 600 1.9rem/1.35 Space, sans-serif; color: var(--cream); }
+    #full-leaf .extra { color: var(--orange); }
+    #full-leaf #job-recovered { color: #80e6c7; }
+    @media (max-width: 630px) {
+      #full-leaf fieldset { grid-template-columns: repeat(4, 1fr); }
+      #full-leaf dl { grid-template-columns: repeat(2, 1fr); }
+    }
     #engines { margin-top: 2rem; }
     #engines table { max-width: 44rem; }
     #count-pages .plans { margin: 1rem 0; align-items: start; grid-template-columns: 4fr 5fr; }
@@ -438,9 +453,26 @@
       <p>Each release runs the same 24 queries on one sample database. A filled square means the values, types and row order matched SQLite. An empty square means the reader refused the query.</p>
       <p>v0.3.1 also has a separate <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.3.1/docs/update.md">queue demo</a>.
         Move one job in a throwaway SQLite file, then check both the table and its index.</p>
-      <p>On main, a job can move between index pages. Stop halfway and a copy without its journal
-        can show the job twice or lose it.
-        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#moving-an-indexed-key">How did SQLite recover all 26 times?</a></p>
+      <details id="full-leaf">
+        <summary>How did 1,100 jobs become 1,101 index entries?</summary>
+        <p>On main, the experimental writer moves job 1 from priority 7 to 3.
+          The new entry needs seven bytes. Only six are free, so a neighboring page takes another key.</p>
+        <div id="job-replay" hidden>
+          <p>Stop the writer after a page write, sync or commit. Read a copy without its journal,
+            then see which priority SQLite finds when it reopens the original.</p>
+          <fieldset><legend>Stop the writer after</legend></fieldset>
+          <div aria-live="polite" aria-atomic="true">
+            <dl>
+              <div><dt>Table priority</dt><dd id="job-table"></dd></div>
+              <div><dt>Index priority</dt><dd id="job-index"></dd></div>
+              <div><dt>Index entries</dt><dd id="job-rows"></dd></div>
+              <div><dt>After SQLite reopens</dt><dd id="job-recovered"></dd></div>
+            </dl>
+            <p id="job-note"></p>
+          </div>
+        </div>
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#when-a-leaf-is-full">Check all 15 crash stops</a>
+      </details>
       <div class="scores" aria-label="Matches out of 24 reads">
         <div><span>v0.1.0</span><div class="cells" aria-hidden="true"></div><strong>1 / 24</strong></div>
         <div><span>v0.2.0</span><div class="cells" aria-hidden="true"></div><strong>15 / 24</strong></div>

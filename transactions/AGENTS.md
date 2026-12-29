@@ -113,6 +113,9 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   after recovery. Run make rank-demo and test_retry_after_sqlite_recovery for the held reader.
 - A new operation needs a checkpoint, an expected state and a regression on each side of the commit point.
   Keep the command output, public examples and the recovery contract in sync.
+- For the [six-page move](priority.py), keep the same full leaf in the preview, test_index_cross and faults.
+  Run `make crash-test` to compare [the recording](../site/priority.json) with eight kills. Review
+  `python3 transactions/priority.py --json` before replacing it. Use the detached file only for the torn scans.
 - Regenerate [one crash](../site/transfer.json) with `python3 transactions/crash.py --json` and
   [two crashes](../site/rollback.json) with `python3 transactions/reverse.py --json` after reviewing
   changes against SQLite. Keep the step labels and explanations in site/crash.js aligned.

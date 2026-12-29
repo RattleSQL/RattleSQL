@@ -69,7 +69,7 @@ function openRequest() {
     demo.scrollIntoView();
     return;
   }
-  if (item?.matches('#engines, #title-range, #album-sizes, #album-credits, #parentheses, #queue, #compare-credits, #radio, #rates, #count-pages, #playlist-lengths, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #resume, #new-tracks, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
+  if (item?.matches('#full-leaf, #engines, #title-range, #album-sizes, #album-credits, #parentheses, #queue, #compare-credits, #radio, #rates, #count-pages, #playlist-lengths, #inventory, #library, #title-sets, #credit-list, #extra, #navigation, #frames, #credits, #missing-credits, #spelling, #neighbors, #resume, #new-tracks, #albums, #duration, #filter, #picks, #elements, #records, #playlist-cuts, #discs, #totals, #ties, #limit, #tracks-never-sold, #self-titled, #catalogue details, #issues details, #airports details')) {
     item.open = true;
     item.scrollIntoView();
   }
@@ -88,6 +88,49 @@ function application(list, score, requests, rows) {
     if (matched) showRows(item, name, result ?? rows[name]);
   }
   document.getElementById(score).value = requests.filter(r => r.matched).length + ' / ' + requests.length;
+}
+
+function showPriority({jobs, stops}) {
+  const controls = document.querySelector('#full-leaf fieldset');
+  const notes = {
+    'write-1': 'The file header has changed. Both scans still find priority 7.',
+    'write-3': 'The table now says 3. The index still says 7.',
+    'write-8': 'The root holds a new separator key. Job 1 still has its old index entry.',
+    'write-9': 'Page 9 has the new entry. The old one is still on page 11.',
+    'write-10': 'Page 10 has taken the displaced key. Job 1 now accounts for the extra entry.',
+    'write-11': 'Page 11 has dropped the old entry. Both scans agree, but SQLite can still undo the update.',
+    synced: 'The database sync finished. The journal still exists, so SQLite restores priority 7.',
+    commit: 'The writer has removed the journal. SQLite keeps priority 3.'
+  };
+  const initial = new URLSearchParams(location.search).get('cut');
+  function show({step, table, index, rows, recovered}) {
+    document.getElementById('job-table').textContent = table;
+    document.getElementById('job-index').textContent = index.join(' and ');
+    document.getElementById('job-rows').textContent = rows.toLocaleString('en-US');
+    document.getElementById('job-recovered').textContent = recovered;
+    document.getElementById('job-index').classList.toggle('extra', index.length > 1);
+    document.getElementById('job-rows').classList.toggle('extra', rows > jobs);
+    document.getElementById('job-note').textContent = notes[step];
+  }
+  const selected = stops.find(s => s.step === initial) ?? stops.find(s => s.step === 'write-10');
+  for (const stop of stops) {
+    const input = append(controls, 'input');
+    input.type = 'radio';
+    input.name = 'job-stop';
+    input.id = 'job-' + stop.step;
+    input.checked = stop === selected;
+    const label = {synced: 'Sync', commit: 'Commit'}[stop.step] ?? stop.step.replace('write-', 'Page ');
+    append(controls, 'label', label).htmlFor = input.id;
+    input.addEventListener('change', () => {
+      show(stop);
+      const url = new URL(location.href);
+      url.searchParams.set('cut', stop.step);
+      url.hash = 'full-leaf';
+      history.replaceState(history.state, '', url);
+    });
+  }
+  show(selected);
+  document.getElementById('job-replay').hidden = false;
 }
 
 function showExclusions(cases) {
@@ -1368,9 +1411,10 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, imports, filters, elements, totals, spelling, counts, search, rates, radio, parentheses, queues, comparisons, states, bands, intervals] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, imports, filters, elements, totals, spelling, counts, search, rates, radio, parentheses, queues, comparisons, states, bands, intervals, priority] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('imports'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses'), read('queues'), read('comparisons'), read('states'), read('bands'), read('intervals')]);
+     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('imports'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses'), read('queues'), read('comparisons'), read('states'), read('bands'), read('intervals'), read('priority')]);
+  showPriority(priority);
   showParentheses(parentheses);
   showQueue(queues);
   showComparisons(comparisons);

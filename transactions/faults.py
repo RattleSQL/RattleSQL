@@ -14,6 +14,7 @@ import crash
 import retry
 import sequence
 import sql_crash
+import priority
 import test_index_cross
 import update_demo
 
@@ -301,7 +302,7 @@ def update_faults(label):
         root = Path(tmp).resolve()
         path = root / "transfer.db"
         pages = update_pages(path, label)
-        _, old = test_index_cross.scans(path)
+        _, old = priority.scans(path)
         new = sorted((3 if key == 1 else priority, key) for priority, key in old)
         original = path.read_bytes()
         calls = ["openat dir", "openat db", "fcntl db", f"pread64 db {len(original)}@0",
@@ -340,7 +341,7 @@ def update_faults(label):
                 with closing(sqlite3.connect(image)) as db:
                     crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], (call, error))
                 expected = new if committed else old
-                crash.require(test_index_cross.scans(image) == [expected, expected], (call, error, label))
+                crash.require(priority.scans(image) == [expected, expected], (call, error, label))
                 crash.require(image.read_bytes() == (changed if committed else original), (call, error))
                 counts[error] += 1
     print(f"{label:9} {len(calls):2} calls   " + "   ".join(f"{name} × {n}" for name, n in counts.items()))

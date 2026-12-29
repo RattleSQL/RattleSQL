@@ -1,0 +1,80 @@
+{
+  "jobs": 1100,
+  "bytes": 45056,
+  "stops": [
+    {
+      "step": "write-1",
+      "table": 7,
+      "index": [
+        7
+      ],
+      "rows": 1100,
+      "recovered": 7
+    },
+    {
+      "step": "write-3",
+      "table": 3,
+      "index": [
+        7
+      ],
+      "rows": 1100,
+      "recovered": 7
+    },
+    {
+      "step": "write-8",
+      "table": 3,
+      "index": [
+        7
+      ],
+      "rows": 1100,
+      "recovered": 7
+    },
+    {
+      "step": "write-9",
+      "table": 3,
+      "index": [
+        3,
+        7
+      ],
+      "rows": 1100,
+      "recovered": 7
+    },
+    {
+      "step": "write-10",
+      "table": 3,
+      "index": [
+        3,
+        7
+      ],
+      "rows": 1101,
+      "recovered": 7
+    },
+    {
+      "step": "write-11",
+      "table": 3,
+      "index": [
+        3
+      ],
+      "rows": 1100,
+      "recovered": 7
+    },
+    {
+      "step": "synced",
+      "table": 3,
+      "index": [
+        3
+      ],
+      "rows": 1100,
+      "recovered": 7
+    },
+    {
+      "step": "commit",
+      "table": 3,
+      "index": [
+        3
+      ],
+      "rows": 1100,
+      "recovered": 3
+    }
+  ]
+}

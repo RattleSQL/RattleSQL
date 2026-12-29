@@ -840,6 +840,9 @@ job 1. All 1,100 jobs still fit in eleven pages.
 The journal now covers pages 1, 3, 8, 9, 10 and 11. Detach it after
 writing page 10 and a scan of the index counts **1,101 jobs**.
 With the journal present, SQLite recovered all 1,100 at each stop.
+[Replay the six writes](https://rattlesql.dev/coverage.html?cut=write-10#full-leaf)
+or run `python3 transactions/priority.py` after `make crash-test` to check
+the [eight recorded stops](../site/priority.json), including sync and journal deletion.
 
 | SQLite 3.53.1 on Linux | Stops | Original file | Committed file |
 | --- | ---: | ---: | ---: |

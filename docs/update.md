@@ -28,7 +28,12 @@ SQLite creates a 100-job queue and a separate reference copy. The demo moves
 one job back and forth between priorities 7 and 3. It checks the same five
 reads through SQLite and the Python SDK before the first commit and after
 each of 40 commits. Then it runs three more commits for the memory probe.
-All test files live in a fresh temporary directory.
+A build from main also tries the same move on a 1,100-job queue.
+One leaf is a byte short. The writer redistributes keys across two
+siblings and changes six pages without growing the file. Each of
+20 timed attempts starts from the same image. The demo checks five
+SDK reads against SQLite before the first change and after each commit.
+All test files live in fresh temporary directories.
 
 ## One change
 

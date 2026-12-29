@@ -6,23 +6,13 @@ import unittest
 
 import batches
 import experimental
+import priority as replay
 import test_update as update
 import update_demo
 
 
 def build(path, direction="ASC", *, count=1100, free=True):
-    # CREATE INDEX after loading keeps both outer children after the table.
-    # With free space, the destination has a tie and the middle child stays intact.
-    with closing(sqlite3.connect(path)) as db:
-        db.executescript("""PRAGMA page_size=4096;
-            CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INTEGER NOT NULL, body TEXT);""")
-        db.executemany("INSERT INTO tasks VALUES(?,?,?)", [(1, 7, "first-job"), (2, 3, None)] +
-                       [(i, 4 + i % 3, f"job {i}") for i in range(3, count + 1)])
-        db.execute(f"CREATE INDEX queue ON tasks(priority {direction})")
-        if free:
-            db.execute("DELETE FROM tasks WHERE id BETWEEN 10 AND 90")
-        db.commit()
-        root, = db.execute("SELECT rootpage FROM sqlite_schema WHERE name='queue'").fetchone()
+    root = update_demo.build_tree(path, direction, count, free)
     image = path.read_bytes()
     page = image[(root-1)*4096:root*4096]
     assert page[0] == 2
@@ -32,19 +22,13 @@ def build(path, direction="ASC", *, count=1100, free=True):
     return 1, 1 + update.leaf_start(image, b"first-job") // 4096, first, last
 
 
-def scans(path):
-    with closing(sqlite3.connect(path)) as db:
-        return [db.execute(f"SELECT priority,id FROM tasks {hint} ORDER BY priority,id").fetchall()
-                for hint in ("INDEXED BY queue", "NOT INDEXED")]
-
-
 def cells(page):
     return int.from_bytes(page[3:5], "big")
 
 
 class CrossIndex(update.UpdateCase):
     def check_move(self, before, path, reference, torn=False):
-        index, table = scans(path)
+        index, table = replay.scans(path)
         after = path.read_bytes()
         pages = [1+i//4096 for i in range(0, len(before), 4096) if before[i:i+4096] != after[i:i+4096]]
         if torn:
@@ -72,7 +56,7 @@ class CrossIndex(update.UpdateCase):
             self.assertEqual(cells(leaf), cells(before[span]) + delta)
 
     def recovered(self, path):
-        index, table = scans(path)
+        index, table = replay.scans(path)
         self.assertEqual(index, table)
 
     def test_interrupt(self):
@@ -157,10 +141,13 @@ class CrossIndex(update.UpdateCase):
                         writes.add(sum(before[i:i+4096] != after[i:i+4096] for i in range(0, len(before), 4096)))
                     values[key] = priority
                     expected = sorted((p, k) for k, p in values.items())
-                    self.assertEqual(scans(self.path), [expected, expected], (order, index_first, step, sql))
+                    self.assertEqual(replay.scans(self.path), [expected, expected], (order, index_first, step, sql))
                     with closing(sqlite3.connect(self.path)) as db:
                         self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
                 self.assertTrue({3, 4} <= writes <= {3, 4, 5, 6}, writes)
+
+    def test_queue_replay(self):
+        replay.check(replay.record(self.root))
 
     def test_redistribute_with_third_leaf(self):
         # The new entry needs seven bytes including its slot. The destination
@@ -178,7 +165,7 @@ class CrossIndex(update.UpdateCase):
             after = path.read_bytes()
             self.assertEqual(len(after), len(before))
             pages = [1+i//4096 for i in range(0, len(before), 4096) if before[i:i+4096] != after[i:i+4096]]
-            index, rows = scans(path)
+            index, rows = replay.scans(path)
             if torn:
                 self.assertNotEqual(index, rows)
                 self.assertEqual([p for p, i in index if i == 1], [7] if first not in pages else [3, 7])

@@ -276,6 +276,30 @@ def release_replay(page, url):
         assert page.locator(f".cells i.selected:nth-child({i + 1})").count() == len(report["releases"])
 
 
+def full_leaf(page, url):
+    replay = url + "coverage.html"
+    data = json.loads((SITE / "priority.json").read_text())
+    visit(page, replay + "#full-leaf", "#full-leaf[open] #job-replay")
+    assert page.is_checked("#job-write-10")
+    assert page.inner_text("#job-rows") == f"{data['jobs']+1:,}"
+    for stop in data["stops"]:
+        if stop["step"] == "write-1":
+            press(page, "#job-write-1", "Space")
+        else:
+            press(page, "#full-leaf input:checked", "ArrowRight")
+        assert page.is_checked("#job-" + stop["step"])
+        assert page.url == replay + "?cut=" + stop["step"] + "#full-leaf"
+        assert page.locator("#full-leaf dd").all_text_contents() == [
+            str(stop["table"]), " and ".join(map(str, stop["index"])),
+            f"{stop['rows']:,}", str(stop["recovered"])]
+        assert page.inner_text("#job-note")
+    page.reload(wait_until="domcontentloaded")
+    page.locator("#full-leaf[open] #job-commit:checked").wait_for(state="attached")
+    assert page.inner_text("#job-recovered") == "3"
+    press(page, "#full-leaf summary")
+    assert not page.is_visible("#job-replay")
+
+
 def check_resume(page, url):
     run = json.loads((SITE / "imports.json").read_text())["resume"]
     visit(page, url + "coverage.html#engines", '#engines[open] a[href="#resume"]')
@@ -1368,6 +1392,7 @@ def main():
                 middle(page, url)
             progress(page, url)
             release_replay(page, url)
+            full_leaf(page, url)
             if not args.releases:
                 transfer(page, url)
                 flight(page, url)
