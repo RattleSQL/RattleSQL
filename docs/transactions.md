@@ -879,8 +879,24 @@ and `integrity_check` agreed after every commit. Layouts can vary by SQLite vers
 For a controlled comparison, we also replayed each attempted edit on a
 copy of the [previous writer's](https://github.com/RattleSQL/RattleSQL/tree/0e84d11854261f3bbce3333bc26905bc769bb753714789d4b44db776619493c2)
 input before letting that writer continue. On the same 232 inputs, the
-new writer matched SQLite on all 219 previous successes and all 12 moves
-that previously needed a split. Both refused the same root key.
+checked writer matched SQLite on all 219 previous successes and all 12
+moves the previous writer refused for lack of space. Both refused the same
+root key.
+
+To repeat the [comparison](../transactions/compare_updates.py), save the
+earlier build's `.local/transactions` from `make crash-test` outside that
+checkout. From the current checkout run the following commands with the
+saved executable as the last argument.
+
+```sh
+make crash-verify
+RATTLESQL_TX=bazel-bin/transactions/transactions python3 transactions/compare_updates.py /path/to/previous/transactions
+```
+
+Only the earlier writer advances the sequence between SQLite edits.
+The comparison checks the candidate's table values, both scans and
+integrity against a separate SQLite update. Losing a supported edit fails
+the run. Reversing the two builds caught such a loss on rowid −292.
 
 Use one explicit non-unique BINARY index on one integer-affinity column,
 all keys stored as integers, and schema format 4. The v0.3.1 preview
@@ -906,18 +922,26 @@ The 40 commits move one job between two priorities. The SDK matched all
 205 reads against an independent SQLite reference, including the ordered
 index, an empty result, column names, types and a UTF-8 label.
 
-On Linux 6.18.64 with an Intel Xeon Platinum 8370C, Python 3.12.14
-and SQLite 3.53.1, the extracted example took **21.43 ms median**
-and **65.85 ms at the 95th percentile** per call. This includes starting
-the checked writer process, obtaining the lock, committing and syncing.
-It excludes preparing the token, checking results and running SQLite's
-reference update. Other checks shared the host. These timings describe
-this run only.
+For the [full leaf](#when-a-leaf-is-full), each attempt starts with
+the same 1,100 jobs in 45,056 bytes. All 20 commits changed
+six pages without growing the file. The five reads before the first
+change and after each commit agreed with SQLite.
 
-The [Linux probe](../tools/peak.c) measured peak resident memory in three
-additional child processes at 2,472, 2,440 and 2,508 KiB. This excludes
-the Python application. The checked writer's SHA-256 was
-`f9675ee8a3b33037e22c0ac5f300ceb3cc9f9a3606a4f0b6668a7a327521a403`.
+| Queue | Commits | SDK reads | Median | 95th percentile |
+| --- | ---: | ---: | ---: | ---: |
+| 100 jobs, alternating priorities | 40 | 205 | 6.34 ms | 9.14 ms |
+| 1,100 jobs, full destination | 20 | 105 | 10.96 ms | 36.49 ms |
+
+Each call includes starting the checked writer process, obtaining the
+lock, committing and syncing. It excludes preparing the file and token,
+checking results and running SQLite's reference update. Other checks
+shared the host. These timings describe one run on Linux 6.18.64 with an
+Intel Xeon Platinum 8370C, Python 3.12.14 and SQLite 3.53.1.
+
+For the 100-job queue the [Linux probe](../tools/peak.c) measured peak
+resident memory in three additional child processes at 2,512, 1,556 and
+2,420 KiB. This excludes the Python application. The checked writer's SHA-256 was
+`dfb693397f1715e7a4ac4e738c4168078fa9e3c34267da28ffc9461ab55870ce`.
 The [preview build](../tools/update_preview.py) verifies the guide's small
 example and the extracted files. It doesn't publish anything.
 

@@ -90,6 +90,9 @@ class CrossIndex(update.UpdateCase):
                 batches.complete(self.root, "commit", ["update", sql])
                 self.check_move(before, self.path, reference)
 
+    def move(self, sql, token):
+        return experimental.update(self.path, sql, expected_counter=token, experimental=True)
+
     def test_sqlite_between_moves(self):
         # Exercise all seven widths and both insertion orders. Every fifth
         # edit goes through SQLite on the same file, which can rebalance it.
@@ -129,7 +132,7 @@ class CrossIndex(update.UpdateCase):
                         before = self.path.read_bytes()
                         token = int.from_bytes(before[24:28], "big")
                         try:
-                            self.assertTrue(experimental.update(self.path, sql, expected_counter=token, experimental=True))
+                            self.assertTrue(self.move(sql, token))
                         except experimental.Refused as error:
                             self.assertIn(str(error), ("cannot update a promoted index key",
                                                        "the index move would split a leaf"))
