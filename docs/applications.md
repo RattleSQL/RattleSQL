@@ -335,36 +335,75 @@ is p95. RattleSQL was slower on this measure in both orders at both sizes.
 
 ### Ten thousand trials
 
-For a single objective with few winning trials, try the installed
+For a single objective, try
 `rattlesql-study "$copy" --study "model-A" --compact --json`.
-It reads the finished scores and constraints first, then asks Optuna
-for the parameters of each winner. The default command loads every trial.
-Use the default for Optuna's independent `best_trial` check. Compact mode
-reads system attributes for completed trials but skips losing parameters.
-It keeps scores in memory and fetches ties individually.
-Many ties can make it expensive. Join and input limits still apply.
-Use the full command or SQLite if it refuses the backup.
+It reads finished scores and constraints first and skips losing parameters.
+The default command loads every trial and checks the result against Optuna’s
+`best_trial`. Choose that mode for an independent score check.
+Both modes keep scores in memory. Join and input limits still apply.
+
+**How many settings tied?** [v0.3.2](release.md#checks-for-v032) makes a separate
+lookup for each winner. On main the [report](../bindings/rattlesql/study.py)
+asks for up to 128 winners at a time. It uses Optuna 5.1.0’s internal trial
+decoder for conditional and categorical settings. It checks every returned ID,
+trial number, state, score and constraint before printing any results.
+
+| Feasible winners | v0.3.2 compact | Main compact | Full, either build |
+| ---: | ---: | ---: | ---: |
+| 2 | 40 / 2 | 34 / 1 | 148 / 20 |
+| 20 | 148 / 20 | 34 / 1 | 148 / 20 |
+| 200 | 1,228 / 200 | 40 / 2 | 148 / 20 |
+
+Each cell shows **SQL statements / parameter queries** through SQLAlchemy,
+including setup. Both drivers gave the same counts. With 128 and 129 winners,
+main issued one and two parameter queries respectively. Each batch reads the
+trials and five related tables. At 200 winners, 26 of the 40 statements were SELECTs.
+The other 14 were PRAGMAs.
 
 `make long-report` builds [10,000 completed trials](../tools/long_report.py)
-with 25,000 parameters on Optuna 5.1.0 using the development wheel. All eight runs on one 5,263,360-byte
-snapshot kept trial 0 (linear, rate 0.001) and trial 9,999 (tree, rate 1.0,
-depth 20). Both scored 0.1. Trial 1 scored better and trial 2 tied but
-both exceeded the memory budget. Every export preserved the file and directory.
+with 25,000 parameters. The first snapshot is 5,263,360 bytes. Trial 0
+(linear, rate 0.001) and trial 9,999 (tree, rate 1.0, depth 20) scored 0.1.
+Trial 1 scored better and trial 2 tied, but both exceeded the memory budget.
+For N winners we also set trials 3 through N to 0.1 in a private copy.
+All exports preserved each backup and directory. Every ordered winner,
+parameter and constraint matched the producer.
 
-| Driver and mode | First pass, seconds / peak KiB | Reverse pass, seconds / peak KiB |
-| --- | ---: | ---: |
-| SQLite full | 10.10 / 190,456 | 4.30 / 184,004 |
-| RattleSQL full | 7.98 / 184,328 | 8.86 / 184,772 |
-| RattleSQL compact | 1.88 / 85,172 | 1.75 / 85,120 |
-| SQLite compact | 1.80 / 78,860 | 1.54 / 78,768 |
+We ran the same [counting wrapper](../tools/report_cost.py) against the
+[public wheel](https://pypi.org/project/RattleSQL/0.3.2/) before changing the
+lookup. For example, run `python -I tools/report_cost.py sqlite+rattlesql --count "$copy" --compact --json`
+on the generated fixture. Standard error reports peak KiB, statements, SELECTs
+and parameter queries. With 200 winners, the released reader took 9.86 s
+and 81,992 KiB in compact mode and 14.94 s and 180,324 KiB in full mode.
 
-Read the first column of measurements down and the second up for execution order.
-Each fresh process includes startup, imports, study discovery, selection, JSON and exit.
-Peak RSS comes from Linux `VmHWM` after export. Creation and backup time are excluded.
-The [timing wrapper](../tools/report_cost.py) blocks SQLite connections in the
-installed native reader. The SQLite control changes the URL. These are two
-observations per mode on a shared x86-64 Xeon host with CPython 3.12.14,
-SQLite 3.53.1 and SQLAlchemy 2.1.10. Timings varied with load.
+**Development wheel** on the same backups, in seconds / peak KiB.
+Read the first pass down and the second up within each group.
+
+| Winners | Driver and mode | First pass | Reverse pass |
+| ---: | --- | ---: | ---: |
+| 2 | SQLite full | 8.49 / 185,316 | 7.69 / 185,300 |
+| 2 | RattleSQL full | 12.62 / 185,272 | 13.85 / 183,740 |
+| 2 | RattleSQL compact | 3.56 / 84,100 | 2.61 / 85,092 |
+| 2 | SQLite compact | 2.50 / 79,116 | 2.57 / 79,088 |
+| 20 | SQLite full | 7.25 / 186,196 | 8.21 / 186,104 |
+| 20 | RattleSQL full | 15.09 / 185,496 | 14.36 / 184,644 |
+| 20 | RattleSQL compact | 3.23 / 86,820 | 2.09 / 85,764 |
+| 20 | SQLite compact | 2.27 / 80,248 | 2.19 / 80,308 |
+| 200 | SQLite full | 9.25 / 185,292 | 7.39 / 184,280 |
+| 200 | RattleSQL full | 14.08 / 185,368 | 12.67 / 185,900 |
+| 200 | RattleSQL compact | 2.83 / 87,012 | 2.92 / 86,888 |
+| 200 | SQLite compact | 2.41 / 80,168 | 2.74 / 81,076 |
+| 128 | RattleSQL compact | 2.62 / 85,816 | 2.56 / 87,816 |
+| 128 | SQLite compact | 2.16 / 81,932 | 2.16 / 80,916 |
+| 129 | RattleSQL compact | 2.69 / 87,888 | 2.72 / 85,964 |
+| 129 | SQLite compact | 2.27 / 80,960 | 2.21 / 81,000 |
+
+Each fresh process includes startup, imports, study discovery, SQL counting,
+selection, JSON and exit. Peak RSS comes from Linux `VmHWM` after export.
+Creation and backup time are excluded. The wrapper blocks SQLite connections
+in the native reader. The SQLite control changes the URL. These are individual
+observations on a shared x86-64 Xeon host with CPython 3.12.14, SQLite 3.53.1
+and SQLAlchemy 2.1.10. Load varied considerably. Use the statement counts to
+compare the amount of work across builds.
 
 ### Where lookup time went
 

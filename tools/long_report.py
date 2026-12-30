@@ -1,10 +1,19 @@
 """Measure full and compact winner exports on a private 10,000-trial Optuna backup."""
+from contextlib import closing
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from time import perf_counter_ns
+
+
+def settings(i):
+    params = {"model": "tree" if i % 2 else "linear", "rate": (i % 1000 + 1) / 1000}
+    if i % 2:
+        params["depth"] = i % 20 + 1
+    return params
 
 
 def seed():
@@ -16,9 +25,7 @@ def seed():
     distributions = {"model": CategoricalDistribution(["linear", "tree"]),
                      "rate": FloatDistribution(0., 1.), "depth": IntDistribution(1, 20)}
     for i in range(10_000):
-        params = {"model": "tree" if i % 2 else "linear", "rate": (i % 1000 + 1) / 1000}
-        if i % 2:
-            params["depth"] = i % 20 + 1
+        params = settings(i)
         # One better and one tied trial violate the constraint. The last
         # feasible winner lies exactly on it and in a different ORM batch.
         score = 0. if i == 1 else 0.1 if i in (0, 2, 9999) else 1. + i
@@ -52,9 +59,6 @@ def controls(root, python, env):
 
     # A damaged copy missing a losing score must fail too. An inner join
     # would silently omit the evidence that a complete trial was unreadable.
-    from contextlib import closing
-    import sqlite3
-
     broken = folder / "broken.db"
     broken.write_bytes(original)
     with closing(sqlite3.connect(broken)) as db:
@@ -83,28 +87,48 @@ def controls(root, python, env):
         assert result.returncode == 2 and not result.stdout and error in result.stderr
 
 
-def compare(root, python, path, env):
+def tie_copy(root, backup, ties):
+    # Change only the scores of trials 3 through ties in a private copy.
+    # Trial numbers start at zero and need not equal the storage IDs.
+    folder = root / f"ties-{ties}"
+    folder.mkdir()
+    path = folder / "study.db"
+    path.write_bytes(backup.read_bytes())
+    with closing(sqlite3.connect(path)) as db:
+        changed = db.execute("UPDATE trial_values SET value=0.1 WHERE objective=0 AND trial_id IN "
+                             "(SELECT trial_id FROM trials WHERE number BETWEEN 3 AND ?)", (ties,))
+        assert changed.rowcount == ties - 2
+        db.commit()
+    return path
+
+
+def compare(root, python, path, env, ties):
+    # Use the producer's parameters, independent of either driver's decoded output.
     expected = dict(study="long", direction="minimize", winners=[
-        dict(number=0, value=0.1, params={"model": "linear", "rate": 0.001}, constraints={"memory": -1.}),
-        dict(number=9999, value=0.1, params={"model": "tree", "rate": 1., "depth": 20}, constraints={"memory": 0.}),
+        dict(number=i, value=0.1, params=settings(i), constraints={"memory": 0. if i == 9999 else -1.})
+        for i in (0, *range(3, ties + 1), 9999)
     ])
     original = path.read_bytes()
-    print(f"{len(original)} bytes, expected trial numbers 0 and 9999", flush=True)
-    for driver, compact in (("sqlite", False), ("sqlite+rattlesql", False),
-                            ("sqlite+rattlesql", True), ("sqlite", True),
-                            ("sqlite", True), ("sqlite+rattlesql", True),
-                            ("sqlite+rattlesql", False), ("sqlite", False)):
+    print(f"{len(original)} bytes, {ties} feasible winners", flush=True)
+    order = [("sqlite", False), ("sqlite+rattlesql", False), ("sqlite+rattlesql", True), ("sqlite", True)]
+    if ties in (128, 129):
+        order = order[2:]  # Extra compact checks at the parameter batch boundary.
+    for driver, compact in [*order, *reversed(order)]:
         mode = ["--compact"] if compact else []
-        # The timing wrapper includes startup, imports, discovery and exit,
+        # The timing wrapper includes startup, imports, discovery, SQL counts and exit,
         # and blocks SQLite connections before importing the native reader.
         start = perf_counter_ns()
-        result = subprocess.run([python, "-I", root / "report_cost.py", driver, path, *mode, "--json"],
+        result = subprocess.run([python, "-I", root / "report_cost.py", driver, "--count", path, *mode, "--json"],
                                 cwd=path.parent, env=env, text=True, capture_output=True, timeout=180, check=True)
         elapsed = (perf_counter_ns() - start) / 1e6
-        peak = int(result.stderr)
+        peak, statements, selects, parameters = map(int, result.stderr.split())
         assert json.dumps(json.loads(result.stdout), sort_keys=True) == json.dumps(expected, sort_keys=True)
         assert list(path.parent.iterdir()) == [path] and path.read_bytes() == original
-        print(driver, "compact" if compact else "full", f"{elapsed:.2f} ms, peak {peak} KiB", flush=True)
+        print(driver, "compact" if compact else "full", f"{elapsed:.2f} ms, peak {peak} KiB,",
+              f"{statements} statements, {selects} SELECTs, {parameters} parameter queries", flush=True)
+        assert statements >= selects >= parameters > 0
+        if compact:
+            assert parameters == (ties + 127) // 128
     # Also test the installed entry point outside the timing wrapper.
     output = subprocess.check_output([python.with_name("rattlesql-study"), path, "--compact", "--json"],
                                      cwd=path.parent, env=env, timeout=180)
@@ -127,7 +151,12 @@ def main():
         subprocess.run([python, "-I", Path(__file__).resolve(), "--seed"], cwd=root, env=env, timeout=900, check=True)
         backup = subprocess.check_output([python.with_name("rattlesql-snapshot"), "study.db"],
                                          cwd=root, env=env, text=True, timeout=60)
-        compare(root, python, Path(backup.rstrip("\n")), env)
+        path = Path(backup.rstrip("\n"))
+        original = path.read_bytes()
+        compare(root, python, path, env, 2)
+        for ties in (20, 200, 128, 129):
+            compare(root, python, tie_copy(root, path, ties), env, ties)
+        assert list(path.parent.iterdir()) == [path] and path.read_bytes() == original
 
 
 if __name__ == "__main__":

@@ -136,8 +136,8 @@ library, Python module and license notices.
 
 ## SQLAlchemy on a backup
 
-The v0.3.2 wheel registers `sqlite+rattlesql`.
-The PyPI release v0.3.1 predates this driver. SQLAlchemy stays optional.
+The [v0.3.2 wheel](https://pypi.org/project/RattleSQL/0.3.2/) registers
+`sqlite+rattlesql`. SQLAlchemy stays optional.
 In an environment with SQLAlchemy 2.1.10 and the wheel, try a
 [closed backup](../docs/cli.md#make-a-snapshot) of a database with a
 `moons` table.
@@ -170,12 +170,14 @@ private backup with SQLite in a separate process. Use the printed path
 with the native driver. Install the optional `[optuna]` extra to get
 the pinned dependencies for [rattlesql-study](../docs/applications.md#check-your-own-settings).
 Use `--list` to discover study names and `--study NAME --json` to export
-all feasible winners of one single-objective study. Use `--pareto` to
+all feasible winners of one single-objective study. With [`--compact`](../docs/applications.md#ten-thousand-trials),
+v0.3.2 loads parameters separately for each winner. Main batches up to 128 winners.
+Use `--pareto` to
 [compare two objectives](../docs/applications.md#when-is-a-larger-model-worth-it).
 
 ## Django on a backup
 
-On main, install the wheel with `[django]` for Django 6.0.11 and use
+Install `rattlesql[django]==0.3.2` for Django 6.0.11 and use
 `ENGINE = "rattlesql.django"` in a separate report process. Set `NAME`
 to an absolute path to a private, unchanging backup. Keep autocommit on.
 [Try the article example](../docs/applications.md#next-and-previous-articles)

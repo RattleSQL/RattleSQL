@@ -1,4 +1,4 @@
-"""Time only the generated, private Optuna fixtures in direct_reports.py."""
+"""Time only generated, private Optuna fixtures."""
 import json
 from pathlib import Path
 import statistics
@@ -57,19 +57,50 @@ def profile(url, case):
             "rank": measure(reads[:1]), "followups": measure(reads[1:])}
 
 
+def count_reads(native):
+    from sqlalchemy import Engine, event
+
+    if native:
+        import rattlesql
+
+    counts = dict(statements=0, selects=0, parameters=0)
+
+    @event.listens_for(Engine, "before_cursor_execute")
+    def observe(conn, cursor, sql, parameters, context, many):
+        if native:
+            assert conn.dialect.dbapi is rattlesql and isinstance(cursor, rattlesql.Cursor)
+        kind = sql.split(None, 1)[0].upper()
+        assert kind in ("PRAGMA", "SELECT") and not many
+        counts["statements"] += 1
+        counts["selects"] += kind == "SELECT"
+        counts["parameters"] += kind == "SELECT" and "trial_params" in sql.lower()
+
+    return counts
+
+
 if __name__ == "__main__":
     import runpy
 
     driver = sys.argv.pop(1)
-    if driver == "sqlite":
-        # Only this temporary, generated control can open a SQLite connection.
-        runpy.run_path(str(Path(__file__).with_name("control.py")), run_name="__main__")
-    else:
+    native = driver == "sqlite+rattlesql"
+    assert native or driver == "sqlite"
+    attempts = []
+    if native:
         def refuse_sqlite(event, args):
             if event == "sqlite3.connect":
+                attempts.append(event)
                 raise AssertionError("SQLite connection in the native export")
 
         sys.addaudithook(refuse_sqlite)
+    counts = {}
+    if sys.argv[1] == "--count":
+        sys.argv.pop(1)
+        counts = count_reads(native)
+    if native:
         runpy.run_module("rattlesql.study", run_name="__main__")
+    else:
+        # Only this temporary, generated control can open a SQLite connection.
+        runpy.run_path(str(Path(__file__).with_name("control.py")), run_name="__main__")
+    assert not attempts
     peak = next(line for line in Path("/proc/self/status").read_text().splitlines() if line.startswith("VmHWM:"))
-    print(peak.split()[1], file=sys.stderr)
+    print(peak.split()[1], *counts.values(), file=sys.stderr)

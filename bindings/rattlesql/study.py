@@ -70,7 +70,7 @@ def winners(study):
 
 
 def compact_winners(study, storage):
-    """Project scores and constraints, then ask Optuna for each winner."""
+    """Project scores and constraints, then load the winners in batches."""
     import optuna
 
     if len(study.directions) != 1:
@@ -109,17 +109,39 @@ def compact_winners(study, storage):
         raise ValueError("No feasible trials are completed yet.")
     rank = min if study.direction == optuna.study.StudyDirection.MINIMIZE else max
     score = rank(t.value for t in feasible)
-    # Let Optuna decode categorical and conditional parameters. Recheck
-    # each selected record before allowing the command to print any data.
+    return _load_winners(storage, study_id, [completed[t.number] for t in feasible if t.value == score])
+
+
+def _load_winners(storage, study_id, projected):
+    from optuna.storages._rdb.models import TrialModel
+    from optuna.trial import TrialState
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session, raiseload, selectinload
+
+    # Use the pinned Optuna 5.1 decoder for conditional and categorical
+    # parameters. RDBStorage._get_trials can fall back to loading every
+    # trial. Select only these IDs and disallow per-trial lazy reads.
+    query = select(TrialModel).where(TrialModel.study_id == study_id).options(
+        selectinload(TrialModel.params), selectinload(TrialModel.values),
+        selectinload(TrialModel.user_attributes), selectinload(TrialModel.system_attributes),
+        selectinload(TrialModel.intermediate_values), raiseload("*"),
+    )
     selected = []
-    for trial in feasible:
-        if trial.value != score:
-            continue
-        item = storage.get_trial(completed[trial.number][0])
-        if (item.state != optuna.trial.TrialState.COMPLETE or item.number != trial.number or
-                item.value != score or item.constraints != trial.constraints):
-            raise ValueError("projected score and Optuna trial disagree")
-        selected.append(item)
+    batch_size = 128
+    with Session(storage.engine) as session:
+        for start in range(0, len(projected), batch_size):
+            pending = dict(projected[start:start + batch_size])
+            for row in session.scalars(query.where(TrialModel.trial_id.in_(pending))):
+                trial = pending.pop(row.trial_id, None)
+                if trial is None or row.study_id != study_id:
+                    raise ValueError("unexpected winning trial in backup")
+                item = storage._build_frozen_trial_from_trial_model(row)
+                if (item.state != TrialState.COMPLETE or item.number != trial.number or
+                        item.value != trial.value or item.constraints != trial.constraints):
+                    raise ValueError("projected score and Optuna trial disagree")
+                selected.append(item)
+    if len(selected) != len(projected):
+        raise ValueError("missing winning trial in backup")
     return sorted(selected, key=lambda t: t.number)
 
 

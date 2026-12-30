@@ -41,6 +41,8 @@
   Preserve the platform tag and document CPU and glibc restrictions the tag cannot express.
   Preserve optional ORM modules, extras and entry points through SDK assembly and PyPI repacking.
   Check older wheels without them. Run `make optuna-report article-report` for installed driver discovery.
+  On an Optuna upgrade, check the private trial decoder and eager relationships against RDBStorage.
+  Run `make long-report` for batched reads. Count SQL only in the generated fixture, never in user reports.
 - [npm_package.py](npm_package.py) repacks the Node tarball from a [pinned SDK](release_compare.py).
   Change only its manifest and [registry README](../bindings/node/npm.md). Check the installed bytes,
   linked libraries and examples with `PYTHONPATH=examples python3 tools/npm_package.py v0.3.2 .local/npm`.

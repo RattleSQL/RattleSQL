@@ -16,27 +16,26 @@ wrong results and unconfirmed results. Tie proofs to a concrete failure and stat
 
 ## Now
 
-**M43 is active.** Can a researcher export all winning settings when a coarse metric
-produces hundreds of tied trials? The [compact report](docs/applications.md#ten-thousand-trials)
-reads each winner separately. Independent demand is unconfirmed. Prioritize a reproducible user failure.
+**M44 is active.** A worker needs to [enqueue another job](docs/transactions.md#when-the-table-leaf-is-full)
+when both table leaves are full. A two-page redistribution cannot fit job 355. This is still a
+disposable queue. Prioritize a reproducible application failure if one arrives.
 
-**Next action.** In [the long report](tools/long_report.py), vary only the number of feasible
-ties in the same 10,000-trial fixture. Start at 2, 20 and 200. Count SQL statements and measure
-the full and compact commands from the v0.3.2 wheel before changing the lookup path.
+**Next action.** Reproduce [test_both_table_leaves_full](transactions/test_index_insert.py) with
+the Python [insert helper](transactions/experimental.py). Compare the v0.3.2 preview, main and SQLite
+on the same 354-job file. Capture both table and index pages before choosing the allocation order.
 
-**Acceptance.** Keep every feasible tie in order, including conditional parameters and constraints.
-Check the producer and both drivers on unchanged backups. Bound the number of parameter queries
-with a batch or a measured fallback to the full command. Exercise the boundary on each side,
-repeat in both driver orders and report peak RSS and latency. No change to the one-winner output.
+**Acceptance.** Check the third leaf, both signed dividers, exclusive ownership, both scans and
+a subsequent SQLite insert. Test rollback and every persistence boundary, with and without a free page.
+Reject unsupported shapes before journaling. Keep the two-leaf case and its 28 KiB file unchanged.
 
 **Queue.** Move the first item up when the current task passes. If blocked, record why and take the next.
 
-1. Let a worker [enqueue another job](docs/transactions.md#when-the-table-leaf-is-full) when both
-   table leaves are full. Reproduce test_both_table_leaves_full from Python first. Compare the third
-   leaf, parent dividers, ownership and both scans after a subsequent SQLite insert and across rollback.
-2. Try the [two-query prefetch](docs/applications.md#fetch-a-page-of-tags-in-two-queries) on a filtered
+1. Try the [two-query prefetch](docs/applications.md#fetch-a-page-of-tags-in-two-queries) on a filtered
    page of tags in the opposite direction. Start with an observed refusal from the upstream suites.
    Check empty groups, stable ordering and cached access. Keep the export and restore as a control.
+2. Check whether an Optuna user can audit a study after resuming it with a changed search space.
+   Preserve typed conditional settings across the change. Compare both reports with Optuna on a backup.
+   Start with the public wheel and record any refusal or disagreement before changing the reader.
 
 ## What stays on hold
 

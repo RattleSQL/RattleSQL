@@ -92,7 +92,9 @@ The C API accepts paths and complete byte images. Column names arrive before sca
 - `make optuna-report` also checks [an older study](applications.md#can-i-read-an-older-optuna-study).
   Preserve both feasible ties and their typed parameters across Optuna versions. Keep the producer separate.
 - `make long-report` compares [10,000 trials](applications.md#ten-thousand-trials) in both driver orders.
-  Check the compact and full commands against both expected winners. Keep infeasible trials out.
+  Compare both commands with the producer at 2, 20 and 200 feasible ties. Keep infeasible trials out.
+  With 128 winners, require one parameter SELECT in compact mode. With 129, require two.
+  Check ordered trial numbers, typed settings, constraints and byte-identical backups in each run.
 - `make article-report` checks [Django's own model methods](applications.md#next-and-previous-articles)
   on the installed wheel, including both ends of the list, UTC values and escaped wildcards.
   Require native cursors, no SQLite connections or backup changes and explicit write refusals.
@@ -109,6 +111,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   Check both OR arms in test_django_get_next_previous_by and complete numbers in test_numeric_affinity_text.
 - Run `make application-shadow` before each release. Compare [three upstream suites](applications.md) with
   ordinary sqlite3. Rank native refusals separately from Python functions and investigate every difference.
+  Test the same private copy of the native library in every container. Check test_rebuild_between_suites.
 - [Node.js and TypeScript](../bindings/node/README.md) use synchronous callbacks. Keep V8 on the Node thread.
   `make bindings-node` tests a local npm install, the same SQLite fixture and the 12 transfer stops.
 - [Local upgrades](../bindings/README.md#local-upgrades) test the last integer-only drivers against the new
