@@ -119,6 +119,32 @@ impl<'a> Tokens<'a> {
         Ok(unquote(s))
     }
 
+    // Keep the original quoting until the identifier position is known.
+    // SQLite can reinterpret a keyword as a name in some positions, but
+    // WHERE NULL=2 is a comparison with NULL even on a table with a "NULL"
+    // column. A leading byte order mark is whitespace to SQLite.
+    pub fn sql_name(&mut self, expression: bool) -> Check<String> {
+        let raw = self.rest.trim_start_matches(|c: char| c.is_ascii_whitespace());
+        let name = self.name()?;
+        if raw.starts_with('"') || raw.starts_with('[') || raw.starts_with('`') { return Ok(name); }
+        let word = name.to_ascii_lowercase();
+        // Reserved in statement names. Keep valid fallback names
+        // such as KEY, INDEXED and END. CAST and RAISE start expressions.
+        if name.starts_with('\u{feff}') || matches!(word.as_str(),
+            "add" | "all" | "alter" | "and" | "as" | "autoincrement" | "between" | "case" | "check"
+            | "collate" | "commit" | "constraint" | "create" | "default" | "deferrable" | "delete"
+            | "distinct" | "drop" | "else" | "escape" | "except" | "exists" | "foreign" | "from"
+            | "group" | "having" | "in" | "index" | "insert" | "intersect" | "into" | "is" | "isnull"
+            | "join" | "limit" | "not" | "nothing" | "notnull" | "null" | "on" | "or" | "order"
+            | "primary" | "references" | "returning" | "select" | "set" | "table" | "then" | "to"
+            | "transaction" | "union" | "unique" | "update" | "using" | "values" | "when" | "where")
+            || expression && matches!(word.as_str(),
+                "cast" | "raise" | "current_date" | "current_time" | "current_timestamp") {
+            return Err("quote this identifier");
+        }
+        Ok(name)
+    }
+
     // The X prefix must touch the opening quote. An empty BLOB is a value.
     pub fn blob_literal(&mut self) -> Check<Option<Vec<u8>>> {
         let s = self.rest.trim_start_matches(|c: char| c.is_ascii_whitespace());

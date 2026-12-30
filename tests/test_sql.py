@@ -23,6 +23,25 @@ class QueryTests(DatabaseCase):
         finally:
             db.close()
 
+    def test_keyword_references(self):
+        for word in ("NULL", "CURRENT_TIME", "CURRENT_DATE", "CURRENT_TIMESTAMP", "CAST", "RAISE",
+                     "SELECT", "\ufeffNULL"):
+            with self.subTest(word=word):
+                self.create(f'CREATE TABLE t("{word}" INTEGER PRIMARY KEY, x INTEGER);'
+                            'INSERT INTO t VALUES(1,2),(2,1),(3,3)')
+                order = "SELECT x FROM t ORDER BY CASE WHEN {}=2 THEN 1 ELSE 0 END, x"
+                self.compare(f'SELECT "{word}" FROM t ORDER BY x', f'SELECT x FROM t WHERE [{word}]=2',
+                             order.format(f'`{word}`'))
+                self.cli(order.format(word), error=True)
+                if word == "NULL":
+                    self.compare("SELECT NULL FROM t", "SELECT x FROM t WHERE NULL=2")
+                else:
+                    self.cli(f"SELECT {word} FROM t", error=True)
+                    self.cli(f"SELECT x FROM t WHERE {word}=2", error=True)
+                    self.cli(f'SELECT x FROM (SELECT "{word}", x FROM t) WHERE {word}=2', error=True)
+                if word in ("CURRENT_TIME", "CURRENT_DATE", "CURRENT_TIMESTAMP", "CAST", "RAISE"):
+                    self.compare(f"SELECT t.{word} FROM t ORDER BY x", order.format(f"t.{word}"))
+
     def test_recursive_series(self):
         self.create("CREATE TABLE t(id INTEGER)")
         # Turso recursive-cte.sqltest: optional keyword and large linear count.

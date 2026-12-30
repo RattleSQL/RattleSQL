@@ -6,6 +6,8 @@
   Bind SELECT outputs before exposing their labels to filters. For WHERE, GROUP BY and HAVING, source
   names win and an ambiguous source stays ambiguous. ORDER BY prefers the first matching output.
   Check both rules with duplicate labels and hidden rowids in `tests/test_predicates.py`.
+  Use Tokens::sql_name(true) for the first component of a column reference. SQLite treats
+  CURRENT_TIME as a clock expression and t.CURRENT_TIME as a field. Check test_keyword_references.
   Bind each ORDER BY CASE guard to the same input slot. Evaluate on the final row, including an
   outer join's NULL padding. A selected NULL ends the search. Check test_case_sort_key and test_best_trial.
   Parse NULL placement separately from ASC or DESC. Count bare NULL toward the term limit and skip

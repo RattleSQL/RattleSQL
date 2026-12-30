@@ -63,13 +63,13 @@ pub struct Reference {
 
 fn reference(t: &mut Tokens<'_>, star: bool) -> Check<Reference> {
     if star && t.eat("*") { return Ok(Reference { owner: None, column: None }); }
-    let first = t.name()?;
+    let first = t.sql_name(true)?;
     if !t.eat(".") { return Ok(Reference { owner: None, column: Some(first) }); }
     if star && t.eat("*") { return Ok(Reference { owner: Some(first), column: None }); }
-    let second = t.name()?;
+    let second = t.sql_name(false)?;
     if !t.eat(".") { return Ok(Reference { owner: Some(first), column: Some(second) }); }
     if !first.eq_ignore_ascii_case("main") { return Err("unknown database"); }
-    Ok(Reference { owner: Some(second), column: Some(t.name()?) })
+    Ok(Reference { owner: Some(second), column: Some(t.sql_name(false)?) })
 }
 
 struct Label {
@@ -250,7 +250,7 @@ fn join_keys(t: &mut Tokens<'_>, table: &Table, scope: &mut Scope, split: usize,
             t.expect("(")?;
             loop {
                 if names.len() == MAX_TERMS { return Err(PrepareError::Sql("too many USING columns")); }
-                names.push(t.name()?);
+                names.push(t.sql_name(false)?);
                 if !t.eat(",") { break; }
             }
             t.expect(")")?;
@@ -366,7 +366,7 @@ fn joined(t: &mut Tokens<'_>, schema: &[Row], table: &mut Table,
             let token = clause.next()?;
             let mut word = Tokens { rest: token };
             if !qualified && !clause.rest.trim_start().starts_with('.') {
-                if let Ok(name) = word.name() {
+                if let Ok(name) = word.sql_name(false) {
                     for j in links[i].end..table.cols.len() {
                         if !names.merged.contains(&j) && name.eq_ignore_ascii_case(&table.cols[j].name) {
                             return Err(PrepareError::Sql("qualify earlier ON names shared with later tables"));
@@ -381,7 +381,7 @@ fn joined(t: &mut Tokens<'_>, schema: &[Row], table: &mut Table,
 }
 
 pub fn table_input(t: &mut Tokens<'_>, schema: &[Row]) -> Prepared<Input> {
-    let name = t.name()?;
+    let name = t.sql_name(false)?;
     let (root, ddl) = crate::find_table(schema, &name)?;
     let left = match alias(t, true)? { Some(label) => label, None => name.to_string() };
     Ok(Input { name, left, root, table: columns(ddl)?, result: false })
@@ -444,7 +444,7 @@ pub fn alias(t: &mut Tokens<'_>, implicit: bool) -> Check<Option<String>> {
                 return Ok(None);
             }
         }
-        if let Ok(alias) = t.name() { return Ok(Some(alias)); }
+        if let Ok(alias) = t.sql_name(false) { return Ok(Some(alias)); }
         t.rest = saved;
     }
     if explicit { return Err("expected alias"); }
@@ -489,7 +489,7 @@ fn index_hint(t: &mut Tokens<'_>) -> Check<Option<Indexed>> {
         Some(Indexed::NotIndexed)
     } else if t.eat("indexed") {
         t.expect("by")?;
-        Some(Indexed::IndexedBy(t.name()?))
+        Some(Indexed::IndexedBy(t.sql_name(false)?))
     } else { None };
     Ok(hint)
 }
@@ -1868,7 +1868,7 @@ struct WindowKeys {
 // delimiters. Validate as an identifier but preserve the raw spelling.
 fn window_name(t: &mut Tokens<'_>) -> Check<String> {
     let start = t.rest.trim_start();
-    t.name()?;
+    t.sql_name(false)?;
     Ok(start[..start.len()-t.rest.len()].to_string())
 }
 
@@ -1941,7 +1941,7 @@ fn window_frame(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pr
 // can precede FROM, so bind the column default once the input is known.
 pub fn sort_direction(t: &mut Tokens<'_>, partition: bool) -> Check<Direction> {
     let collation = if t.eat("collate") {
-        Some(Collation::named(&t.name()?).ok_or("unknown ordering collation")?)
+        Some(Collation::named(&t.sql_name(false)?).ok_or("unknown ordering collation")?)
     } else { None };
     let mut dir = if partition { ASC } else { direction(t)? };
     if let Some(mode) = collation {
@@ -3127,7 +3127,7 @@ fn label_key(key: &Reference, table: &Table, visible: &Scope) -> Check<usize> {
 fn label_alias(t: &mut Tokens<'_>, table: &Table, visible: &Scope,
                transforms: &[(usize, Transform)]) -> Option<usize> {
     let mut probe = Tokens { rest: t.rest };
-    let name = probe.name().ok()?;
+    let name = probe.sql_name(true).ok()?;
     let i = visible.fallback(table, &name)?.output;
     if !transforms.iter().any(|(slot, op)| *slot == i && matches!(op, Transform::Concat(..))) { return None; }
     t.rest = probe.rest;
@@ -4294,7 +4294,7 @@ fn exists_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Sco
         }
     }
     t.expect("from")?;
-    let name = t.name()?;
+    let name = t.sql_name(false)?;
     let (right, ddl) = crate::find_table(schema, &name)?;
     let table = columns(ddl)?;
     if table.leading.is_some() { return Err(PrepareError::Sql("expected rowid table in EXISTS")); }
@@ -4373,7 +4373,7 @@ fn in_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Scope,
     if t.eat("null") { return Err(PrepareError::Sql("expected a column in IN subquery")); }
     let output = reference(t, false)?;
     t.expect("from")?;
-    let name = t.name()?;
+    let name = t.sql_name(false)?;
     let (right, ddl) = crate::find_table(schema, &name)?;
     let table = columns(ddl)?;
     if table.leading.is_some() { return Err(PrepareError::Sql("expected rowid table in IN subquery")); }
@@ -4687,8 +4687,8 @@ pub fn compound<'a>(query: &'a str, params: &[Cell<'_>]) -> Prepared<Option<Comp
                                     ResultKey::Name(left.owner, left.column.ok_or("missing left operand")?, Some(op))
                                 } else {
                                     let mut op = unary_function(&mut tail);
-                                    let first = tail.name()?;
-                                    let (owner, name) = if tail.eat(".") { (Some(first), tail.name()?) }
+                                    let first = tail.sql_name(true)?;
+                                    let (owner, name) = if tail.eat(".") { (Some(first), tail.sql_name(false)?) }
                                         else { (None, first) };
                                     if let Some(calc) = &mut op {
                                         function_modifier(calc, &mut tail, params, &mut next)?;
@@ -4817,17 +4817,17 @@ pub(crate) fn rows_plan(rows: Rows, column_names: Vec<String>, bounds: Bounds) -
 // Only reachable at the statement boundary. PRAGMAs cannot be set arms
 // or become a source inside an otherwise supported SELECT.
 pub(crate) fn metadata(schema: &[Row], t: &mut Tokens<'_>, count: usize) -> Prepared<Plan> {
-    let mut command = t.name()?;
+    let mut command = t.sql_name(false)?;
     if t.eat(".") {
         if !command.eq_ignore_ascii_case("main") { return Err(PrepareError::Sql("expected main database")); }
-        command = t.name()?;
+        command = t.sql_name(false)?;
     }
     let extended = command.eq_ignore_ascii_case("table_xinfo");
     if !extended && !command.eq_ignore_ascii_case("table_info") {
         return Err(PrepareError::Sql("unsupported PRAGMA"));
     }
     t.expect("(")?;
-    let name = if t.rest.trim_start().starts_with('\'') { t.literal()? } else { t.name()? };
+    let name = if t.rest.trim_start().starts_with('\'') { t.literal()? } else { t.sql_name(false)? };
     t.expect(")")?;
     end_read(t, 0, count)?;
     if name.eq_ignore_ascii_case("sqlite_temp_schema") || name.eq_ignore_ascii_case("sqlite_temp_master") {
@@ -5052,10 +5052,10 @@ pub fn parse(schema: &[Row], query: &str, params: &[Cell<'_>], mut target: Targe
     }
     let projected = projections(&mut t, params, &mut next, false)?;
     t.expect("from")?;
-    let mut name = t.name()?;
+    let mut name = t.sql_name(false)?;
     if t.eat(".") {
         if !name.eq_ignore_ascii_case("main") { return Err(PrepareError::Sql("unknown database")); }
-        name = t.name()?;
+        name = t.sql_name(false)?;
     }
     let left = match alias(&mut t, true)? { Some(a) => a, None => name.to_string() };
     let (root, ddl) = crate::find_table(schema, &name)?;
