@@ -26,12 +26,14 @@ SUITES = {
 RESULT = "RATTLESQL_RESULT "
 
 
-def inputs(name, cache, folder):
+def inputs(lock, cache, folder, *, only=()):
     # Expose exactly the verified files, even if a previous run used other pins.
     cache.mkdir(parents=True, exist_ok=True)
-    for line in Path(__file__).with_name(name + "-shadow.lock").read_text().splitlines():
+    for line in Path(__file__).with_name(lock).read_text().splitlines():
         digest, location = line.split()
         path = cache / Path(location).name
+        if only and not path.name.startswith(only):
+            continue
         if path.exists():
             data = path.read_bytes()
         else:
@@ -234,7 +236,7 @@ def run(name):
     print("RattleSQL library", digest, *SUITES[name], flush=True)
     cache = ROOT / ".local" / (name + "-shadow")
     with TemporaryDirectory(dir=ROOT / ".local") as tmp:
-        inputs(name, cache, Path(tmp))
+        inputs(name + "-shadow.lock", cache, Path(tmp))
         control = container(name, library, Path(tmp), "sqlite")
         experiment = container(name, library, Path(tmp), "shadow")
     print("Python", experiment["python"], "SQLite", experiment["sqlite"])

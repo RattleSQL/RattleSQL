@@ -134,6 +134,37 @@ on CPython 3.10 through 3.14. Set `RATTLESQL_PYTHON` to an absolute path
 to test another interpreter. The wheel includes the C header, shared
 library, Python module and license notices.
 
+## SQLAlchemy on a backup
+
+The [development wheel](#local-wheel) registers `sqlite+rattlesql`.
+The PyPI release v0.3.1 predates this driver. SQLAlchemy stays optional.
+In an environment with SQLAlchemy 2.1.10 and the wheel, try a
+[closed backup](../docs/cli.md#make-a-snapshot) of a database with a
+`moons` table.
+
+```python
+from sqlalchemy import create_engine, text
+
+engine = create_engine("sqlite+rattlesql:///snapshot.db")
+with engine.connect() as db:
+    print(db.execute(text("SELECT name FROM moons WHERE id = :id"), {"id": 128}).one())
+engine.dispose()
+```
+
+Use three slashes for a relative path or four before an absolute Linux
+path. Keep the file and directory unchanged from the first call through
+the last fetch. The driver reopens the file per statement and closes
+the connection when the session releases it. Commit and rollback end
+read scopes. They provide no transaction isolation. Writes, migrations,
+in-memory databases, URL options and `executemany` are unsupported.
+The dialect compiles named SQLAlchemy binds to positional arguments.
+For raw SQL use question marks and a tuple. The native adapter rejects a
+mapping to avoid binding its keys as values.
+
+[Optuna and order reports](../docs/applications.md#can-optuna-find-the-best-trial-on-a-backup)
+exercise the driver with SQLite connections blocked in the candidate process.
+Use the original SQLite URL to resume normal work.
+
 ## Upgrading the preview
 
 Run `make preview-upgrade` on Linux x86-64. The test downloads the
@@ -549,6 +580,32 @@ inapplicable. This is a diagnostic for trusted inputs.
 
 Run `make bindings-test bindings-wheel` for cursor behavior, live WAL changes,
 uncommitted writes and [the installed import](../tools/python_wheel.py). See [SQLAlchemy, Django and Wagtail](../docs/applications.md).
+
+### Which operation failed?
+
+On main, give a task a local variable and label the operations you want
+to compare. Use [shadow mode](#shadow-mode) for the connection.
+
+```python
+import rattlesql.shadow as shadow
+
+with shadow.task() as report:
+    with report.operation("lookup"):
+        db = shadow.connect("snapshot.db")
+        try:
+            db.execute("SELECT name FROM moons WHERE id = ?", (128,)).fetchall()
+        finally:
+            db.close()
+print(report.report())
+```
+
+The report groups attempted SELECT comparisons across shadow connections
+by `setup`, `lookup`, `load`, `rank`, `aggregate` or `other` (default).
+It contains counts and fixed reason codes. It omits query shapes,
+identifiers and data. The innermost scope at execution gets the outcome,
+even when rows are fetched later. Drain cursors before interpreting
+`incomplete`. A failed SQLite statement or an unobserved query is absent.
+SQLite still serves every result. [Try the Optuna check](../tools/optuna_report.py).
 
 ## Python cursors
 

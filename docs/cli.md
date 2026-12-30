@@ -132,6 +132,14 @@ applying OFFSET and LIMIT. In ascending order,
 NULLs come first, then numbers, TEXT and BLOBs. DESC reverses that order.
 Use a unique final key to break ties.
 
+On main, ordinary ungrouped reads can rank one input column with
+`ORDER BY CASE WHEN state = ? THEN ? ELSE ? END, id`. Each of up to
+64 conditions must test the same column. The first true condition wins,
+even when its rank is NULL. Use numeric or NULL ranks. An omitted ELSE
+yields NULL. The column can come from a join and need not appear in
+the output. [Optuna](applications.md#can-optuna-find-the-best-trial-on-a-backup)
+uses this to rank infinities before comparing the stored scores.
+
 On main, ORDER BY inherits BINARY, NOCASE or RTRIM from a source column, including
 through an alias or output position. Calculated results default to BINARY.
 Override individual keys before ASC or DESC. For example, [compare](dialect.md#sorting-names)

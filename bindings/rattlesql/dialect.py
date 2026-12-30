@@ -40,7 +40,9 @@ class RattleSQLDialect(SQLiteDialect):
         if (not path or path == ":memory:" or path.startswith("file:") or url.query
                 or any(v is not None for v in (url.host, url.port, url.username, url.password))):
             raise exc.ArgumentError("use sqlite+rattlesql:///path/to/closed.db without URL options")
-        return [os.path.abspath(path)], {}
+        # Preserve symlink/.. traversal. Lexical normalization can open a
+        # different database before the native sidecar checks even run.
+        return [os.path.join(os.getcwd(), path)], {}
 
     def get_isolation_level_values(self, dbapi_connection):
         return ["AUTOCOMMIT"]

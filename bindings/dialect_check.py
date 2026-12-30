@@ -68,10 +68,21 @@ def check(path, original):
         assert connection.execute(REPORT, {"state": "COMPLETE"}).one() == (2, 0.1)
     engine.dispose()
     assert path.read_bytes() == original and list(path.parent.iterdir()) == [path]
+    # The OS resolves a symlink before "..". Normalizing the string can
+    # select a different study with different journal files.
+    (path.parent / "nested").mkdir()
+    link = path.parent.parent / "link"
+    link.symlink_to(path.parent / "nested")
+    indirect = sa.create_engine(prefix + "/" + str(link / ".." / path.name))
+    with indirect.connect() as connection:
+        assert connection.execute(REPORT, {"state": "COMPLETE"}).one() == (2, 0.1)
+    indirect.dispose()
     assert "sqlite3" not in sys.modules and "rattlesql.shadow" not in sys.modules
 
 
 if __name__ == "__main__":
     with TemporaryDirectory() as tmp:
-        check(Path(tmp) / "copy.db", Path(sys.argv[1]).read_bytes())
+        folder = Path(tmp) / "real"
+        folder.mkdir()
+        check(folder / "copy.db", Path(sys.argv[1]).read_bytes())
     print("Read-only SQLAlchemy report, session cleanup and snapshot refusals passed")

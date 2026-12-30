@@ -10,8 +10,11 @@ outside RattleSQL packages.
 
 * SQLAlchemy's [DB-API switch](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/bindings/python/turso/sqlalchemy/dialect.py#L102-L106)
   and [import check](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/bindings/python/tests/test_sqlalchemy.py#L57-L63)
-  illustrate where to substitute a driver. Our [runner](../../tools/application_shadow.py) changes only the
-  backend import in an offline copy to preserve SQLite's behavior. The upstream test suites come from PyPI.
+  illustrate where to substitute a driver. The [read-only dialect](../../bindings/rattlesql/dialect.py)
+  uses SQLAlchemy's SQLite compiler offline. RattleSQL has no SQLite version, function registration or
+  write transaction. The [driver test](../../bindings/dialect_check.py) verifies the selected DB-API.
+  Separately, the [shadow runner](../../tools/application_shadow.py) changes the backend import on a
+  private copy. The upstream test suites come from PyPI.
 * Turso binds the [first source](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/expand.rs#L139-L170)
   before the [remaining joins](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/expand.rs#L202-L235).
   Its [subqueries](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/expand.rs#L1156-L1230) have their own scope.
