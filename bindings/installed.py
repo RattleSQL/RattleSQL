@@ -20,9 +20,10 @@ if (package / "dialect.py").is_file():
 if (package / "study.py").is_file():
     point, = dist.entry_points.select(group="console_scripts", name="rattlesql-study")
     assert point.value == "rattlesql.study:main" and callable(point.load())
-    assert dist.metadata["Provides-Extra"] == "optuna"
-    assert len(dist.requires) == 2 and all("extra ==" in requirement for requirement in dist.requires)
-    assert "optuna" not in sys.modules and "sqlalchemy" not in sys.modules
+    django = (package / "django/base.py").is_file()
+    assert set(dist.metadata.get_all("Provides-Extra")) == ({"optuna", "django"} if django else {"optuna"})
+    assert len(dist.requires) == (3 if django else 2) and all("extra ==" in req for req in dist.requires)
+    assert not {"django", "optuna", "sqlalchemy"} & sys.modules.keys()
 files = {str(path) for path in dist.files}
 for name in ("LICENSE", "LICENSE-APACHE", "third_party/turso/LICENSE.md", "third_party/runtime/rattle/NOTICE"):
     assert any(path.endswith(".dist-info/licenses/" + name) for path in files)

@@ -10,9 +10,20 @@ import tarfile
 from tempfile import TemporaryDirectory
 
 
-def install(root, wheel, orders, *, digits=False):
+def install(root, wheel, orders, *, digits=False, articles=False):
     from application_shadow import inputs
     from package import ROOT
+
+    shutil.copyfile(ROOT / "tools/direct_reports.py", root / "direct_reports.py")
+    if articles:
+        from article_report import install as install_models
+        cache = ROOT / ".local/django-shadow"
+        inputs("django-shadow.lock", cache, root)
+        inputs("django-report.lock", cache, root)
+        install_models(root)
+        for module in ("article_report.py", "django_check.py"):
+            shutil.copyfile(ROOT / "tools" / module, root / module)
+        return environment(root, f"{wheel}[django]")
 
     # Reuse the shadow suite's source and shared runtime pins. Only the order
     # test imports the upstream example. Neither run modifies SQLAlchemy.
@@ -28,12 +39,6 @@ def install(root, wheel, orders, *, digits=False):
     if digits:
         inputs("optuna-digits.lock", ROOT / ".local/optuna-digits", root)
         shutil.copyfile(ROOT / "tools/digits_report.py", root / "digits_report.py")
-    packages = sorted(root.glob("*.whl"))
-    env = root / "venv"
-    subprocess.run([sys.executable, "-I", "-m", "venv", "--without-pip", env], cwd=root, check=True)
-    subprocess.run([sys.executable, "-m", "pip", "--isolated", "--disable-pip-version-check", "--python", env,
-                    "install", "-q", "--no-index", "--no-cache-dir", "--no-compile",
-                    str(wheel) if orders else f"{wheel}[optuna]", *packages], cwd=root, check=True)
     if not orders:
         shutil.copyfile(ROOT / "tools/report_cost.py", root / "report_cost.py")
         # Same source as the wheel, also usable by the SQLite control
@@ -47,8 +52,18 @@ def install(root, wheel, orders, *, digits=False):
             raise RuntimeError("expected a single driver URL in the report")
         (root / "control.py").write_bytes(source.replace(b"sqlite+rattlesql:///", b"sqlite:///"))
         shutil.copyfile(ROOT / "examples/best_trial.py", root / "example.py")
-    for name in ("direct_reports", "order_report" if orders else "optuna_report"):
-        shutil.copyfile(ROOT / f"tools/{name}.py", root / f"{name}.py")
+    name = "order_report.py" if orders else "optuna_report.py"
+    shutil.copyfile(ROOT / "tools" / name, root / name)
+    return environment(root, str(wheel) if orders else f"{wheel}[optuna]")
+
+
+def environment(root, requirement):
+    packages = sorted(root.glob("*.whl"))
+    env = root / "venv"
+    subprocess.run([sys.executable, "-I", "-m", "venv", "--without-pip", env], cwd=root, check=True)
+    subprocess.run([sys.executable, "-m", "pip", "--isolated", "--disable-pip-version-check", "--python", env,
+                    "install", "-q", "--no-index", "--no-cache-dir", "--no-compile",
+                    requirement, *packages], cwd=root, check=True)
     return env / "bin/python"
 
 
@@ -66,6 +81,18 @@ def worker(case, driver, samples):
     if native:
         sys.addaudithook(guard)
     sys.path.insert(0, str(Path(__file__).parent))
+    if case == "articles":
+        import article_report
+        if driver == "seed":
+            article_report.seed()
+            return
+        result = article_report.read(driver)
+        if native:
+            from django_check import check
+            check(Path("articles.db").resolve())
+        assert not attempts and "rattlesql.shadow" not in sys.modules
+        print(json.dumps(dict(result=result, statements=result["reads"])))
+        return
     if case == "digits":
         import digits_report as report
     elif case == "orders":
@@ -139,7 +166,7 @@ def check(root, python, case, samples, *, record=False):
     source = root / case
     source.mkdir()
     subprocess.run([python, "-I", script, "--worker", case, "seed", "0"], cwd=source, env=env, check=True, timeout=180)
-    name = "orders.db" if case == "orders" else "study.db"
+    name = {"articles": "articles.db", "orders": "orders.db"}.get(case, "study.db")
     # Run the same backup command documented for a user's own database.
     backup = Path(subprocess.check_output([sys.executable, "-I", ROOT / "examples/snapshot.py", source / name],
                                          cwd=root, text=True, env=env).strip())
@@ -262,6 +289,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--bench", action="store_true", help="measure whole commands and repeated reads in both orders")
     mode.add_argument("--orders", action="store_true", help="run the upstream SQLAlchemy order example")
+    mode.add_argument("--articles", action="store_true", help="navigate articles with Django's model API")
     mode.add_argument("--digits", action="store_true", help="train, select and rebuild a digits classifier")
     parser.add_argument("--record", action="store_true", help="refresh the verified digits results for the site")
     args = parser.parse_args()
@@ -275,7 +303,7 @@ def main():
     print(wheel.name, sha256(wheel.read_bytes()).hexdigest(), flush=True)
     with TemporaryDirectory(prefix="rattlesql-report-") as tmp:
         root = Path(tmp)
-        python = install(root, wheel, args.orders, digits=args.digits)
+        python = install(root, wheel, args.orders, digits=args.digits, articles=args.articles)
         cases = ["minimum", "maximum", "incomplete", "empty", "negative", "positive", "tied", "named"]
         if args.bench:
             cases = ["minimum", "large"]
@@ -283,6 +311,8 @@ def main():
             cases = ["orders"]
         if args.digits:
             cases = ["digits"]
+        if args.articles:
+            cases = ["articles"]
         for case in cases:
             check(root, python, case, 40 if args.bench else 0, record=args.record)
 

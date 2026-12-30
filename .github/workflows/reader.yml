@@ -46,7 +46,7 @@ jobs:
       - name: Exercise the separate, unproved C and Python adapters
         if: github.event_name == 'workflow_dispatch'
         run: |
-          make bindings-test bindings-kit bindings-wheel optuna-report digits-report order-report
+          make bindings-test bindings-kit bindings-wheel optuna-report digits-report order-report article-report
       - name: Round-trip new files through SQLite and the checked reader
         if: github.event_name == 'workflow_dispatch'
         run: RATTLESQL_BIN=bazel-bin/rattlesql make writer-test
