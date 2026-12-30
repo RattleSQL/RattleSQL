@@ -23,17 +23,43 @@ fn integer(t: &mut Tokens<'_>) -> Check<i64> {
     text.parse::<i64>().map_err(|_| "integer out of range")
 }
 
+// Keep the original quoting until the identifier position is known.
+// SQLite can reinterpret a keyword as a name in some positions, but
+// WHERE NULL=2 is a comparison with NULL even on a table with a "NULL"
+// column. A leading byte order mark is whitespace to SQLite.
+fn write_name(t: &mut Tokens<'_>, predicate: bool) -> Check<String> {
+    let raw = t.rest.trim_start_matches(|c: char| c.is_ascii_whitespace());
+    let name = t.name()?;
+    if raw.starts_with('"') || raw.starts_with('[') || raw.starts_with('`') { return Ok(name); }
+    let word = name.to_ascii_lowercase();
+    // Reserved in all three statements. Keep valid fallback names
+    // such as KEY, INDEXED and END. CAST and RAISE start expressions.
+    if name.starts_with('\u{feff}') || matches!(word.as_str(),
+        "add" | "all" | "alter" | "and" | "as" | "autoincrement" | "between" | "case" | "check"
+        | "collate" | "commit" | "constraint" | "create" | "default" | "deferrable" | "delete"
+        | "distinct" | "drop" | "else" | "escape" | "except" | "exists" | "foreign" | "from"
+        | "group" | "having" | "in" | "index" | "insert" | "intersect" | "into" | "is" | "isnull"
+        | "join" | "limit" | "not" | "nothing" | "notnull" | "null" | "on" | "or" | "order"
+        | "primary" | "references" | "returning" | "select" | "set" | "table" | "then" | "to"
+        | "transaction" | "union" | "unique" | "update" | "using" | "values" | "when" | "where")
+        || predicate && matches!(word.as_str(),
+            "cast" | "raise" | "current_date" | "current_time" | "current_timestamp") {
+        return Err("quote this identifier in a write statement");
+    }
+    Ok(name)
+}
+
 fn parse(query: &str) -> Check<Request> {
     let mut t = Tokens { rest: query };
     t.expect("update")?;
-    let table = t.name()?;
+    let table = write_name(&mut t, false)?;
     t.expect("set")?;
-    let column = t.name()?;
+    let column = write_name(&mut t, false)?;
     t.expect("=")?;
     let quoted = t.rest.trim_start_matches(|c: char| c.is_ascii_whitespace()).starts_with('\'');
     let value = if quoted { Value::Text(t.literal()?) } else { Value::Integer(integer(&mut t)?) };
     t.expect("where")?;
-    let key = t.name()?;
+    let key = write_name(&mut t, true)?;
     t.expect("=")?;
     let id = integer(&mut t)?;
     t.end()?;
@@ -708,7 +734,7 @@ impl Database {
         let mut t = Tokens { rest: query };
         t.expect("insert")?;
         t.expect("into")?;
-        let table = t.name()?;
+        let table = write_name(&mut t, false)?;
         if table.to_ascii_lowercase().starts_with("sqlite_") { return Err("cannot change a system table"); }
         let (root, ddl) = find_table(&self.schema, &table)?;
         let layout = schema::columns(ddl)?;
@@ -719,9 +745,9 @@ impl Database {
             return Err("unsupported INSERT constraint");
         }
         if t.eat("(") {
-            if !t.name()?.eq_ignore_ascii_case(&key.name) { return Err(bad); }
+            if !write_name(&mut t, false)?.eq_ignore_ascii_case(&key.name) { return Err(bad); }
             t.expect(",")?;
-            if !t.name()?.eq_ignore_ascii_case(&col.name) { return Err(bad); }
+            if !write_name(&mut t, false)?.eq_ignore_ascii_case(&col.name) { return Err(bad); }
             t.expect(")")?;
         }
         t.expect("values")?;
@@ -762,7 +788,7 @@ impl Database {
         let mut t = Tokens { rest: query };
         t.expect("delete")?;
         t.expect("from")?;
-        let table = t.name()?;
+        let table = write_name(&mut t, false)?;
         if self.schema.len() != 2 || table.to_ascii_lowercase().starts_with("sqlite_") { return Err(bad); }
         let (root, ddl) = find_table(&self.schema, &table)?;
         if root < 2 { return Err(bad); }
@@ -774,15 +800,15 @@ impl Database {
         let mut def = Tokens { rest: ddl };
         def.expect("create")?;
         def.expect("table")?;
-        if !def.name()?.eq_ignore_ascii_case(&table) { return Err(bad); }
+        if !write_name(&mut def, false)?.eq_ignore_ascii_case(&table) { return Err(bad); }
         def.expect("(")?;
-        let key = def.name()?;
+        let key = write_name(&mut def, false)?;
         def.expect("integer")?;
         def.expect("primary")?;
         def.expect("key")?;
         def.eat("asc");
         def.expect(",")?;
-        let col = def.name()?;
+        let col = write_name(&mut def, false)?;
         if col.eq_ignore_ascii_case(&key) { return Err(bad); }
         if !def.eat("int") { def.expect("integer")?; }
         if def.eat("not") { def.expect("null")?; }
@@ -790,7 +816,7 @@ impl Database {
         def.eat("strict");
         def.end()?;
         t.expect("where")?;
-        if !t.name()?.eq_ignore_ascii_case(&key) { return Err("DELETE needs the declared primary key"); }
+        if !write_name(&mut t, true)?.eq_ignore_ascii_case(&key) { return Err("DELETE needs the declared primary key"); }
         t.expect("=")?;
         let id = integer(&mut t)?;
         t.end()?;
