@@ -166,10 +166,17 @@ Expect `28672 28672 [(186,)]`. The preview accepts one explicit signed
 integer rowid and one integer value in that order, with an optional
 column list in the same order. Use a two-column table with an INTEGER
 PRIMARY KEY and one ordinary BINARY index on the other column, which
-must have integer affinity. Existing keys must be integers. The new
-row must fit its table leaf. Leave auto-vacuum off. Triggers, CHECK,
+must have integer affinity. Existing keys must be integers.
+Leave auto-vacuum off. Triggers, CHECK,
 REFERENCES, AUTOINCREMENT, additional indexes, unique indexes and
 partial indexes can prevent an insert. A repeated rowid is an error.
+
+**Try a full table leaf on main.** Build the preview from this checkout and
+repeat the example from the start with `VALUES({base-1},{base})`.
+The v0.3.2 archive refuses this insert. On main, page 3 can share its
+rows with page 4 while the index grows. The result is still 186 rows
+in 28 KiB. This requires exactly two table leaves with enough space
+between them. See [the recovery test](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#when-the-table-leaf-is-full).
 
 ## What can change
 

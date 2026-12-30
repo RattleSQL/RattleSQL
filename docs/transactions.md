@@ -70,9 +70,9 @@ SQLite created and relies on SQLite for recovery. The released CLI and bindings 
 | Can each engine undo the other’s writes? | [Kill SQLite](#kill-sqlite-instead) and [interrupt recovery](#a-second-crash-during-recovery) |
 | Can we edit a file that SQLite made? | [Changing the length of a note](#changing-a-file-that-sqlite-made) |
 | Do old and new transactions mix? | [51,200 restarts](#100-seeds) and [alternating commits](#taking-turns-with-sqlite) |
-| Does an error mean rollback? | [1,054 syscall failures](#failed-system-calls) and [the lost reply](#the-lost-reply) |
+| Does an error mean rollback? | [1,172 syscall failures](#failed-system-calls) and [the lost reply](#the-lost-reply) |
 | Can a valid file lose data? | [Missing page](#the-missing-page) and [short writes](#short-writes) |
-| What does the proof assume? | [Byte model](#what-the-checker-establishes) and [9,786 simulated power cuts](#power-loss-model) |
+| What does the proof assume? | [Byte model](#what-the-checker-establishes) and [12,538 simulated power cuts](#power-loss-model) |
 | Is the order of writes and syncs right? | [Proof for any commit](#any-commit-any-power-cut) |
 
 The [full check](https://github.com/RattleSQL/RattleSQL/actions/runs/50586103209)
@@ -250,6 +250,10 @@ a different call trips or execution proceeds past the fault.
 | Undo the reuse and truncate | 11 | 11 | 7 | 0 |
 | INSERT appending two pages | 18 | 18 | 13 | 1 |
 | Undo and remove both appended pages | 10 | 10 | 6 | 0 |
+| Balance the table and reuse two index pages | 21 | 21 | 16 | 1 |
+| Restore all eight pages | 14 | 14 | 10 | 0 |
+| Balance the table and append two index pages | 20 | 20 | 15 | 1 |
+| Restore five pages and truncate | 12 | 12 | 8 | 0 |
 | DELETE the middle job | 16 | 16 | 11 | 1 |
 | Undo the middle DELETE | 9 | 9 | 5 | 0 |
 | DELETE the last job | 16 | 16 | 11 | 1 |
@@ -270,10 +274,12 @@ move, three-leaf redistribution, append, trunk reuse and merge each
 restored the original in 32 of 34 cases. The collapse restored 30 of 32.
 A separate donor and a free leaf each restored 34 of 36. Rotating five leaves
 and repairing one pair before a distant split each restored 36 of 38.
-Each of the three INSERT layouts that split the index restored 30 of 32.
+Each of the three INSERT layouts where only the index needs room restored
+30 of 32. When both table leaves change, reusing two listed pages
+restored 36 of 38. Appending both children restored 34 of 36.
 Removing the middle job, deleting the last job and refilling the queue
 each restored 26 of 28. Only EIO and ENOSPC on the final directory sync
-left the new bytes. All 264 interruptions during explicit undo of these
+left the new bytes. All 308 interruptions during explicit undo of these
 edits recovered the old file, including its length when truncation failed. Each published journal
 had the expected old pages and original length. In-memory replay
 before recovery also restored the original file.
@@ -320,9 +326,9 @@ during rollback. The model allows any intermediate page-aligned length,
 including six pages. Data on newly exposed pages can persist independently
 of that length. An unwritten extension reads as zeros.
 
-SQLite 3.53.1 recovered the expected bytes in **9,786 cases** across nineteen
+SQLite 3.53.1 recovered the expected bytes in **12,538 cases** across twenty-one
 workloads. RattleSQL also recovered files for the first five (898 cases).
-Only SQLite recovered files on disk for the eight UPDATE, four INSERT and two DELETE workloads below.
+Only SQLite recovered files on disk for the eight UPDATE, six INSERT and two DELETE workloads below.
 Counts include rollback. The same disk image can occur at several boundaries.
 
 | Workload | Boundaries | Cases | Distinct images |
@@ -343,16 +349,18 @@ Counts include rollback. The same disk image can occur at several boundaries.
 | [INSERT reusing both children](#adding-job-186) | 24 | 272 | 163 |
 | [INSERT reusing one child](#adding-job-186) | 24 | 224 | 115 |
 | [INSERT appending both children](#adding-job-186) | 23 | 184 | 91 |
+| [INSERT balancing the table and reusing pages](#when-the-table-leaf-is-full) | 30 | 2,064 | 1,283 |
+| [INSERT balancing the table and appending pages](#when-the-table-leaf-is-full) | 27 | 688 | 355 |
 | [DELETE the middle job](#removing-the-middle-job) | 20 | 80 | 43 |
 | [DELETE the last job](#draining-and-refilling-a-queue) | 20 | 80 | 43 |
 | [INSERT into the empty queue](#draining-and-refilling-a-queue) | 20 | 80 | 43 |
 
-For each of these fourteen edits, SQLite kept the commit in two cases and restored the
+For each of these sixteen edits, SQLite kept the commit in two cases and restored the
 original bytes in every other case. We checked both scans, integrity and
 file length each time. With a published journal, RattleSQL independently
-replayed the bytes in memory. All 4,560 replays matched the original,
+replayed the bytes in memory. All 6,136 replays matched the original,
 including the unused bytes at the end of each old freelist page. Of
-those replays, 1,028 came from each eight-write edit, 456 from the four INSERTs
+those replays, 1,028 came from each eight-write edit, 2,032 from the six INSERTs
 and 72 from the two DELETEs.
 
 In the negative control, deleting the journal without first syncing the
@@ -370,7 +378,7 @@ The checked reader and SQLite 3.53.1 both read 30 and 30. SQLite reports
 [test transcript](../transactions/test_transfer_bytes.py) skips calls.
 
 Run `make crash-verify` for the checked binaries. This experiment adds no cases
-to the 9,786 sector outcomes above. It uses the successful calls in
+to the 12,538 sector outcomes above. It uses the successful calls in
 [issue 4](https://github.com/RattleSQL/RattleSQL/issues/4) and rules A1–A7 of
 [the Linux model](https://github.com/rattle-foundation/rattle/blob/9e57822798fe1ee3dd8db771fc9cd88ac631c053/docs/CRASH.md).
 Start with a synced directory and database, one writer and no journal.
@@ -508,7 +516,7 @@ and deletion decisions for the whole file. The theorem does not verify
 the system calls, storage device or recovery parser.
 
 Run `make proof-wire` to check the model. The [adapter](../transactions/src/model.rt)
-evaluates it for each byte of all nineteen workloads. `make power-test`
+evaluates it for each byte of all twenty-one workloads. `make power-test`
 compares its predictions with recovery on each modeled image.
 The model gets a starting file, target file,
 intermediate database and two flags. It never reads either recovery result.
@@ -1238,15 +1246,36 @@ In `test_refill` (seed 10611) SQLite deletes 60 jobs from each of two
 744-job queues. RattleSQL fills 80 of the gaps and SQLite fills 40.
 Each insert preserves the inode. SQLite's forced index and table scans
 and RattleSQL's physical index read match a separate SQLite file after
-every commit. Existing index children can redistribute or split. A full
-table leaf, duplicate rowid, unique or partial index prevents the insert.
+every commit. Existing index children can redistribute or split.
+A duplicate rowid, unique or partial index prevents the insert.
 A retry with an old change counter fails before journaling.
 
-Change just the requested rowid and priority in `test_full_table_leaf`.
-The new record now belongs on page 3. It needs 23 bytes and only 17
-remain. SQLite redistributes the 177 and 8 rows into two leaves of 93,
-then uses both free pages to grow the index. RattleSQL still refuses this
-INSERT before touching the file.
+### When the table leaf is full
+
+Change just the requested rowid and priority in the [Python example](update.md#add-a-job-on-main)
+to `{base-1},{base}`. The 23-byte record now belongs on page 3, where
+only 17 bytes remain. The v0.3.2 preview refuses the edit before journaling.
+On main, RattleSQL and SQLite both turn the 177 and 8 rows into two
+leaves of 93 and reuse the two free pages to grow the index. The file
+stays at 28 KiB.
+
+The difference between the two trees matters. Page 2 copies the new
+maximum left rowid, `base+91`, while the row stays on page 3. Index page 5
+takes a complete key out of a child. Dropping the table row or leaving
+a duplicate index entry would break one of the two scans.
+The [planner](../src/update.rt) accounts for cell bytes and two-byte slots,
+checks the old bounds and keeps the existing child links. Both leaves
+must be nonempty children of the same two-child table root. Two full
+leaves that would require a third remain a refusal.
+
+Run `make crash-test bindings-test`. The [insert tests](../transactions/test_index_insert.py)
+exercise both index directions with zero, one, two or four free pages.
+Across 130 commit stops and 96 rollback stops, SQLite recovers the
+reference bytes or the committed image. A subsequent SQLite insert
+and changes on either side of the divider preserve both scans.
+The [Python test](../bindings/test_experimental_update.py) also checks
+all 17 stops with a surviving freelist trunk. See the separate
+[power cuts](#power-loss-model) and [injected failures](#failed-system-calls).
 
 ### Accounting for every page
 

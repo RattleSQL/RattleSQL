@@ -10,6 +10,7 @@ use crate::format::{be16, be32};
 pub enum Patch {
     Bytes(usize, Vec<u8>, Vec<(usize, Vec<u8>)>), // changed index pages and any freelist header
     Leaf(usize, Vec<Vec<u8>>, Changes),
+    Pair { root: u32, left: u32, right: u32, high: i64, cells: Vec<Vec<u8>>, cut: usize, index: Changes },
 }
 
 struct Request { table: String, column: String, value: Value, key: String, id: i64 }
@@ -506,6 +507,24 @@ fn cost(cells: &[Vec<u8>]) -> usize {
     cells.iter().map(|c| 2 + c.len()).sum()
 }
 
+// Adapt Turso's balance_non_root table case (MIT, see third_party/turso).
+// Move complete cells and their slots to the right until the left fits,
+// then keep moving while the right would still be no larger.
+fn table_cut(cells: &[Vec<u8>]) -> Check<usize> {
+    let mut left = cost(cells);
+    let mut right = 0;
+    let mut cut = cells.len();
+    while cut > 1 {
+        let size = cells[cut-1].len() + 2;
+        if left <= 4088 && right + size > left - size { break; }
+        left -= size;
+        right += size;
+        cut -= 1;
+    }
+    if left > 4088 || right > 4088 || right == 0 { return Err("the new row would split the leaf"); }
+    Ok(cut)
+}
+
 // An interior key is a real row between its two children. Count it once
 // and check it against the table, even if the edit touches neither child.
 // Validate the stored index against the table before every operation.
@@ -749,9 +768,14 @@ impl Database {
         }
         if found.is_some() { return Err("duplicate rowid"); }
         plan.ownership(self, &plan.header(self)?)?;
-        let (at, cells) = tree::insert_cell(&self.db, root, id, row(id, value)?)?;
+        let (dest, cells) = tree::insert_cell(&self.db, root, id, row(id, value)?)?;
         let changed = plan.insert(self, (value, id, 0))?;
-        Ok(Some(Patch::Leaf(at, cells, changed)))
+        if cost(&cells) <= 4088 { return Ok(Some(Patch::Leaf(offset(dest), cells, changed))); }
+        let (left, right, cells) = tree::table_pair(&self.db, root, dest, cells)?;
+        let cut = table_cut(&cells)?;
+        // A table divider copies the last left rowid. The row stays in its leaf.
+        let high = tree::leaf_id(&cells[cut-1])?;
+        Ok(Some(Patch::Pair { root, left, right, high, cells, cut, index: changed }))
     }
 
     // Reject every other schema object, including tables that could

@@ -16,32 +16,31 @@ wrong results and unconfirmed results. Tie proofs to a concrete failure and stat
 
 ## Now
 
-**M41 is active.** Can a Django user prefetch the articles for a page of tags?
-The [installed export](docs/applications.md#can-django-restore-the-export) restores all eight links,
-but Django's `prefetch_related("articles")` projects a parenthesized join key and fails during preparation.
-Prefer a reproducible user failure if one arrives. Independent demand is unconfirmed.
+**M43 is active.** Can a researcher export all winning settings when a coarse metric
+produces hundreds of tied trials? The [compact report](docs/applications.md#ten-thousand-trials)
+reads each winner separately. Independent demand is unconfirmed. Prioritize a reproducible user failure.
 
-**Next action.** Capture the exact two queries in [the article report](tools/article_report.py).
-Reproduce the failure on v0.3.2. Reduce the second query to a [projection](src/sql.rt) comparison
-with SQLite. Check the column names, values, order, aliases and rejected syntax before widening it.
+**Next action.** In [the long report](tools/long_report.py), vary only the number of feasible
+ties in the same 10,000-trial fixture. Start at 2, 20 and 200. Count SQL statements and measure
+the full and compact commands from the v0.3.2 wheel before changing the lookup path.
 
-**Acceptance.** From the installed wheel prefetch the four tags, including Archive with no articles.
-Match the ordered article IDs, including shared articles. Require two reads and no extra queries on access.
-Keep SQLite connections blocked, compare after reopen and preserve the complete export and restore.
+**Acceptance.** Keep every feasible tie in order, including conditional parameters and constraints.
+Check the producer and both drivers on unchanged backups. Bound the number of parameter queries
+with a batch or a measured fallback to the full command. Exercise the boundary on each side,
+repeat in both driver orders and report peak RSS and latency. No change to the one-winner output.
 
 **Queue.** Move the first item up when the current task passes. If blocked, record why and take the next.
 
-1. Make [enqueue](docs/update.md#add-a-job-on-main) work when the table root runs out of space.
-   Reproduce test_full_table_leaf in transactions/test_index_insert.py through Python first.
-   Verify both scans, page ownership and rollback across the first growth and the next SQLite insert.
-2. Check a long study with many tied winners. Measure when separate parameter reads erase the
-   [compact report's](docs/applications.md#ten-thousand-trials) advantage and test a bounded batch.
-   Preserve the typed parameters, constraints and order. Keep the full report as the control.
+1. Let a worker [enqueue another job](docs/transactions.md#when-the-table-leaf-is-full) when both
+   table leaves are full. Reproduce test_both_table_leaves_full from Python first. Compare the third
+   leaf, parent dividers, ownership and both scans after a subsequent SQLite insert and across rollback.
+2. Try the [two-query prefetch](docs/applications.md#fetch-a-page-of-tags-in-two-queries) on a filtered
+   page of tags in the opposite direction. Start with an observed refusal from the upstream suites.
+   Check empty groups, stable ordering and cached access. Keep the export and restore as a control.
 
 ## What stays on hold
 
-**More storage cases.** Check the copied table divider and both index allocations on growth.
-Try a neighbor before splitting. Keep the [one-byte root miss](docs/transactions.md#rotating-five-leaves)
+**More storage cases.** Keep the [one-byte root miss](docs/transactions.md#rotating-five-leaves)
 as a refusal until a workload needs a deeper index. Rerun `make crash-test power-test fault-test update-preview`
 when widening writes. Preserve [the commit order proof](docs/transactions.md#any-commit-any-power-cut).
 
@@ -161,7 +160,9 @@ Keep the [checks that already pass](docs/checks.md) green. No SQLite fallback in
 - [x] M38. [Recover Optuna 4 settings](docs/applications.md#can-i-read-an-older-optuna-study) without migration.
 - [x] M39. [Check 10,000 trials](docs/applications.md#ten-thousand-trials) with fewer parameters in memory.
 - [x] M40. [Restore shared tags and empty links](docs/applications.md#can-django-restore-the-export) through Django.
-- [ ] M41. Prefetch a page of Django tags and all their articles in two reads.
+- [x] M41. [Prefetch four Django tags](docs/applications.md#fetch-a-page-of-tags-in-two-queries) in two reads.
+- [x] M42. [Share space between table leaves](docs/transactions.md#when-the-table-leaf-is-full) as an index grows.
+- [ ] M43. Bound lookup cost when many Optuna trials tie.
 
 ## How to iterate
 

@@ -79,6 +79,11 @@ outside RattleSQL packages.
   with the least combined movement that also leave room in the parent. The existing
   [commit path](../../transactions/src/update.rt) owns the journal. The [page-count regression](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/btree-interior-divider-page-size.sqltest#L3-L24)
   becomes a [4 KiB integer index](../../transactions/test_index_update.py) with an exact fit and a one-byte miss.
+* For table leaves, Turso [balances cell sizes](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4491-L4578)
+  and [copies the new left maximum](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4791-L4807).
+  Our [two-leaf adaptation](../../src/update.rt) keeps both child pages and packs a new table root
+  from the signed rowid. [Tests](../../transactions/test_index_insert.py) cross a varint width boundary
+  and keep both the copied rowid and the complete index key visible after SQLite reopens.
 * A longer move repeats [divider demotion](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4350-L4453)
   and [promotion](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4477-L4530) across up to five children. We keep
   the old counts and links and check the [final page budgets](../../wire/src/lib.rt).

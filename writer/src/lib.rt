@@ -208,6 +208,13 @@ fn branch(page: &mut [u8], children: &[Child]) -> Check<()> {
     Ok(())
 }
 
+// Reuse the fresh-image layout after redistributing two existing leaves.
+pub fn packed_table_root(left: u32, high: i64, right: u32) -> Check<Vec<u8>> {
+    let mut page = vec![0u8; PAGE];
+    branch(&mut page, &[Child { page: left as usize, high }, Child { page: right as usize, high: 0 }])?;
+    Ok(page)
+}
+
 // A branch with 256 children needs at most 12 + 255 * (2 + 4 + 9)
 // bytes. Divide a level evenly so the final group never has a lone child.
 fn finish(image: &mut Vec<u8>, mut level: Vec<Child>) -> Check<()> {

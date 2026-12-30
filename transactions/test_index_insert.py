@@ -17,22 +17,23 @@ from test_update_limit import digest
 
 TABLE = "CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INTEGER)"
 INSERT_PAGES = (1, 4, 5, 6, 7)
+BALANCE_PAGES = (1, 2, 3, 4, 5, 6, 7)
 
 
 def statement(key, priority):
     return f"INSERT INTO tasks VALUES({key},{priority})"
 
 
-def populate(path, count, direction):
+def populate(path, count, direction, *, first=BASE):
     # Adapt Turso's padded_index depth test to full-width keys and
-    # rowids. With its two-byte slot each entry costs 22 bytes.
+    # rowids. With its two-byte slot each full-width entry costs 22 bytes.
     step = 3 if direction == "ASC" else -3
     with closing(sqlite3.connect(path)) as db:
         db.execute(TABLE)
-        db.executemany("INSERT INTO tasks VALUES(?,?)", ((BASE+i, BASE+i*step) for i in range(count)))
+        db.executemany("INSERT INTO tasks VALUES(?,?)", ((first+i, BASE+i*step) for i in range(count)))
         db.execute(f'CREATE INDEX "by priority" ON tasks(priority {direction})')
         db.commit()
-    return statement(BASE+count, BASE+30*step+1)
+    return statement(first+count, BASE+30*step+1)
 
 
 def build_insert(path, free=2, direction="ASC"):
@@ -47,6 +48,12 @@ def build_insert(path, free=2, direction="ASC"):
         data[end:] = b"\xab" * (len(data) - end)
         path.write_bytes(data)
     return sql
+
+
+def build_balance(path, free=2, direction="ASC"):
+    build_insert(path, free, direction)
+    # Insert ahead of a full leaf, tied with the first job in the index.
+    return statement(BASE-1, BASE)
 
 
 class IndexedInsert(update.UpdateCase):
@@ -72,9 +79,13 @@ class IndexedInsert(update.UpdateCase):
                 with self.subTest(free=free, direction=direction):
                     self.path.unlink(missing_ok=True)
                     sql = build_insert(self.path, free, direction)
-                    self.split(f"{direction}-{free}", sql, free)
+                    path, reference = self.split(f"{direction}-{free}", sql, free, INSERT_PAGES)
+                    after = path.read_bytes()
+                    # The root and first leaf stay untouched on a rightmost insert.
+                    self.assertEqual(after[:4*PAGE], reference.read_bytes()[:4*PAGE])
+                    self.assertEqual(after[PAGE:3*PAGE], self.path.read_bytes()[PAGE:3*PAGE])
 
-    def split(self, label, sql, free):
+    def split(self, label, sql, free, pages):
         before = self.path.read_bytes()
         original = self.scans(self.path)
         self.assertEqual(unpack_from(">III", before, 28), (5+free, 6 if free else 0, free))
@@ -89,12 +100,11 @@ class IndexedInsert(update.UpdateCase):
         rows = self.readers(path, reference)
         self.assertEqual(len(rows), 186)
         after = path.read_bytes()
-        pages = (*INSERT_PAGES, 8) if free == 4 else INSERT_PAGES
+        if free == 4:
+            pages = (*pages, 8)
         self.assertEqual(steps[6:-3], [f"write-{n}" for n in pages])
         self.assertEqual(len(after), max(7, 5+free)*PAGE)
-        # The header, table root and both table leaves match SQLite.
-        self.assertEqual(after[:4*PAGE], reference.read_bytes()[:4*PAGE])
-        self.assertEqual(after[PAGE:3*PAGE], before[PAGE:3*PAGE])
+        self.assertEqual(after[:PAGE], reference.read_bytes()[:PAGE])
         if free == 4:
             self.assertEqual(unpack_from(">III", after, 5*PAGE), (0, 1, 9))
             self.assertEqual(after[8*PAGE:], before[8*PAGE:])
@@ -112,6 +122,7 @@ class IndexedInsert(update.UpdateCase):
             self.assertEqual(after[base+8+2*count:base+PAGE-20*count], bytes(PAGE-8-22*count))
 
         reuse.check_cuts(self, label, args, before, after, original, rows, pages, self.scans)
+        return path, reference
 
     def test_two_trunks(self):
         # Each child comes from an empty trunk. The second allocation
@@ -251,21 +262,122 @@ class IndexedInsert(update.UpdateCase):
         self.assertEqual(self.path.read_bytes(), before)
 
     def test_full_table_leaf(self):
-        build_insert(self.path)
-        # Page 3 has 17 free bytes. This row needs 23 including its slot.
-        # SQLite balances the two table leaves and grows the index root
-        # in one edit. Keep the successful comparison next to our refusal.
+        # The first leaf has 17 free bytes. The new cell and slot need 23.
+        for free in (0, 1, 2, 4):
+            for direction in ("ASC", "DESC"):
+                with self.subTest(free=free, direction=direction):
+                    self.path.unlink(missing_ok=True)
+                    sql = build_balance(self.path, free, direction)
+                    before = self.path.read_bytes()
+                    self.assertEqual(unpack_from(">HHH", before, 2*PAGE+1), (0, 177, 8+177*2+17))
+                    self.assertEqual(unpack_from(">H", before, 3*PAGE+3), (8,))
+                    path, reference = self.split(f"{direction}-{free}", sql, free, BALANCE_PAGES)
+                    # BASE+91 encoded as a nine-byte SQLite varint.
+                    for data in (reference.read_bytes(), path.read_bytes()):
+                        self.check_divider(data, 93, b"\x88" + b"\x80"*7 + bytes([91]))
+                    self.sqlite_continue(path, reference)
+
+    def check_divider(self, data, left, key, total=186):
+        self.assertEqual(unpack_from(">B2xH3xI", data, PAGE), (5, 1, 4))
+        self.assertEqual(unpack_from(">B2xH", data, 2*PAGE), (13, left))
+        self.assertEqual(unpack_from(">B2xH", data, 3*PAGE), (13, total-left))
+        # Unlike the promoted index entry, the divider is a copy. It must
+        # still be the last rowid on page 3 with its original payload.
+        slot, = unpack_from(">H", data, PAGE+12)
+        self.assertEqual(unpack_from(f">I{len(key)}s", data, PAGE+slot), (3, key))
+        last, = unpack_from(">H", data, 2*PAGE+8+2*(left-1))
+        self.assertEqual(unpack_from(f">B{len(key)}s", data, 2*PAGE+last), (11, key))
+
+    def test_divider_width(self):
+        # Crossing 2**56 shortens the old separator by one byte. With
+        # negative rowids the index still fits in its original root.
+        for first, left, key, root in (
+            (2**56-100, 95, b"\xff"*7 + b"\x79", (2, 1)),  # 2**56-7
+            (-180, 93, b"\xff"*8 + b"\xa7", (10, 186)),  # -89
+        ):
+            with self.subTest(first=first):
+                self.path.unlink(missing_ok=True)
+                populate(self.path, 185, "ASC", first=first)
+                sql = statement(first-1, BASE)
+                reference = self.root / "reference.db"
+                reference.write_bytes(self.sqlite_does(sql))
+                batches.complete(self.root, "commit", ["insert", sql])
+                self.readers(self.path, reference)
+                data = self.path.read_bytes()
+                self.assertEqual(unpack_from(">B2xH", data, 4*PAGE), root)
+                self.check_divider(data, left, key)
+
+    def sqlite_continue(self, path, reference):
+        # SQLite appends a third tied job, then refills the slots immediately
+        # on either side of the new table divider with different priorities.
+        inode = path.stat().st_ino
+        for target in (path, reference):
+            with closing(sqlite3.connect(target)) as db:
+                db.execute(statement(BASE+185, BASE))
+                db.commit()
+        self.assertEqual(len(self.readers(path, reference)), 187)
+        for target in (path, reference):
+            with closing(sqlite3.connect(target)) as db:
+                for key in (BASE+91, BASE+92):
+                    self.assertEqual(db.execute("DELETE FROM tasks WHERE id=?", (key,)).rowcount, 1)
+                    db.execute(statement(key, -key))
+                db.commit()
+        self.assertEqual(len(self.readers(path, reference)), 187)
+        self.assertEqual(path.stat().st_ino, inode)
+
+    def test_full_right_leaf(self):
+        # Deleting the left maximum leaves its old key as an inclusive
+        # upper bound. A rightmost insert must move one row to that slot.
+        populate(self.path, 354, "ASC")
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("DELETE FROM tasks WHERE id=?", (BASE+176,))
+            db.commit()
         before = self.path.read_bytes()
-        self.assertEqual(unpack_from(">HHH", before, 2*PAGE+1), (0, 177, 8+177*2+17))
-        self.assertEqual(unpack_from(">H", before, 3*PAGE+3), (8,))
+        self.assertEqual(unpack_from(">B2xH", before, 2*PAGE), (13, 176))
+        self.assertEqual(unpack_from(">B2xH", before, 3*PAGE), (13, 177))
+        slot, = unpack_from(">H", before, PAGE+12)
+        self.assertEqual(unpack_from(">I9s", before, PAGE+slot), (3, b"\x88" + b"\x80"*7 + bytes([176])))
+        sql = statement(BASE+354, BASE)
+        reference = self.root / "reference.db"
+        reference.write_bytes(self.sqlite_does(sql))
+        batches.complete(self.root, "commit", ["insert", sql])
+        self.readers(self.path, reference)
+        self.check_divider(self.path.read_bytes(), 177, b"\x88" + b"\x80"*7 + bytes([177]), total=354)
+        # SQLite can still insert at the former boundary and add a third leaf.
+        for target in (self.path, reference):
+            with closing(sqlite3.connect(target)) as db:
+                db.execute(statement(BASE+176, BASE))
+                db.commit()
+        self.assertEqual(len(self.readers(self.path, reference)), 355)
+        self.assertEqual(unpack_from(">B2xH", self.path.read_bytes(), PAGE), (5, 2))
+
+    def test_damaged_neighbor(self):
+        sql = build_balance(self.path)
+        original = self.path.read_bytes()
+        # A phantom fragmented byte on the root or right sibling,
+        # or a cell area that overlaps the root's cell pointer array.
+        for offset, fmt, value, reason in (
+            (PAGE+7, ">B", 1, "invalid fragment count"),
+            (3*PAGE+7, ">B", 1, "invalid fragment count"),
+            (PAGE+5, ">H", 13, "invalid table root"),
+        ):
+            with self.subTest(offset=offset):
+                data = bytearray(original)
+                pack_into(fmt, data, offset, value)
+                self.path.write_bytes(data)
+                self.refuse(sql, reason)
+
+    def test_both_table_leaves_full(self):
+        populate(self.path, 354, "ASC")
+        for base in (2*PAGE, 3*PAGE):
+            self.assertEqual(unpack_from(">B2xH", self.path.read_bytes(), base), (13, 177))
         full = statement(BASE-1, BASE)
         expected = self.sqlite_does(full)
-        self.assertEqual(len(expected), len(before))
-        self.assertEqual(unpack_from(">II", expected, 32), (0, 0))
-        self.assertEqual(unpack_from(">B2xH", expected, 4*PAGE), (2, 1))
-        for i in (2, 3):
-            self.assertEqual(unpack_from(">B2xH", expected, i*PAGE), (13, 93))
+        self.assertEqual(unpack_from(">B2xH", expected, PAGE), (5, 2))
         self.refuse(full, "split the leaf")
+
+    def test_refill_slot(self):
+        build_insert(self.path)
         # Deleting an interior row gives the table and the index exactly
         # one reusable slot each, without freeing a whole page.
         with closing(sqlite3.connect(self.path)) as db:

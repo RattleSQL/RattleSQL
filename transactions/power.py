@@ -259,6 +259,10 @@ EDITS = {
     "two free": (test_index_insert.build_insert, test_index_insert.INSERT_PAGES, 7, 0, 0),
     "one free": (lambda p: test_index_insert.build_insert(p, 1), test_index_insert.INSERT_PAGES, 6, 0, 0),
     "no free": (lambda p: test_index_insert.build_insert(p, 0), test_index_insert.INSERT_PAGES, 5, 0, 0),
+    # Redistribute both table leaves and copy their new divider. The index
+    # takes two listed leaves from a surviving trunk, or appends both pages.
+    "balance reuse": (lambda p: test_index_insert.build_balance(p, 4), tuple(range(1, 9)), 9, 6, 2),
+    "balance append": (lambda p: test_index_insert.build_balance(p, 0), tuple(range(1, 8)), 5, 0, 0),
 }
 
 
@@ -341,7 +345,8 @@ def update_index(kind):
         # distinct changed pages. An append adds a separate size choice.
         fixed = {3: (80, 20, 43, 36), 5: (272, 24, 163, 132), 6: (528, 26, 323, 260),
                  7: (1040, 28, 643, 516), 8: (2064, 30, 1283, 1028)}
-        growth = {"split": (432, 26, 227, 292), "one free": (224, 24, 115, 148), "no free": (184, 23, 91, 140)}
+        growth = {"split": (432, 26, 227, 292), "one free": (224, 24, 115, 148),
+                  "no free": (184, 23, 91, 140), "balance append": (688, 27, 355, 548)}
         totals = growth.get(kind, fixed[len(EDITS[kind][1])])
         crash.require((sum(counts.values()), len(counts), len(seen), replays) == totals,
                       (counts, len(seen), replays))

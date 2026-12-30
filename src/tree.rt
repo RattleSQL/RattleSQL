@@ -525,7 +525,7 @@ pub(crate) fn integer_leaf(db: &Snapshot, root: u32, id: i64) -> Check<(Vec<Vec<
 // A new key belongs to the first child whose upper bound includes it.
 // Keep the interior bounds and the leaf number when the new cell fits.
 pub(crate) fn insert_cell(db: &Snapshot, root: u32, id: i64, cell: Vec<u8>)
-                          -> Check<(usize, Vec<Vec<u8>>)> {
+                          -> Check<(u32, Vec<Vec<u8>>)> {
     let mut n = root;
     for _ in 0..33 {
         let page = TablePage::parse(db.page(n)?, n)?;
@@ -536,9 +536,47 @@ pub(crate) fn insert_cell(db: &Snapshot, root: u32, id: i64, cell: Vec<u8>)
         }
         let mut cells = page.leaf_cells()?;
         cells.insert(i, cell);
-        return Ok(((n as usize - 1) * db.header.size, cells));
+        return Ok((n, cells));
     }
     Err("table too deep")
+}
+
+pub(crate) fn leaf_id(cell: &[u8]) -> Check<i64> {
+    let mut pos = 0;
+    varint(cell, &mut pos)?;
+    Ok(varint(cell, &mut pos)? as i64)
+}
+
+// One divider and two table leaves. The destination already includes the
+// new row. Check its neighbor and the entire parent before replacing either.
+pub(crate) fn table_pair(db: &Snapshot, root: u32, dest: u32, cells: Vec<Vec<u8>>)
+                         -> Check<(u32, u32, Vec<Vec<u8>>)> {
+    let split = "the new row would split the leaf";
+    let parent = TablePage::parse(db.page(root)?, root)?;
+    if !parent.inner || parent.slots != 12 || parent.cells != 1 || cells.len() < 2 { return Err(split); }
+    let left = parent.child(0)?;
+    let right = parent.child(1)?;
+    let p = &parent.bytes;
+    let top = be16(p, 5) as usize;
+    if top < 14 || top > p.len() { return Err("invalid table root"); }
+    let divider = cell_at(p, 12, 1, 0)?;
+    let mut end = 4;
+    let bound = varint(divider, &mut end)? as i64;
+    let mut used = vec![false; p.len()];
+    claim(&mut used, top, p.len() - divider.len(), end)?;
+    check_space(p, &mut used, top)?;
+
+    let sibling = if dest == left { right } else if dest == right { left } else { return Err(split); };
+    let page = TablePage::parse(db.page(sibling)?, sibling)?;
+    if page.inner || page.cells == 0 { return Err(split); }
+    let other = page.leaf_cells()?;
+    let (mut low, high) = if sibling == right { (cells, other) } else { (other, cells) };
+    // SQLite may have deleted the old maximum without lowering the bound.
+    if leaf_id(&low[low.len()-1])? > bound || leaf_id(&high[0])? <= bound {
+        return Err("invalid table divider");
+    }
+    low.extend(high);
+    Ok((left, right, low))
 }
 
 // Descend to a rowid and walk its record header to a physical slot. Only a

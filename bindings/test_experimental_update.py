@@ -265,14 +265,30 @@ class ExperimentalUpdate(unittest.TestCase):
     def test_insert_and_split(self):
         self.path.unlink()
         sql = test_index_insert.build_insert(self.path, free=1, direction="DESC")
-        self.old = self.path.read_bytes()
-        self.reference.write_bytes(self.old)
-        self.token = counter(self.path)
         reads = [("SELECT id,priority FROM tasks WHERE id=?", (test_index_insert.BASE+185,)),
                  ('SELECT priority,id FROM tasks INDEXED BY "by priority" WHERE priority=? ORDER BY priority,id',
                   (test_index_insert.BASE-91,)),
                  ("SELECT id,priority FROM tasks NOT INDEXED ORDER BY id", ())]
-        self.check_stops(14, sql, reads, operation="insert")
+        self.check_insert(sql, reads, 14)
+
+    def test_full_table_leaf(self):
+        self.path.unlink()
+        # Both table children and their root change. The freelist trunk
+        # survives the index split, using all eight page acknowledgements.
+        sql = test_index_insert.build_balance(self.path, free=4)
+        base = test_index_insert.BASE
+        reads = [("SELECT id,priority FROM tasks WHERE id=?", (base-1,)),
+                 ("SELECT id,priority FROM tasks WHERE id BETWEEN ? AND ? ORDER BY id", (base+91, base+92)),
+                 ('SELECT priority,id FROM tasks INDEXED BY "by priority" '
+                  'WHERE priority IS NOT NULL ORDER BY priority,id', ()),
+                 ("SELECT id,priority FROM tasks NOT INDEXED ORDER BY id", ())]
+        self.check_insert(sql, reads, 17)
+
+    def check_insert(self, sql, reads, stops):
+        self.old = self.path.read_bytes()
+        self.reference.write_bytes(self.old)
+        self.token = counter(self.path)
+        self.check_stops(stops, sql, reads, operation="insert")
         self.path.write_bytes(self.old)
         with self.assertRaises(experimental.Refused):
             experimental.insert(self.path, sql, expected_counter=self.token)

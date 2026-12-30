@@ -25,17 +25,22 @@ pub fn plan(image: &[u8], query: &str, operation: Operation) -> Check<Option<Cha
         }
     };
     let patch = edit(Database::from_image(image.to_vec())?, false)?.ok_or("missing edit")?;
-    let (at, bytes, mut index) = match patch {
+    let (at, bytes, mut pages) = match patch {
         Patch::Bytes(at, bytes, index) => (at, bytes, index),
         Patch::Leaf(at, cells, index) => (at, images::packed_leaf(&cells)?, index),
+        Patch::Pair { root, left, right, high, cells, cut, mut index } => {
+            index.push(((left as usize - 1) * PAGE, images::packed_leaf(&cells[..cut])?));
+            index.push(((right as usize - 1) * PAGE, images::packed_leaf(&cells[cut..])?));
+            ((root as usize - 1) * PAGE, images::packed_table_root(left, high, right)?, index)
+        }
     };
     // Apply the new freelist head first. One edit can consume the last
     // trunk and append, or append two children in successive EOF slots.
-    index.sort_unstable_by_key(|patch| patch.0);
+    pages.sort_unstable_by_key(|patch| patch.0);
     let mut previous = None;
-    for (base, page) in index {
+    for (base, page) in pages {
         if page.len() != PAGE || base % PAGE != 0 || previous == Some(base) || base == at / PAGE * PAGE {
-            return Err("invalid index patch");
+            return Err("invalid page patch");
         }
         previous = Some(base);
         if base >= image.len() {
