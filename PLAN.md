@@ -5,43 +5,71 @@ Applications should be able to switch engines through a stable API and idiomatic
 The long-term test is a round trip. Write a transaction in either engine, reopen it in the other, compare
 the results, then repeat with a crash at every persistence boundary. Prove the invariants behind those tests.
 
-**Where we can lead.** An application can now insert or update one indexed row in a throwaway SQLite file.
-The [proof](docs/transactions.md#any-commit-any-power-cut) covers the order of persistence calls on a disk model.
-Keep that order as edits touch more pages. Compare the file and the rows after every interrupted commit.
+**First use case.** Before spending another day training a model, can a Python user independently
+check which settings won a previous experiment? Run their existing Optuna report on a SQLite backup.
+Change one connection URL. Leave the training database alone. Demand for this workflow is still unconfirmed.
 
-**How we choose what to widen.** Let real applications tell us. Hundreds of hand-picked queries matched SQLite while
-v0.2.1 opened only 51 of the 116 tables that seven common tools create. One run of those tools showed it. Shadow mode
-does the same for every query. An application keeps running on SQLite, RattleSQL answers beside it, and we rank
-what it refused or got wrong. Users risk nothing, and "drop-in" becomes a number they can measure themselves.
+**How we choose work.** Fix wrong answers and risks to data first. Then prefer a reproducible user report
+or an existing application's blocked task over a new example. Reproduce it on the published package and
+on main. Count a workflow once, even when it issues hundreds of SELECTs. Separate setup failures, refusals,
+wrong results and unconfirmed results. Tie proofs to a concrete failure and state the assumptions.
 
 ## Now
 
-**M29 is active.** Insert a job when its table leaf and the index root are both full.
-Spend roughly 70% on that write path, 20% on proofs and [the Rattle Foundation](docs/foundation.md) and 10% on
-wrong answers. Add SQL syntax only when an application, an issue or the shadow list needs it, and name which.
-[v0.3.1](docs/release.md) keeps the CLI and SDK read-only. Use the separate [update preview](docs/update.md)
-only on disposable files. Leave recovery to SQLite. Only canonical items batches support receipt replay.
-Keep the writer out of the Python wheel. Before each release repeat `make application-shadow` and follow
-the [staging guide](CONTRIBUTING.md#stage-a-linux-release). The owner publishes the stable GitHub release.
+**M29 is active.** Read [Optuna's best trial](docs/applications.md#can-optuna-find-the-best-trial-on-a-backup)
+from a closed study through an installed RattleSQL wheel. Change only the database URL in the Python program.
+On the five-trial study, main matched 49 of 50 statements in replay. The query that picks the winner failed.
+Neither v0.3.1 nor main registers a SQLAlchemy dialect. [Shadow mode](docs/applications.md#same-tests-two-drivers)
+serves SQLite's answers. Only a direct run counts.
 
-**Next action.** In transactions/test_index_insert.py turn the refusal in test_full_table_leaf
-into a commit. The 23-byte cell needs six more bytes on page 3. SQLite redistributes the two
-table leaves to 93 rows each and reuses pages 6 and 7 for the index. In src/tree.rt and src/update.rt,
-adapt Turso's balance_non_root for table leaves. Keep the left maximum in the table when copying
-its rowid into the parent. Check the parent's final byte cost and journal every changed page.
-Test both directions and a longer divider. Run `make crash-test power-test fault-test update-preview`.
+**Next action.** Turn the five-trial example into a regression in a new `tools/optuna_report.py`.
+Pin Optuna 5.1.0 and reuse `tools/sqlalchemy-shadow.lock`. Add `make optuna-report` for a SQLite control and
+a candidate in separate processes outside the checkout. Reproduce both blockers.
 
-**Queue.** When the next action is done, move the top item up and make it concrete. Split anything too big for
-one run. Add a discovery where it belongs in the order. Skip an item only if it is blocked, and say by what.
+- Capture Optuna's `ORDER BY CASE` on the join in `tests/test_join.py`. Reduce the `unknown join column`
+  error in src/sql.rt and src/join.rt. Compare the original query and bindings with SQLite, including
+  finite scores and infinities. Keep the ordering rule Optuna uses.
+- Use [Turso's driver switch](third_party/turso/README.md) to guide a read-only dialect in bindings/rattlesql.
+  Register it in tools/python_wheel.py. Keep SQLAlchemy optional. First check a simple score report and
+  session cleanup. Then run Optuna's own initialization, study lookup and `best_trial` unchanged.
+  Run `make bindings-test bindings-wheel optuna-report`. Surface any required write or migration as a blocker.
 
-1. Split a full table leaf when its neighbor has no room. Share the allocator with the index and
-   preserve the original file length for undo. Check a mixed reuse and append at the 64 MiB limit.
-2. Identify Django's [most frequent native refusals](docs/applications.md#most-frequent-native-refusals)
-   with NOT EXISTS in the pinned tests. Check NULL, duplicates and LIMIT. Rerun `make application-shadow`.
-3. Delete one row from the same indexed queue. Start with nonempty leaves, then repair an emptied child.
-   Keep both scans and the ownership check after every interruption and alternate writers on one inode.
-4. Grow a two-level index when another divider would overflow the root. Start with the one-byte miss
-   in test_chain_parent. Bound the write count and compare SQLite recovery with the model.
+**Acceptance.** With `sqlite+rattlesql:///study.db`, return trial 2, score 0.1 and settings `{"x": 0.1}`.
+Match SQLite on Python types, minimizing and maximizing, incomplete trials and an empty study's error.
+Reopen and repeat. Verify every database read used RattleSQL with no SQLite connection or shadow fallback.
+Reject writes and unsafe snapshots. Compare file bytes and sidecars before and after. State the exact
+Optuna version and supported operations. Keep untested workflows out of compatibility claims.
+
+**Queue.** Move the first item up when the current task passes. If blocked, record why and take the next.
+
+1. Let a user repeat the check on their own study. Try the install from a clean environment, document
+   the safe [backup step](examples/snapshot.py), snapshot lifetime, supported studies and return to SQLite.
+   Compare time to first result, warm p95 and peak memory with SQLite on identical small and large studies.
+   Publish the steps, cost and limits on rattlesql.dev. Record whether anyone independently repeated
+   the check and what decision it helped them make. Give their blockers priority over the next example.
+2. Try a second application with the same driver. Prefer a reported blocker. Otherwise use the read half
+   of SQLAlchemy 2.1.10's examples/association/basic_association.py on an existing order database. Verify
+   the complete order, related items, timestamps, discounted purchases and an empty result.
+3. Help developers assess their own app locally. Extend [shadow reports](bindings/README.md#shadow-mode)
+   to show which operation blocked a named task and why, without recording SQL or values. Verify the fix
+   by running the task directly. Try Django's [NOT EXISTS reads](docs/applications.md#most-frequent-native-refusals)
+   if they stop the chosen task.
+4. Complete a disposable job queue from Python. Enqueue, change priority, remove and reopen jobs
+   on one file. Alternate with SQLite and compare both scans, busy handling and recovery at every step.
+   Let the first failing operation determine the storage change.
+
+## What stays on hold
+
+**More storage cases.** Keep [test_full_table_leaf](transactions/test_index_insert.py) as the first
+redistribution case if enqueue runs out of room. Check the copied table divider and both index allocations.
+Try a neighbor before splitting. Keep the [one-byte root miss](docs/transactions.md#rotating-five-leaves)
+as a refusal until a workload needs a deeper index. Rerun `make crash-test power-test fault-test update-preview`
+when widening writes. Preserve [the commit order proof](docs/transactions.md#any-commit-any-power-cut).
+
+**Shipping writes.** The [v0.3.1](docs/release.md) CLI and SDK are read-only. Keep the writer out of
+the Python wheel. Use the separate [preview](docs/update.md) on disposable files and leave recovery to
+SQLite. Only canonical items batches support receipt replay. Repeat `make application-shadow` and follow the
+[staging guide](CONTRIBUTING.md#stage-a-linux-release) before release. The owner publishes the stable GitHub release.
 
 ## SQLite replacement gates
 
@@ -60,9 +88,9 @@ Passing a finite query set measures that workload alone. Track silent mismatches
   inject I/O failures and check that either complete state survives. Require exclusive ownership and recovery.
 - v0.6. Test concurrent readers, lock contention and live WAL interoperability with SQLite in both roles.
   Cover checkpoints with held snapshots, restart, busy handling and cancellation.
-- v0.7. Switch real applications by changing their driver. Start with those where shadow mode refused nothing and
-  found no difference. Compare migrations, query results, errors, latency and peak memory on identical inputs.
-  Publish a reproducible compatibility matrix.
+- v0.7. Extend the early read-only driver switch to complete read/write applications. Use their own setup,
+  migrations and queries. Compare results, errors, latency and peak memory on identical inputs. Publish a
+  reproducible compatibility matrix with all unsupported steps visible.
 - v1.0. Support a documented production workload with a stable API, recovery guarantees, upgrade tests
   and explicit limits. Track full SQLite API, extension and SQL compatibility separately.
 
@@ -142,11 +170,12 @@ Keep the [checks that already pass](docs/checks.md) green. No SQLite fallback in
 - [x] M26. [Read adjacent Django articles](docs/applications.md#next-and-previous-articles) with tied dates.
 - [x] M27. [Grow an index root](docs/transactions.md#adding-job-186) with zero, one or two free pages.
 - [x] M28. [Insert one indexed job](docs/update.md#add-a-job-on-main) through the opt-in Python preview.
-- [ ] M29. Redistribute table leaves during an indexed INSERT.
+- [ ] M29. Read the best trial with Optuna's own API by changing only the database URL.
 
 ## How to iterate
 
-- Pick the smallest end-to-end example that changes a user's result or closes a proof gap.
+- For every milestone, record who can now finish which task, a command to try it, the before and after
+  result on the same input, and what still blocks adoption. Separate an example from independent usage.
   Use the fastest relevant feedback loop. Do not turn every edit into a full release rehearsal.
 - For new behavior, add a differential test or an explicit rejection case. For risky storage arithmetic,
   prefer a local contract and a counterexample. Recheck the executable after changing proof boundaries.

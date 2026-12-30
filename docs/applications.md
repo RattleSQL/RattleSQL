@@ -1,4 +1,8 @@
-# What did three Python projects ask SQLite to do?
+# What did Python applications ask SQLite to do?
+
+Can a researcher use RattleSQL to check which experiment won?
+[Optuna's best trial](#can-optuna-find-the-best-trial-on-a-backup)
+shows how a single refused query can block the whole report.
 
 Which article comes after the last of three published at the same time?
 Django compares the date and uses the article ID to break ties. On main
@@ -6,8 +10,8 @@ RattleSQL now accepts all 14 [next and previous reads](#next-and-previous-articl
 in the pinned example. Only one of those 14 counts as a confirmed match
 in the application run. The other 13 returned Python objects.
 
-SQLite supplied every answer to the applications. On a private copy of
-each database, [shadow mode](../bindings/README.md#shadow-mode) checked
+SQLite supplied every answer in the Django, Wagtail and SQLAlchemy tests.
+On a private copy of each database, [shadow mode](../bindings/README.md#shadow-mode) checked
 the column names, types and values that the application actually fetched.
 It compared the sequence for an outer ORDER BY and counted duplicate rows
 otherwise. The counts include setup and introspection. They describe only
@@ -92,6 +96,115 @@ In the [Python tests](../bindings/test_parameters.py), `test_join_prefix_pages`
 compares 864 paginated queries with SQLite across 24 generated databases.
 It varies the number of links on each side, NULLs, repeated keys and ON
 filters. A total order lets the test check which rows survive pagination.
+
+## Can Optuna find the best trial on a backup?
+
+**The development wheel matched 49 of 50 statements in a replay.
+The one it refused picks the winner.** Neither wheel could serve this
+task directly through SQLAlchemy. In a separate process, changing the
+connection URL to `sqlite+rattlesql:///study.db` raised
+`NoSuchModuleError` before the first query. The wheels lack a registered
+SQLAlchemy dialect.
+
+| On a closed study | [v0.3.1](release.md) | [Development build](https://github.com/RattleSQL/RattleSQL/commit/48b7a5173a48d59695f32e87b525d1a5b69d3979d476a86a06603606ac58f2d9) |
+| --- | ---: | ---: |
+| Table inspections matched | 28/28 | 28/28 |
+| SELECTs matched | 15/22 | 21/22 |
+| SQL refusals | 7 | 1 |
+| Completed the Optuna task directly | No | No |
+
+### Repeat the study
+
+Use a new private directory and Optuna 5.1.0 with SQLAlchemy 2.1.10.
+Save this as `seed.py` and run `python seed.py` once. It creates a
+study with Optuna's own schema. Keep the file closed between runs.
+
+```python
+import optuna
+
+study = optuna.create_study(storage="sqlite:///study.db", direction="minimize")
+for x in (0.8, 0.4, 0.1, 0.7, 0.5):
+    study.enqueue_trial({"x": x})
+study.optimize(lambda trial: trial.suggest_float("x", 0, 1), n_trials=5)
+```
+
+Save this as `read.py` and run `python read.py`. SQLite should return
+trial 2, value 0.1 and parameter `x` equal to 0.1. To test the driver
+directly, install the wheel, change the URL in a copy of `read.py` as
+shown above and run the copy in a new process.
+
+```python
+import optuna
+
+url = "sqlite:///study.db"
+name, = optuna.study.get_all_study_names(storage=url)
+study = optuna.load_study(study_name=name, storage=url)
+best = study.best_trial
+print(best.number, best.value, best.params)
+```
+
+### What the replay checks
+
+We captured statements and positional arguments at SQLAlchemy's
+`before_cursor_execute` event on SQLite 3.53.1, Python 3.12.14, Linux
+x86-64. We ran the captured reads unchanged through SQLite and each
+installed wheel's `rattlesql.connect` cursor on the same closed file.
+A match requires the same column names, rows, Python types and order
+before ORM conversion. File bytes were unchanged. These counts exclude
+connection setup outside the event and are separate from the shadow
+totals below.
+
+Optuna joins `trials` to `trial_values` and uses `ORDER BY CASE` to
+rank value types before sorting by score. The development build
+reported `unknown join column`. In a diagnostic run, ordering just
+by score matched SQLite on this all-finite input. Removing the CASE
+would change the question for other inputs. The original query is
+the one to test.
+
+<details>
+<summary>Replay the 50 statements with an installed wheel</summary>
+
+Run `python replay.py` with the original `read.py` beside it. Use a
+fresh environment per wheel, with `RATTLESQL_LIB` unset. Use only
+the disposable study above. The replay keeps bindings in memory.
+
+```python
+from collections import Counter
+from contextlib import closing
+import runpy
+import sqlite3
+
+import rattlesql
+from sqlalchemy import event, Engine
+
+reads = []
+@event.listens_for(Engine, "before_cursor_execute")
+def capture(conn, cursor, sql, args, context, many):
+    assert not many and sql.split()[0] in ("PRAGMA", "SELECT")
+    reads.append((sql, args))
+
+runpy.run_path("read.py")
+counts = Counter()
+with closing(sqlite3.connect("file:study.db?mode=ro", uri=True)) as reference, \
+     closing(rattlesql.connect("study.db")) as candidate:
+    for sql, args in reads:
+        kind = sql.split()[0]
+        expected = reference.execute(sql, args)
+        rows = expected.fetchall()
+        try:
+            cursor = candidate.execute(sql, args)
+            result = cursor.fetchall()
+        except rattlesql.Error as error:
+            counts[kind, error.code] += 1
+            continue
+        assert [c[0] for c in expected.description] == [c[0] for c in cursor.description]
+        assert rows == result
+        assert [tuple(map(type, r)) for r in rows] == [tuple(map(type, r)) for r in result]
+        counts[kind, "matched"] += 1
+print(counts)
+```
+
+</details>
 
 ## Same tests, two drivers
 
