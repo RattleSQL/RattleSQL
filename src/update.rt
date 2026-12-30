@@ -310,8 +310,8 @@ impl IndexPlan<'_> {
         let mut pages = Vec::new();
         if count != 0 || head != 0 {
             self.ownership(database, &header)?;
-            // A root split takes two pages from one snapshot. The same
-            // trunk can supply one leaf, then become a child itself.
+            // The same trunk can supply several leaves, then become
+            // a child itself when both roots split in one insertion.
             while head != 0 && pages.len() < need {
                 let mut trunk = db.page(head)?;
                 let n = be32(&trunk, 4) as usize;
@@ -409,7 +409,7 @@ impl IndexPlan<'_> {
         Ok(changed)
     }
 
-    fn insert(&self, database: &Database, new: Key, grow_table: bool) -> Check<(Changes, Option<u32>)> {
+    fn insert(&self, database: &Database, new: Key, table_pages: usize) -> Check<(Changes, Vec<u32>)> {
         let less = |d: &Key| compare(&new, d, self.descending) == Ordering::Less;
         let dest = self.dividers.iter().position(less).unwrap_or(self.dividers.len());
         let leaf = &self.leaves[dest];
@@ -435,17 +435,16 @@ impl IndexPlan<'_> {
         // plans would claim the same trunk entry or the same EOF slot.
         let index_pages = if ready.is_some() { 0 } else if last == 0 { 2 } else { 1 };
         let mut changed = Vec::new();
-        let need = index_pages + grow_table as usize;
-        let mut pages = if need == 0 { Vec::new() } else { self.allocate(database, &mut changed, need)? };
-        let added = if grow_table { Some(pages.pop().ok_or("missing table allocation")?) } else { None };
+        let need = index_pages + table_pages;
+        let pages = if need == 0 { Vec::new() } else { self.allocate(database, &mut changed, need)? };
         if let Some(edits) = ready {
             changed.extend(edits);
         } else if last == 0 {
-            changed.extend(self.grow_root(&pages, &cells)?);
+            changed.extend(self.grow_root(&pages[..index_pages], &cells)?);
         } else {
             changed.extend(self.split(self.parent()?, self.leaves[last].page, dest, &cells, pages[0])?);
         }
-        Ok((changed, added))
+        Ok((changed, pages[index_pages..].to_vec()))
     }
 
     // Removing a singleton can leave a gap even when the receiving leaf
@@ -799,14 +798,21 @@ impl Database {
         plan.ownership(self, &plan.header(self)?)?;
         let (dest, cells) = tree::insert_cell(&self.db, root, id, row(id, value)?)?;
         if cost(&cells) <= 4088 {
-            let (changed, _) = plan.insert(self, (value, id, 0), false)?;
+            let (changed, _) = plan.insert(self, (value, id, 0), 0)?;
             return Ok(Some(Patch::Leaf(offset(dest), cells, changed)));
         }
-        let (left, right, cells) = tree::table_pair(&self.db, root, dest, cells)?;
+        // Fuse Turso's balance_root and balance_non_root. A full root
+        // keeps its page number and pushes every row into new leaves.
+        // An existing pair reuses both children before adding a third.
+        let (mut pages, cells) = if dest == root {
+            (Vec::new(), cells)
+        } else {
+            let (left, right, cells) = tree::table_pair(&self.db, root, dest, cells)?;
+            (vec![left, right], cells)
+        };
         let ends = table_cuts(&cells)?;
-        let (index, added) = plan.insert(self, (value, id, 0), ends.len() == 3)?;
-        let mut pages = vec![left, right];
-        if let Some(page) = added { pages.push(page); }
+        let (index, added) = plan.insert(self, (value, id, 0), ends.len() - pages.len())?;
+        pages.extend(added);
         let mut children = Vec::new();
         for (page, end) in pages.into_iter().zip(ends) {
             children.push((page, tree::leaf_id(&cells[end-1])?, end));

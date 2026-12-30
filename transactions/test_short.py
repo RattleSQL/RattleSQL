@@ -10,6 +10,7 @@ import crash
 import sql_crash
 from test_index_insert import build_insert, INSERT_PAGES, PAGE
 from test_index_reuse import journal
+from test_table_root import build_roots, ROOTS_PAGES
 from test_update import batches_copy, typed
 
 
@@ -111,24 +112,28 @@ class ShortWrites(unittest.TestCase):
                         self.assertEqual(batches.restored(folder, args, rows), original)
 
     def test_partial_root_split(self):
-        # Stop within either appended child, or within the only append
-        # after reusing a trunk. The journal saves existing pages only.
-        for free in (0, 1):
-            base = self.root / str(free)
+        # Stop inside each new child of one or both roots, with and
+        # without a free trunk. Only old pages belong in the journal.
+        for build, pages, free in (
+            (build_insert, INSERT_PAGES, 0), (build_insert, INSERT_PAGES, 1),
+            (build_roots, ROOTS_PAGES, 0), (build_roots, ROOTS_PAGES, 1),
+        ):
+            base = self.root / f"{build.__name__}-{free}"
             base.mkdir()
             original = base / "transfer.db"
-            args = ["insert", build_insert(original, free)]
+            args = ["insert", build(original, free)]
             before = original.read_bytes()
             expected = typed(original, ("tasks",))
-            saved = tuple(n for n in INSERT_PAGES if n*PAGE <= len(before))
+            saved = tuple(n for n in pages if n*PAGE <= len(before))
             clean = batches_copy(base, "clean")
             events = batches.complete(clean, "commit", args)
             after = (clean / "transfer.db").read_bytes()
-            for page in range(6+free, 8):
+            self.assertEqual(len(after), pages[-1]*PAGE)
+            for page in pages[len(saved):]:
                 start = (page-1)*PAGE
                 pause = f"write-{page-1}"
                 for length in (1, 2048, 4095):
-                    with self.subTest(free=free, page=page, length=length):
+                    with self.subTest(build=build.__name__, free=free, page=page, length=length):
                         limit = start + length
                         folder = batches_copy(base, str(limit))
                         prior = self.limit_after(folder, events, pause, limit, b"cannot write page", "commit", *args)

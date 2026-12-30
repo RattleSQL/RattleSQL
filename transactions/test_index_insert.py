@@ -92,7 +92,7 @@ def build_nine(path):
     return statement(BASE-1, BASE)
 
 
-class IndexedInsert(update.UpdateCase):
+class InsertCase(update.UpdateCase):
     def scans(self, path):
         with closing(sqlite3.connect(path)) as db:
             table = index.ordered(db, "NOT INDEXED")
@@ -107,6 +107,31 @@ class IndexedInsert(update.UpdateCase):
         self.assertEqual([tuple(json.loads(line)) for line in output.splitlines()], expected)
         return expected
 
+    def refuse(self, sql, reason=None):
+        before = self.path.read_bytes()
+        run = batches.execute(self.root, "commit", ["insert", sql])
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertEqual(run.stdout.splitlines(), [b"ready"])
+        if reason:
+            self.assertIn(reason.encode(), run.stderr)
+        self.assertFalse(self.log.exists())
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def check_divider(self, data, left, key, total=186, pages=(3, 4)):
+        first, last_page = pages
+        at = (first-1)*PAGE
+        self.assertEqual(unpack_from(">B2xH3xI", data, PAGE), (5, 1, last_page))
+        self.assertEqual(unpack_from(">B2xH", data, at), (13, left))
+        self.assertEqual(unpack_from(">B2xH", data, (last_page-1)*PAGE), (13, total-left))
+        # Unlike the promoted index entry, the divider is a copy. It must
+        # still be the last rowid in the left leaf with its original payload.
+        slot, = unpack_from(">H", data, PAGE+12)
+        self.assertEqual(unpack_from(f">I{len(key)}s", data, PAGE+slot), (first, key))
+        last, = unpack_from(">H", data, at+8+2*(left-1))
+        self.assertEqual(unpack_from(f">B{len(key)}s", data, at+last), (11, key))
+
+
+class IndexedInsert(InsertCase):
     def test_split(self):
         # Grow by two, grow by one, consume the trunk, or keep it with a
         # third free leaf untouched. Each index direction uses the same IDs.
@@ -287,16 +312,6 @@ class IndexedInsert(update.UpdateCase):
             self.readers(self.path, reference)
             self.refuse(sql, "duplicate rowid")
 
-    def refuse(self, sql, reason=None):
-        before = self.path.read_bytes()
-        run = batches.execute(self.root, "commit", ["insert", sql])
-        self.assertEqual(run.returncode, 1, run.stderr)
-        self.assertEqual(run.stdout.splitlines(), [b"ready"])
-        if reason:
-            self.assertIn(reason.encode(), run.stderr)
-        self.assertFalse(self.log.exists())
-        self.assertEqual(self.path.read_bytes(), before)
-
     def test_full_table_leaf(self):
         # The first leaf has 17 free bytes. The new cell and slot need 23.
         for free in (0, 1, 2, 4):
@@ -312,17 +327,6 @@ class IndexedInsert(update.UpdateCase):
                     for data in (reference.read_bytes(), path.read_bytes()):
                         self.check_divider(data, 93, b"\x88" + b"\x80"*7 + bytes([91]))
                     self.sqlite_continue(path, reference)
-
-    def check_divider(self, data, left, key, total=186):
-        self.assertEqual(unpack_from(">B2xH3xI", data, PAGE), (5, 1, 4))
-        self.assertEqual(unpack_from(">B2xH", data, 2*PAGE), (13, left))
-        self.assertEqual(unpack_from(">B2xH", data, 3*PAGE), (13, total-left))
-        # Unlike the promoted index entry, the divider is a copy. It must
-        # still be the last rowid on page 3 with its original payload.
-        slot, = unpack_from(">H", data, PAGE+12)
-        self.assertEqual(unpack_from(f">I{len(key)}s", data, PAGE+slot), (3, key))
-        last, = unpack_from(">H", data, 2*PAGE+8+2*(left-1))
-        self.assertEqual(unpack_from(f">B{len(key)}s", data, 2*PAGE+last), (11, key))
 
     def test_divider_width(self):
         # Crossing 2**56 shortens the old separator by one byte. With
