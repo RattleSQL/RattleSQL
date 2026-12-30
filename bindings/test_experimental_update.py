@@ -2,6 +2,7 @@
 from contextlib import closing
 from pathlib import Path
 import sqlite3
+from struct import unpack_from
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
@@ -199,14 +200,19 @@ class ExperimentalUpdate(unittest.TestCase):
                   'WHERE priority IS NOT NULL ORDER BY priority DESC,id', ())]
         self.check_stops(12, sql, reads, operation=operation)
 
-    def one_job(self):
+    def empty_queue(self):
         self.path.unlink()
         with closing(sqlite3.connect(self.path)) as db:
             db.executescript("""PRAGMA page_size=4096;
                 PRAGMA auto_vacuum=NONE;
                 CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INTEGER NOT NULL);
-                CREATE INDEX queue ON tasks(priority);
-                INSERT INTO tasks VALUES (1,10);""")
+                CREATE INDEX queue ON tasks(priority);""")
+
+    def one_job(self):
+        self.empty_queue()
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("INSERT INTO tasks VALUES (1,10)")
+            db.commit()
         token, job = next_job(self.path)
         self.assertEqual(job, (10, 1))
         return token, f"DELETE FROM tasks WHERE id={job[1]}"
@@ -261,6 +267,59 @@ class ExperimentalUpdate(unittest.TestCase):
             remove()
         self.assertEqual(self.path.read_bytes(), replaced)
         self.assertFalse(self.log.exists())
+
+    def test_grow_from_empty(self):
+        # Adapt Turso's padded_index to full-width jobs with tied priorities.
+        # SQLite creates the schema. Every split comes from a native insert.
+        self.empty_queue()
+        self.reference.write_bytes(self.path.read_bytes())
+        base = test_index_insert.BASE
+        token = counter(self.path)
+        inode = self.path.stat().st_ino
+        reads = [("SELECT id,priority FROM tasks NOT INDEXED ORDER BY id", ()),
+                 ("SELECT priority,id FROM tasks INDEXED BY queue WHERE priority IS NOT NULL ORDER BY priority,id", ())]
+
+        def reopen(edits, table_children, index_children, first):
+            self.assertFalse(self.log.exists())
+            self.assertEqual(self.path.stat().st_ino, inode)
+            image = self.path.read_bytes()
+            self.assertEqual(len(image), (3 + table_children + index_children) * 4096)
+            # Pages 2 and 3 stay the roots. Each interior root holds
+            # one fewer divider than it has children.
+            self.assertEqual(unpack_from(">B2xH", image, 4096),
+                             (5, table_children-1) if table_children else (13, edits))
+            self.assertEqual(unpack_from(">B2xH", image, 8192),
+                             (2, index_children-1) if index_children else (10, edits))
+            check(self.path, self.reference, reads)
+            self.assertEqual(next_job(self.path), (token + edits, first))
+
+        reopen(0, 0, 0, None)
+        start = 0
+        for count, table, index in ((177, 0, 0), (178, 2, 0), (185, 2, 0),
+                                    (186, 2, 2), (354, 2, 2), (355, 3, 2),
+                                    (371, 3, 2), (372, 3, 3)):
+            with closing(sqlite3.connect(self.reference)) as db:
+                for i in range(start, count):
+                    sql = test_index_insert.statement(base + i, base + i % 17)
+                    self.assertTrue(experimental.insert(self.path, sql, expected_counter=token+i, experimental=True))
+                    db.execute(sql)
+                db.commit()
+            reopen(count, table, index, (base, base))
+            start = count
+
+        # SQLite puts a new job first in a tie. RattleSQL moves it back
+        # across both index dividers on the same nine pages.
+        for path in (self.path, self.reference):
+            with closing(sqlite3.connect(path)) as db:
+                db.execute(test_index_insert.statement(base-1, base))
+                db.commit()
+        reopen(373, 3, 3, (base, base-1))
+        sql = f"UPDATE tasks SET priority={base+16} WHERE id={base-1}"
+        self.assertTrue(experimental.update(self.path, sql, expected_counter=token+373, experimental=True))
+        with closing(sqlite3.connect(self.reference)) as db:
+            db.execute(sql)
+            db.commit()
+        reopen(374, 3, 3, (base, base))
 
     def test_insert_and_split(self):
         self.path.unlink()
