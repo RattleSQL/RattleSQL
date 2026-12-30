@@ -559,22 +559,21 @@ on all three projects.
 | [Django 6.0.11](../tools/django-shadow.lock) | basic, lookup, aggregation, expressions, queries | 1,008 | 30 | 3 |
 | [Wagtail 8.1.1](../tools/wagtail-shadow.lock) | Page querysets, collections, locales and revisions with Django 6.0.11 | 127 | 0 | 0 |
 
-In one run **6,974 of 9,439 SELECTs matched**. None of the completed
-comparisons differed. The remaining 2,465 couldn't be compared. A passing
+On main **6,977 of 9,439 SELECTs matched**. None of the completed
+comparisons differed. The remaining 2,462 couldn't be compared. A passing
 upstream test can include many refusals or never execute a SELECT.
 
-The [previous build](https://github.com/RattleSQL/RattleSQL/tree/9e080b8b54b0b8a9a903116bceb4f446be5c651161c67dadb95f82b7f3889f33)
-matched 6,970. Django had 19 fewer native bind refusals this time.
-Two became matches, 15 reached Python conversion and two cursors
-were left undrained. Wagtail gained two more matches on a nine-column
-query with a similar OR filter, descending order and LIMIT. SQLAlchemy
-had the same outcomes.
+The [v0.3.2 run](release.md#checks-for-v032) matched 6,974.
+Three former refusals now match. Two Django queries use a column in
+parentheses, one in a UNION. A Wagtail join selects a parenthesized
+key with an alias, as in [Django’s prefetch](#fetch-a-page-of-tags-in-two-queries).
+The SQLAlchemy counts stayed the same.
 
 | Outcome | SQLAlchemy | Django | Wagtail | With Python functions |
 | --- | ---: | ---: | ---: | ---: |
-| Matched | 2,125 | 676 | 4,173 | 0 |
+| Matched | 2,125 | 678 | 4,174 | 0 |
 | Different | 0 | 0 | 0 | 0 |
-| Native SQL refusal | 163 | 376 | 56 | 174 |
+| Native SQL refusal | 163 | 374 | 55 | 174 |
 | Native bind refusal | 4 | 2 | 0 | 9 |
 | Python conversion | 0 | 263 | 663 | 0 |
 | Cursor left undrained | 44 | 218 | 409 | 0 |
@@ -777,5 +776,5 @@ from the current run before taking the top ten. It fails on a different
 answer, a changed test outcome or a project with no completed matches.
 
 Measured on 2026-12-30 with Python 3.12.16, SQLite 3.40.1 and the native
-reader with [timestamp filters](https://github.com/RattleSQL/RattleSQL/tree/bef0a6d037178ec43415815ee3d5e734fac896374691f24f774357c47423a464)
-(SHA-256 `2ec6ac002b8b918c619674ca4bf4fa9e157798b65b3ce2a993a4cc0a791399a1`).
+reader with [derived column checks](https://github.com/RattleSQL/RattleSQL/tree/6a8abcc33a6aebae7204a524e46b199ca87d60d97b470f113b674941fb6608ea)
+(SHA-256 `175fa7ee270feebd3ce126ec9ea9a107dd48e470227177fa872c1447975e0757`).

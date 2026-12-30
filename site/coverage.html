@@ -603,18 +603,17 @@
         <ol id="trial-bars" start="0" aria-label="First five trials"></ol>
         <output id="trial-answer" aria-live="polite"></output>
       </div>
-      <p>On main, switch the URL to <code>sqlite+rattlesql:///study.db</code> on a private, closed backup.
-        The v0.3.1 wheel lacks this driver. If scores tie, the engines can return different settings.</p>
+      <p>With the <a href="https://pypi.org/project/RattleSQL/0.3.2/">v0.3.2 wheel</a>, switch the URL to
+        <code>sqlite+rattlesql:///study.db</code> on a private, closed backup.
+        If scores tie, the engines can return different settings for <code>best_trial</code>.</p>
       <details>
         <summary>Try it on your study and compare costs</summary>
         <p>Choose one objective. The installed command lists all feasible winners in trial order.
-          Each completed trial must record the same constraints. From the checkout on Linux x86-64
-          with AVX2 and Python 3.12, run <code>make optuna-report</code> for the sample.
-          For your own file, build the wheel and let the installed snapshot command use SQLite to copy
-          committed data. It can include committed changes in the WAL while training continues.</p>
-        <pre>make bindings-wheel
-python3 -m venv .local/report
-.local/report/bin/python -m pip install '.local/wheels/rattlesql-0.0.dev2-py3-none-linux_x86_64.whl[optuna]'
+          Each completed trial must record the same constraints. On Linux x86-64 with AVX2, glibc 2.34+
+          and Python 3.12, install the reader separately from training. The snapshot command uses SQLite
+          to copy committed data, including changes in the WAL. Training can continue.</p>
+        <pre>python3 -m venv .local/report
+.local/report/bin/python -m pip install 'rattlesql[optuna]==0.3.2'
 copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
 .local/report/bin/rattlesql-study "$copy" --json</pre>
         <p>For multiple studies, use <code>--list</code> to find the name, then add <code>--study "model-A"</code>.
@@ -622,6 +621,18 @@ copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
           <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md#can-optuna-find-the-best-trial-on-a-backup">Method and limits</a></p>
         <p>For two objectives, use <code>--pareto</code> to export the trade-offs as JSON.
           <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md#when-is-a-larger-model-worth-it">How it works</a></p>
+        <p>On an <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/applications.md#can-i-read-an-older-optuna-study">Optuna 4.5.0 study</a>,
+          the model with the lowest loss exceeded the memory limit. Two others tied within budget.
+          We recovered both settings without migrating the database.</p>
+        <p>For a long run with few winners, try <code>--compact</code>.
+          On <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/applications.md#ten-thousand-trials">10,000 trials</a>,
+          both reports kept trials 0 and 9,999. Fetching parameters for just these two trials cut
+          peak memory from about 180 to 83 MiB. A
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/release.md#checks-for-v032">repeat run</a>
+          took 1.1 to 2.6 seconds in compact mode.
+          In v0.3.2 each extra winner needs a separate lookup. With
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md#ten-thousand-trials">200 tied winners</a>,
+          main read all their parameters in two queries instead of 200.</p>
         <p>With 5 or 1,000 trials, both drivers returned trial 2. Full exports include Python startup
           and checking every completed trial for ties. Repeated <code>best_trial</code> calls took
           longer with RattleSQL at the 95th percentile in both orders.</p>
@@ -644,11 +655,11 @@ copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
       <p>Each release runs the same 24 queries on one sample database. A filled square means the values, types and row order matched SQLite. An empty square means the reader refused the query.</p>
       <p><strong>Writer preview warning.</strong> The separate v0.3.0 and v0.3.1 queue demos can update the wrong
         row if the primary key is named <code>"NULL"</code>. Use the
-        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/update.md">corrected preview on main</a>
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/update.md">v0.3.2 preview</a>
         on disposable files only. The released readers cannot write.</p>
       <details id="full-leaf" class="page-replay">
         <summary>How did 1,100 jobs become 1,101 index entries?</summary>
-        <p>On main, the experimental writer moves job 1 from priority 7 to 3.
+        <p>In v0.3.2 the experimental writer moves job 1 from priority 7 to 3.
           The new entry needs seven bytes. Only six are free, so a neighboring page takes another key.</p>
         <div id="job-replay" hidden>
           <p>Stop the writer after a page write, sync or commit. Read a copy without its journal,
@@ -669,7 +680,7 @@ copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
       <details id="index-split" class="page-replay">
         <summary>Can ten free bytes save a 4 KiB page?</summary>
         <p>Try the same priority change with 1,700 jobs and with one job removed.
-          We killed the experimental writer on main at each stop, then reopened the original file in SQLite.</p>
+          We killed the v0.3.2 experimental writer at each stop, then reopened the original file in SQLite.</p>
         <div id="split-replay" hidden>
           <fieldset id="split-queues"><legend>Choose a queue</legend></fieldset>
           <p id="split-edit"></p>
@@ -690,7 +701,7 @@ copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
       </details>
       <details id="page-reuse" class="page-replay">
         <summary>Can one page leave the index and come back?</summary>
-        <p>Two jobs jump up the queue. Follow page 14 through both edits in the experimental writer on main.</p>
+        <p>Two jobs jump up the queue. Follow page 14 through both edits in the v0.3.2 experimental writer.</p>
         <div id="reuse-replay" hidden>
           <fieldset id="reuse-steps">
             <legend>Choose a step in the queue</legend>
@@ -732,7 +743,11 @@ copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
           </div>
         </div>
         <p>Reusing a page saves space in the database. The journal grows because it must save the page’s old bytes for rollback.</p>
-        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/update.md#add-a-job-on-main">Try this INSERT on main</a>
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/update.md#add-a-job-on-main">Try this INSERT in v0.3.2</a>
+        <p>What if the new job belongs on a full table page? v0.3.2 refuses that insert.
+          On main, <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#when-the-table-leaf-is-full">two table pages can share the load</a>.
+          Pages 3 and 4 go from 177 and 8 jobs to 93 each. With two free pages for the index,
+          the file stays at 28 KiB.</p>
       </details>
       <div class="scores" aria-label="Matches out of 24 reads">
         <div><span>v0.1.0</span><div class="cells" aria-hidden="true"></div><strong>1 / 24</strong></div>
@@ -741,6 +756,7 @@ copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
         <div><span>v0.2.2</span><div class="cells" aria-hidden="true"></div><strong>24 / 24</strong></div>
         <div><span>v0.3.0</span><div class="cells" aria-hidden="true"></div><strong>24 / 24</strong></div>
         <div><span>v0.3.1</span><div class="cells" aria-hidden="true"></div><strong>24 / 24</strong></div>
+        <div><span>v0.3.2</span><div class="cells" aria-hidden="true"></div><strong>24 / 24</strong></div>
       </div>
       <div class="replay">
       <div class="pick">
@@ -758,6 +774,7 @@ copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
           <span>v0.2.2<strong class="pass">Match</strong></span>
           <span>v0.3.0<strong class="pass">Match</strong></span>
           <span>v0.3.1<strong class="pass">Match</strong></span>
+          <span>v0.3.2<strong class="pass">Match</strong></span>
         </div>
       </div>
       <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/features.md#reproduce-in-sqlite">Reproduce the 24 reads ↗</a>
@@ -766,13 +783,17 @@ copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
       <p>On <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/features.md">24 fixed reads</a>,
-        v0.1.0 matched SQLite once, v0.2.0 matched 15 times and <a href="#releases">v0.2.1 through v0.3.1 matched all 24</a>.
+        v0.1.0 matched SQLite once, v0.2.0 matched 15 times and <a href="#releases">v0.2.1 through v0.3.2 matched all 24</a>.
         The last gap was <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#recursive-integer-series">an integer series</a>.</p>
       <p>What did SQLAlchemy, Django and Wagtail ask SQLite to do?
-        On main, 6,974 of 9,439 SELECTs matched SQLite. Django and Wagtail had 21 fewer binding refusals.
-        Four became matches. Python converted 15 results and two cursors stopped early.
+        With v0.3.2, 6,974 of 9,439 SELECTs matched SQLite.
         No completed comparison differed. The other 2,465 SELECTs could not be compared.
-        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md">See which queries stopped where</a>.</p>
+        On main, <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md#same-tests-two-drivers">three more queries matched</a>,
+        two from Django and one from Wagtail.</p>
+      <p>Django’s <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/applications.md#can-django-restore-the-export">export in v0.3.2</a>
+        kept all eight tag links, two untagged articles and an unused tag.
+        On main, <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md#fetch-a-page-of-tags-in-two-queries">prefetching four tags</a>
+        took just two queries, even when we read every article list twice.</p>
       <p>RattleSQL matched SQLite on <strong>450 parameterized queries</strong>.
         Turso 0.8.4 matched 448. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>

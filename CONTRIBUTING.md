@@ -274,7 +274,7 @@ release. PyPI trusts `RattleSQL/RattleSQL`, `pypi.yml`, environment `pypi`. The 
 same repository, `npm.yml`, environment `npm`, with **Allow npm publish**. Leave **Allow npm dist-tag** off.
 Neither workflow needs a registry secret.
 
-These settings [published v0.3.1](docs/release.md#checks-for-v031). Leave working publishers in place.
+These settings [published v0.3.2](docs/release.md#checks-for-v032). Leave working publishers in place.
 If one needs replacing, a [new npm publisher](https://docs.npmjs.com/trusted-publishers/) needs its
 first successful publish within two days. Allow time for registry caches to refresh before checking
 `npm view rattlesql version` and installing both drivers in fresh directories.

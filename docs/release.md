@@ -6,6 +6,65 @@ The CLI, SDK and registry packages remain read-only. The separate
 [experimental writer](update.md) can add, reprioritize and remove jobs on disposable queues.
 It rejects ambiguous bare identifiers that could select the wrong row in the previous previews.
 
+**Known reader issue.** Avoid `true` and `false` as column names or aliases inside subqueries.
+`SELECT true FROM (SELECT 42 AS true)` returns 42 in v0.3.2 and 1 in SQLite.
+[Use an explicit name](cli.md#reading-a-query-result) such as `SELECT score FROM (SELECT 42 AS score)`.
+
+[Download v0.3.2](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.3.2) for Linux x86-64 with AVX2.
+The drivers require glibc 2.34+, Python 3.10+ or Node.js 22+.
+Use a separate CPython 3.12 environment for the tested application extras.
+Run `sha256sum -c` on each archive's matching checksum before extracting it.
+
+| Download | Install or try | SHA-256 |
+| --- | --- | --- |
+| [PyPI](https://pypi.org/project/RattleSQL/0.3.2/#files) | `python -m pip install 'rattlesql[optuna]==0.3.2'` | `7095b2cdf09e37b7dd2c921d1f97c49553f46a3c4f103e60f5820e2d270bb206` |
+| [npm](https://www.npmjs.com/package/rattlesql/v/0.3.2) | `npm install rattlesql@0.3.2` | `030fe8604cb9a351d650036e63725483dea9d9ca8e2c38cf46b858d94fcf7183` |
+| [Standalone CLI](https://github.com/RattleSQL/RattleSQL/releases/download/v0.3.2/rattlesql-v0.3.2-linux-x86_64.tar.gz) | [Read a snapshot](https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/cli.md) | `78ee4c6b7d88f222f6e91975b1692d34fe786897004870615731abfdd14e7360` |
+| [SDK preview](https://github.com/RattleSQL/RattleSQL/releases/download/v0.3.2/rattlesql-sdk-preview-linux-x86_64.tar.gz) | [Use C, Python or Node.js offline](https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/bindings/README.md#offline-preview) | `a3a2cb1b0b66dc7cd608f41c4f52dc2a42cc4e1d69a86d43a7f3f951ac6542e9` |
+| [Update preview](https://github.com/RattleSQL/RattleSQL/releases/download/v0.3.2/rattlesql-update-preview-linux-x86_64.tar.gz) | [Add a job](https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/update.md#add-a-job-on-main) | `347421b3945719183b6825c70b4bf89c82c791e30758c5928d5efa2af1ae1d5f` |
+
+## Checks for v0.3.2
+
+[Reader](https://github.com/RattleSQL/RattleSQL/actions/runs/52810991461) and [staging](https://github.com/RattleSQL/RattleSQL/actions/runs/52811015622) checked
+[169bef1](https://github.com/RattleSQL/RattleSQL/tree/v0.3.2). The checked CLI and its extracted copy
+each passed 764 tests locally. GitHub's SQLite 3.45.1 ran 761 and skipped
+three that need SQLite 3.46. Both it and local SQLite 3.53.1 matched 21,472 join and 26,310 window
+queries. All 15 negative controls failed at their intended proof clauses.
+All six public downloads matched the reviewed draft and the staging log.
+The standalone CLI and writer binaries matched the local builds byte for byte.
+The two build hosts produced different native libraries and npm file modes.
+We checked the exported API and found the same reader in all four packages
+from each build. The sample database differed only in the header field
+that identifies the SQLite version.
+
+[Distribution](https://github.com/RattleSQL/RattleSQL/actions/runs/52815836701) repacked the same SDK for
+[npm](https://github.com/RattleSQL/RattleSQL/actions/runs/52815912068) and [PyPI](https://github.com/RattleSQL/RattleSQL/actions/runs/52815911965) with OIDC.
+Both registry downloads matched the local repacks of that SDK byte for byte.
+Clean installations on Python 3.12 and 3.13 and Node.js 22 and 24 checked typed
+results, BLOB views, write refusals and unchanged snapshots.
+`npm audit signatures` verified the registry signature and provenance attestation.
+A separate installation of both PyPI extras passed `pip check`. The installed
+snapshot and study commands returned the two feasible ties in both modes.
+
+The [application tests](https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/applications.md) used pinned inputs. Optuna 5.1.0
+recovered both feasible winners from a 4.5.0 database without migration.
+Django 6.0.11 exported 14 objects in 28 reads and SQLite restored all eight tag links.
+With CPython 3.12.16 and SQLite 3.40.1, the separate shadow run reproduced 2,193
+upstream outcomes. Of 9,439 SELECTs, 6,974 matched and 2,465 could not be compared.
+No completed comparison differed. SQLite supplied all application answers in that run.
+
+We repeated the [10,000-trial comparison](https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/applications.md#ten-thousand-trials)
+from this checkout on Linux x86-64 with Python 3.12.14 and SQLite 3.53.1.
+In opposite orders, native peak RSS was 185,868 / 185,464 KiB for the full command
+and 85,008 / 83,484 KiB for `--compact`. The respective times were 7.33 / 13.36 s
+and 2.52 / 1.13 s. The two tied winners matched across all eight exports.
+Load varied on the shared machine. The measurements exclude creating the study and backup.
+
+The separate writer passed 214 transaction tests. Its local recovery checks included
+9,786 modeled power cuts and 1,054 injected failures. The update demo compared 205 reads
+across 40 commits. [The old wrong-row example](https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/update.md)
+now fails before journaling. The packaged reader cannot perform these writes.
+
 ## Previous release · v0.3.1
 
 A JavaScript application can pass a `Uint8Array` slice from another context to the
@@ -246,29 +305,30 @@ matched the SHA-256 digests from the two builds.
 
 ## Comparing releases
 
-The six Linux releases ran the same SQL on the same snapshots.
+The seven Linux releases ran the same SQL on the same snapshots.
 **Every release since v0.2.0 matched SQLite on all 36 requests.** v0.1.0
 matched four lookups and refused the other 32 before returning any rows.
 
-| Application | v0.1.0 | v0.2.0 | v0.2.1 | v0.2.2 | v0.3.0 | v0.3.1 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| [Chinook](../site/catalogue.json) | 3/16 | 16/16 | 16/16 | 16/16 | 16/16 | 16/16 |
-| [Issue tracker](../site/workloads.json) | 1/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 |
-| [Airport directory](../site/workloads.json) | 0/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 |
+| Application | v0.1.0 | v0.2.0 | v0.2.1 | v0.2.2 | v0.3.0 | v0.3.1 | v0.3.2 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Chinook](../site/catalogue.json) | 3/16 | 16/16 | 16/16 | 16/16 | 16/16 | 16/16 | 16/16 |
+| [Issue tracker](../site/workloads.json) | 1/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 |
+| [Airport directory](../site/workloads.json) | 0/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 |
 
 These are application examples. For a wider SQL sample, see the
 [358 Turso queries](dialect.md#reproduce).
 
 Run `make release-compare` on Linux x86-64 with AVX2, glibc 2.34+, a C compiler,
 pkg-config, Python with pip and venv, Node.js and npm. The test verifies the
-eleven archive digests and installs all five SDKs offline. The v0.1.0 CLI predates
-parameters, so all six CLIs get SQL literals. SQLite gets the original bound
+thirteen archive digests and installs all six SDKs offline. The v0.1.0 CLI predates
+parameters, so all seven CLIs get SQL literals. SQLite gets the original bound
 request. A mismatch in value, type or order fails the test. A second pass uses
 parameters through the CLI, Python and Node.js for each SDK release. Both
 drivers also check column names and run from paths and byte images.
 The records for [v0.2.0](../tools/v0.2.0-work.json), [v0.2.1](../tools/v0.2.1-work.json),
-[v0.2.2](../tools/v0.2.2-work.json), [v0.3.0](../tools/v0.3.0-work.json) and [v0.3.1](../tools/v0.3.1-work.json)
-preserve rows, page visits and records decoded per request. Every counter matched from v0.2.1 through v0.3.1.
+[v0.2.2](../tools/v0.2.2-work.json), [v0.3.0](../tools/v0.3.0-work.json), [v0.3.1](../tools/v0.3.1-work.json)
+and [v0.3.2](../tools/v0.3.2-work.json)
+preserve rows, page visits and records decoded per request. Every counter matched from v0.2.1 through v0.3.2.
 The 16 Chinook requests visited 192 pages in total, the issue tracker 62
 and the airport directory 17,895. Repeated visits count each time.
 The [live results](https://rattlesql.dev/coverage.html) track the current reader.
@@ -277,18 +337,18 @@ The [live results](https://rattlesql.dev/coverage.html) track the current reader
 
 The [Linux probe](../tools/peak.c) takes the median of three fresh CLI
 processes per query. Peak resident memory includes the executable.
-Page visits exclude the schema. All six releases visited the same number of table pages
+Page visits exclude the schema. All seven releases visited the same number of table pages
 on each query. Peak memory varies from process to process, even for the same binary.
 
-| Query | Page visits | v0.1.0 peak KiB | v0.2.0 peak KiB | v0.2.1 peak KiB | v0.2.2 peak KiB | v0.3.0 peak KiB | v0.3.1 peak KiB |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Chinook track 1 | 2 | 292 | 1,632 | 3,156 | 2,144 | 3,096 | 2,208 |
-| Event 999,999 | 5 | 164 | 1,624 | 2,280 | 2,976 | 2,884 | 2,148 |
-| Count all events | 204,076 | 2,060 | 1,732 | 3,016 | 2,204 | 3,020 | 2,276 |
+| Query | Page visits | v0.1.0 peak KiB | v0.2.0 peak KiB | v0.2.1 peak KiB | v0.2.2 peak KiB | v0.3.0 peak KiB | v0.3.1 peak KiB | v0.3.2 peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chinook track 1 | 2 | 312 | 1,604 | 2,268 | 2,200 | 3,044 | 3,044 | 2,272 |
+| Event 999,999 | 5 | 184 | 1,636 | 2,088 | 2,204 | 2,940 | 3,024 | 2,272 |
+| Count all events | 204,076 | 2,060 | 1,452 | 2,152 | 2,144 | 2,148 | 2,148 | 2,144 |
 
 This run of `make release-compare` used SQLite 3.53.1, Linux 6.18.64 and an
 Intel Xeon Platinum 8370C. The [event table](../tools/footprint.py) has one
-million rows on 512-byte pages. All six CLIs counted cells without decoding
+million rows on 512-byte pages. All seven CLIs counted cells without decoding
 records. Memory depends on the host and which executable pages become resident.
 
 The [earlier run](https://github.com/RattleSQL/RattleSQL/blob/v0.2.1/docs/release.md#page-visits-and-memory)

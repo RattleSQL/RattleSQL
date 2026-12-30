@@ -9,7 +9,7 @@ Swap the engine for one whose rules are checked by mathematical proof, so they h
 inputs nobody thought to test.
 
 <!-- today -->
-> **In development.** On main, Python can export winning Optuna settings and read Django articles from a closed SQLite backup. A separate experimental writer can drain and refill a small disposable queue. SQLite handles recovery.
+> **In development.** Python can recover winning Optuna settings and export linked Django records from a private SQLite backup. The separate experimental writer can add, move and remove jobs in a disposable queue. SQLite handles recovery.
 <!-- /today -->
 
 **[rattlesql.dev](https://rattlesql.dev)** explains it with demos you can break.
@@ -51,7 +51,7 @@ on a model of a Linux disk. [Pull the plug](https://rattlesql.dev/#crash).
 | **Use it from your code** | ◐ Partly | ◐ Partly | ○ Not yet |
 | **Everything else SQLite does** | ○ Not yet | ○ Not yet | ○ Not yet |
 
-As of v0.3.1, 30 December 2026. [See what’s behind each answer](https://rattlesql.dev/#progress).
+As of v0.3.2, 30 December 2026. [See what’s behind each answer](https://rattlesql.dev/#progress).
 <!-- /progress -->
 
 ## Try it
