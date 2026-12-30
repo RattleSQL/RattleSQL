@@ -15,7 +15,7 @@ from zipfile import ZipFile
 from c_kit import STEM as KIT
 from moons import create
 from package import BINARY, ROOT, cli_files, cli_reference, inspect_library, license_files, shared_library, write_archive
-from python_wheel import DIST as METADATA, STEM as WHEEL, TAG
+from python_wheel import DIST as METADATA, ENTRY_POINTS, MODULES, STEM as WHEEL, TAG
 
 DIST = ROOT / ".local/dist"
 EXAMPLES = ROOT / "examples"
@@ -53,7 +53,9 @@ def assemble(archive):
         header = (ROOT / "bindings/rattlesql.h").read_bytes()
         if not whl.read("rattlesql/rattlesql.h") == kit["include/rattlesql.h"] == header:
             raise ValueError("the packaged C headers differ")
-        for name in ("__init__.py", "shadow.py"):
+        if whl.read(f"{METADATA}/entry_points.txt") != ENTRY_POINTS:
+            raise ValueError("stale SQLAlchemy entry point")
+        for name in MODULES:
             if whl.read(f"rattlesql/{name}") != (ROOT / "bindings/rattlesql" / name).read_bytes():
                 raise ValueError(f"stale Python module: {name}")
         for name in ("index.js", "index.d.ts", "package.json"):

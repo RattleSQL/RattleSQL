@@ -77,6 +77,12 @@ class Cursors(unittest.TestCase):
                 with self.assertRaises(rattlesql.ProgrammingError):
                     method()
 
+    def test_positional_slots_do_not_bind_mapping_keys(self):
+        for db in self.sources():
+            with self.assertRaises(rattlesql.ProgrammingError):
+                db.execute("SELECT ?", {"x": 3})
+            self.assertEqual(db.execute("SELECT ?", (rattlesql.Binary(b"ab"),)).fetchone(), (b"ab",))
+
     def test_failure_discards_results(self):
         for db in self.sources():
             cur = db.cursor()

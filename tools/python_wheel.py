@@ -18,14 +18,17 @@ VERSION = "0.0.dev2"
 TAG = "py3-none-linux_x86_64"
 STEM = f"rattlesql-{VERSION}"
 DIST = f"{STEM}.dist-info"
+MODULES = ("__init__.py", "shadow.py", "dialect.py")
+ENTRY_POINTS = b"[sqlalchemy.dialects]\nsqlite.rattlesql = rattlesql.dialect:RattleSQLDialect\n"
 
 
 def entries():
-    for name in ("__init__.py", "shadow.py"):
+    for name in MODULES:
         yield f"rattlesql/{name}", (ROOT / "bindings/rattlesql" / name).read_bytes()
     yield "rattlesql/librattlesql.so", shared_library()
     yield "rattlesql/rattlesql.h", (ROOT / "bindings/rattlesql.h").read_bytes()
     yield f"{DIST}/WHEEL", f"Wheel-Version: 1.0\nRoot-Is-Purelib: false\nTag: {TAG}\n".encode()
+    yield f"{DIST}/entry_points.txt", ENTRY_POINTS
     licenses = license_files()
     metadata = (f"Metadata-Version: 2.4\nName: rattlesql\nVersion: {VERSION}\n"
                 "Summary: Experimental read-only SQLite snapshot reader for Linux x86-64 with AVX2\n"

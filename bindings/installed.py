@@ -12,6 +12,11 @@ package = Path(rattlesql.__file__).resolve().parent
 assert package.is_relative_to(Path(sys.prefix).resolve())
 assert Path(rattlesql._lib._name).resolve() == package / "librattlesql.so"
 assert (package / "rattlesql.h").is_file()
+# Repacked older wheels can predate this optional dialect.
+if (package / "dialect.py").is_file():
+    point, = dist.entry_points.select(group="sqlalchemy.dialects", name="sqlite.rattlesql")
+    assert point.value == "rattlesql.dialect:RattleSQLDialect"
+    assert "sqlalchemy" not in sys.modules
 files = {str(path) for path in dist.files}
 for name in ("LICENSE", "LICENSE-APACHE", "third_party/turso/LICENSE.md", "third_party/runtime/rattle/NOTICE"):
     assert any(path.endswith(".dist-info/licenses/" + name) for path in files)

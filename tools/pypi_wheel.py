@@ -56,12 +56,17 @@ def main():
     path.parent.mkdir(parents=True, exist_ok=True)
     pack(path, entries(wheel, version), f"rattlesql-{version}.dist-info")
     with ZipFile(wheel) as before, ZipFile(path) as after:
-        # Older releases predate the optional shadow adapter. Keep the
+        # Older releases predate optional shadow and SQLAlchemy adapters. Keep the
         # complete runtime identical and exclude the separate writer.
         runtime = {"rattlesql/" + name for name in ("__init__.py", "librattlesql.so", "rattlesql.h")}
         shadow = "rattlesql/shadow.py" in before.namelist()
         if shadow:
             runtime.add("rattlesql/shadow.py")
+        if "rattlesql/dialect.py" in before.namelist():
+            runtime.add("rattlesql/dialect.py")
+            entry, = [name for name in before.namelist() if name.endswith(".dist-info/entry_points.txt")]
+            if before.read(entry) != after.read(f"rattlesql-{version}.dist-info/entry_points.txt"):
+                raise ValueError("repack changed the SQLAlchemy entry point")
         for archive in (before, after):
             if {p for p in archive.namelist() if ".dist-info/" not in p} != runtime:
                 raise ValueError("unexpected wheel contents")

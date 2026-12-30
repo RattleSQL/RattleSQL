@@ -1,9 +1,13 @@
 """Experimental in-process RattleSQL queries. No SQLite or subprocess dependency."""
 from collections import deque
+from collections.abc import Mapping
 import ctypes as c
 import os
 from pathlib import Path
 from weakref import WeakSet
+
+# SQLAlchemy uses the DB-API constructor for bound LargeBinary values.
+Binary = memoryview
 
 _MODULE = Path(__file__).resolve()
 _DEFAULT = _MODULE.with_name("librattlesql.so")
@@ -83,7 +87,8 @@ def visit_image(image, sql, on_row, params=(), *, on_columns=None, on_progress=N
 
 
 def _bind(params):
-    if isinstance(params, (str, bytes, bytearray, memoryview)):
+    # Iterating a mapping would silently bind its keys to positional slots.
+    if isinstance(params, (str, bytes, bytearray, memoryview, Mapping)):
         raise TypeError("pass parameters as a sequence of values")
     params = tuple(params)
     args = (_Parameter * len(params))()
