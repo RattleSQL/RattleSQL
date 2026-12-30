@@ -16,6 +16,7 @@ import sequence
 import sql_crash
 import priority
 import test_index_cross
+import test_index_insert
 import test_index_reuse
 import test_index_update
 import test_singleton
@@ -320,6 +321,11 @@ def update_case(path, label):
         return test_singleton.build_collapse(path), index_scans, test_singleton.COLLAPSE_PAGES
     elif label in ("eight", "restore8"):
         return test_singleton.build_eight(path), index_scans, test_singleton.EIGHT_PAGES
+    elif label in ("far", "unfar"):
+        return test_singleton.build_remote(path), index_scans, test_singleton.REMOTE_PAGES
+    elif label in ("root", "unroot", "mixed", "unmixed", "grow2", "ungrow2"):
+        free = {"root": 2, "mixed": 1, "grow2": 0}[label.removeprefix("un")]
+        return test_index_insert.build_insert(path, free), index_scans, test_index_insert.INSERT_PAGES
     elif label in ("split", "undo"):
         # Only the first five writes have corresponding old pages.
         return test_index_update.build_split(path), index_scans, (1, 4, 7, 8, 9, 10)
@@ -358,12 +364,13 @@ def update_faults(label):
             crash.require(db.execute(sql).rowcount == 1, sql)
             db.commit()
         _, new = scans(reference)
-        saved = writes[:-1] if label in ("split", "undo") else writes
+        saved = tuple(n for n in writes if n * 4096 <= len(original))
         log_size = 4096 + 4104*len(saved)
         calls = ["openat dir", "openat db", "fcntl db", f"pread64 db {len(original)}@0",
                  "openat journal", f"pwrite64 journal {log_size - 1}@1", *WRITE[4:],
                  *(f"pwrite64 db 4096@{4096*(page-1)}" for page in writes), *FINISH]
-        args = ["update", str(update_demo.counter(path)), sql]
+        operation = "insert" if sql.startswith("INSERT") else "update"
+        args = [operation, str(update_demo.counter(path)), sql]
         clean = crash.fork(root, "clean")
         attempt(clean, "commit", args, calls, None)
         changed = (clean / path.name).read_bytes()
@@ -371,7 +378,7 @@ def update_faults(label):
         crash.require(original != changed and len(changed) == length, "wrong priority edit or length")
         crash.require(scans(clean / path.name) == [new, new], "wrong clean commit")
         mode, start = "commit", 0
-        if label in ("undo", "restore", "free", "unleaf", "unmerge", "expand", "restore8"):
+        if label.startswith("un") or label in ("restore", "free", "expand", "restore8"):
             # The commit cases already cover the first database sync.
             mode, start = "rollback", calls.index("fsync db") + 1
             calls = [*calls[:start], f"pread64 db {length}@0", "openat journal", f"pread64 journal {log_size}@0",
@@ -521,7 +528,8 @@ def main():
     queue_faults()
     for label in ("update", "cross", "adjacent", "distant", "remote", "triple", "outside", "restore",
                   "split", "undo", "reuse", "free", "leaf", "unleaf", "merge", "unmerge", "collapse",
-                  "expand", "eight", "restore8"):
+                  "expand", "eight", "restore8", "far", "unfar", "root", "unroot", "mixed",
+                  "unmixed", "grow2", "ungrow2"):
         update_faults(label)
     lost_reply_faults()
     shared_faults()

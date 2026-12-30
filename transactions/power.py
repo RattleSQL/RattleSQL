@@ -13,6 +13,7 @@ import batches
 import crash
 import shrink
 import sql_crash
+import test_index_insert
 import test_index_reuse
 import test_index_update
 import test_singleton
@@ -241,9 +242,9 @@ def resize(shrinking, split=False):
         return counts, len(seen)
 
 
-# Fixture, saved pages, original size in pages, final freelist head and length.
+# Fixture, written pages, original size in pages, final freelist head and length.
 EDITS = {
-    "split": (test_index_update.build_split, (1, 4, 7, 8, 9), 9, 0, 0),
+    "split": (test_index_update.build_split, (1, 4, 7, 8, 9, 10), 9, 0, 0),
     "three leaves": (test_split_chain.build_spare, test_split_chain.WRITES, 14, 0, 0),
     "reuse": (test_index_reuse.build_reuse, test_index_reuse.PAGES, 10, 0, 0),
     "free leaf": (test_index_reuse.build_leaf, test_index_reuse.LEAF_PAGES, 11, 10, 1),
@@ -251,22 +252,25 @@ EDITS = {
     "collapse": (test_singleton.build_collapse, test_singleton.COLLAPSE_PAGES, 8, 7, 2),
     "rotation": (test_singleton.build_eight, test_singleton.EIGHT_PAGES, 16, 15, 2),
     "repair": (test_singleton.build_remote, test_singleton.REMOTE_PAGES, 18, 17, 1),
+    "two free": (test_index_insert.build_insert, test_index_insert.INSERT_PAGES, 7, 0, 0),
+    "one free": (lambda p: test_index_insert.build_insert(p, 1), test_index_insert.INSERT_PAGES, 6, 0, 0),
+    "no free": (lambda p: test_index_insert.build_insert(p, 0), test_index_insert.INSERT_PAGES, 5, 0, 0),
 }
 
 
 def update_frames(root, kind="split"):
     path = root / "transfer.db"
-    build, saved, pages, head, free = EDITS[kind]
+    build, writes, pages, head, free = EDITS[kind]
     sql = build(path)
-    writes = (*saved, 10) if kind == "split" else saved
-    args = ["update", sql]
+    saved = tuple(n for n in writes if n <= pages)
+    args = ["insert" if sql.startswith("INSERT") else "update", sql]
     steps = ["ready", "locked", "draft", "records", "published", "armed",
              *(f"write-{n}" for n in writes), "synced"]
     restore = ["recover-locked", "verified", *(f"undo-{n}" for n in saved)]
-    if kind == "split":
+    if saved != writes:
         restore.append("undo-size")
     restore.extend(["undo-synced", "undo-delete", "recovered"])
-    # An UPDATE has no restart receipt. Capture a real explicit rollback,
+    # A single edit has no restart receipt. Capture a real explicit rollback,
     # then commit on the restored file. Use the rollback capture through
     # sync so the journal keeps its original random seed throughout undo.
     rollback = capture(root, "rollback", steps + restore, args)
@@ -279,9 +283,10 @@ def update_frames(root, kind="split"):
     crash.require(len(frames["armed"].log) == SECTOR + len(saved) * (SECTOR + 8), "wrong journal size")
     crash.require(len(start) == pages * SECTOR, "unexpected original size")
     crash.require(final[32:40] == head.to_bytes(4, "big") + free.to_bytes(4, "big"), "wrong freelist")
-    if kind == "split":
-        crash.require(len(final) == 10 * SECTOR, "expected a 9-to-10 split")
-        crash.require(rollback["undo-9"].db == start + final[-SECTOR:], "missing untrimmed tail")
+    if saved != writes:
+        crash.require(len(final) == writes[-1] * SECTOR, "wrong final size")
+        tail = final[len(start):]
+        crash.require(rollback[f"undo-{saved[-1]}"].db == start + tail, "missing untrimmed tail")
         crash.require(rollback["undo-size"].db == start, "missing truncation")
     else:
         crash.require(len(start) == len(final), "unexpected growth")
@@ -308,7 +313,7 @@ def update_index(kind):
             folder = root / str(i)
             materialize(folder, image)
             try:
-                crash.require(prediction(frames, cut, image) == expected, "wrong UPDATE prediction")
+                crash.require(prediction(frames, cut, image) == expected, "wrong edit prediction")
                 # Only a published journal has an independent byte replay.
                 # SQLite alone opens and recovers the actual file pair.
                 if image.log == frames["armed"].log:
@@ -325,14 +330,15 @@ def update_index(kind):
                     crash.require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "bad index")
                 crash.require(path.read_bytes() == expected, "wrong recovered bytes or length")
             except Exception as exc:
-                raise AssertionError(f"UPDATE case {i}, after {cut}") from exc
+                raise AssertionError(f"{kind} case {i}, after {cut}") from exc
             counts[cut] += 1
             seen.add(image)
         # With a fixed length the counts depend on the number of
         # distinct changed pages. An append adds a separate size choice.
         fixed = {5: (272, 24, 163, 132), 6: (528, 26, 323, 260),
                  7: (1040, 28, 643, 516), 8: (2064, 30, 1283, 1028)}
-        totals = (432, 26, 227, 292) if kind == "split" else fixed[len(EDITS[kind][1])]
+        growth = {"split": (432, 26, 227, 292), "one free": (224, 24, 115, 148), "no free": (184, 23, 91, 140)}
+        totals = growth.get(kind, fixed[len(EDITS[kind][1])])
         crash.require((sum(counts.values()), len(counts), len(seen), replays) == totals,
                       (counts, len(seen), replays))
         return counts, len(seen), replays
@@ -421,6 +427,7 @@ if __name__ == "__main__":
     print("Both engines matched the byte model. Every transfer kept 100 credits.")
     for kind in EDITS:
         cases, states, replays = update_index(kind)
-        print(f"UPDATE {kind}: {sum(cases.values())} cases at {len(cases)} boundaries · {states} distinct disk images")
+        operation = "INSERT" if kind.endswith(" free") else "UPDATE"
+        print(f"{operation} {kind}: {sum(cases.values())} cases at {len(cases)} boundaries · {states} distinct disk images")
         print(f"SQLite recovery matched the byte model. RattleSQL replayed {replays} published journals in memory.")
     print("Control: omit the database sync before unlink and just 60 credits survive.")
