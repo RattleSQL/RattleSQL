@@ -1,5 +1,6 @@
 """SQLite owns the cursor, including failures and Python callbacks."""
 from contextlib import closing
+from datetime import datetime
 import json
 from pathlib import Path
 import sqlite3
@@ -87,6 +88,30 @@ class Shadow(unittest.TestCase):
             self.db.row_factory = lambda cur, row: ("changed",)
             self.assertEqual(self.db.execute("SELECT v FROM t LIMIT 1").fetchall(), [("changed",)])
         self.assertEqual(counts(self.db), (0, 2, 0))
+
+    def test_article_dates(self):
+        # Django reads a datetime object. Native rows contain TEXT. A
+        # successful native comparison of the filter cannot bridge that gap.
+        stamp = "2005-07-27 00:00:00"
+        calls = []
+        def convert(raw):
+            calls.append(raw)
+            return datetime.fromisoformat(raw.decode())
+        sql = ("SELECT id,pub_date FROM article WHERE (pub_date=? AND id>?) OR pub_date>?"
+               " ORDER BY pub_date,id LIMIT 1")
+        with patch.dict(sqlite3.converters, DATETIME=convert):
+            for detect in (0, sqlite3.PARSE_DECLTYPES):
+                with closing(shadow.connect(":memory:", detect_types=detect)) as db:
+                    db.execute("CREATE TABLE article(id INTEGER PRIMARY KEY,pub_date datetime)")
+                    db.executemany("INSERT INTO article VALUES(?,?)", [(1, stamp), (2, stamp)])
+                    row = db.execute(sql, (stamp, 1, stamp)).fetchall()
+                    self.assertEqual(row, [(2, datetime.fromisoformat(stamp) if detect else stamp)])
+                    self.assertEqual(db.execute(sql, (stamp, 2, stamp)).fetchall(), [])
+                    self.assertEqual(counts(db), (1, 1, 0) if detect else (2, 0, 0))
+                    report, = db.shadow_report()
+                    self.assertEqual(report["reasons"], {"conversion": 1} if detect else {})
+                    self.assertNotIn(stamp, str(report))
+        self.assertEqual(calls, [stamp.encode()])
 
     def test_fetchmany_size(self):
         class Size:
