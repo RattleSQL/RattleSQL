@@ -26,6 +26,37 @@
     th, td { padding: .48rem .45rem; border-bottom: 1px solid var(--line); text-align: left; overflow-wrap: anywhere; }
     th { color: var(--orange); font: 500 .78rem var(--mono); }
     td:first-child { font-variant-numeric: tabular-nums; }
+    #digits { max-width: 52rem; margin-top: 3rem; }
+    #digits h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); }
+    #digits figure { margin: 1.4rem 0; }
+    #digits figcaption { display: flex; justify-content: space-between; align-items: center; }
+    #digits label { padding: .35rem 0; font-size: 1rem; }
+    #digits input { display: block; position: static; clip-path: none; width: 100%; height: 2rem;
+      accent-color: var(--orange); margin: .5rem 0; cursor: pointer; }
+    #digits .tradeoffs { display: flex; align-items: center; gap: .55rem; cursor: pointer; }
+    #digits #frontier-only { margin: 0; width: 1.1rem; height: 1.1rem; flex: none; }
+    #digits input:focus-visible { outline: 2px solid var(--cream); outline-offset: 3px; }
+    #budget-value { font: 600 1.25rem Space,sans-serif; }
+    #plot { margin: 1.7rem 1.2rem .9rem 2.7rem; height: clamp(10rem, 26vw, 14rem); position: relative;
+      background: linear-gradient(90deg, #192748 var(--limit), #0b1331 var(--limit)); }
+    #plot .tick { position: absolute; border-top: 1px solid #3a466a; width: 100%; }
+    #plot .tick span { position: absolute; right: calc(100% + .4rem); transform: translateY(-50%); }
+    #plot .axis { position: absolute; left: var(--limit); top: 0; bottom: 0; border-left: 1px dashed var(--cream); }
+    #plot i { position: absolute; width: .66rem; height: .66rem; border-radius: 50%; background: #7b86aa;
+      transform: translate(-50%, 50%); border: 1px solid var(--ink); }
+    #plot .fits { background: #90e6df; }
+    #plot .best { background: var(--orange); outline: 2px solid var(--cream); outline-offset: 2px; z-index: 1; }
+    #plot, #plot-scale { font: .75rem var(--mono); color: #b9c5ec; }
+    #plot-scale { display: flex; justify-content: space-between; margin-left: 1.8rem; }
+    #budget-result { font-size: clamp(1.2rem, 3vw, 1.65rem); margin-top: .9rem; }
+    #budget-detail { margin: .25rem 0 0; font-size: .95rem; }
+    #digits details { margin-bottom: 1.4rem; }
+    #digits table { font-variant-numeric: tabular-nums; }
+    #digits td:not(:first-child), #digits th:not(:first-child) { text-align: right; }
+    #digits .selected { color: var(--orange); font-weight: bold; }
+    @media (max-width: 480px) {
+      #digits :is(th,td) { padding-inline: .12rem; font-size: .76rem; }
+    }
     #optuna { max-width: 52rem; margin-block: 3rem; border-block: 1px solid var(--line); padding-block: 2rem; }
     #optuna h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); }
     #optuna fieldset { padding: .4rem; }
@@ -520,6 +551,42 @@
     <p class="lead">A match means SQLite and RattleSQL returned the same rows, types and duplicates.
       A refusal returns an error before the first row. A wrong answer fails the check.
       The three applications run through the CLI, Python and Node.js.</p>
+    <section id="digits" aria-labelledby="digits-title">
+      <p class="label">Optuna × scikit-learn · Development branch</p>
+      <h2 id="digits-title">Which model fits in 64 KiB?</h2>
+      <p>The most accurate forest recognized 345 of 360 handwritten digits. Its tree arrays took
+        776,592 bytes. With a 64 KiB limit, SQLite and RattleSQL picked a smaller forest that got
+        304 right in 64,080 bytes.</p>
+      <div id="digit-replay" hidden>
+        <figure>
+          <figcaption><label for="model-budget">Tree array budget</label>
+            <output id="budget-value" for="model-budget"></output></figcaption>
+          <p>Validation accuracy · Each dot is one trained model. The dashed line marks the limit.</p>
+          <label class="tradeoffs"><input type="checkbox" id="frontier-only" aria-describedby="tradeoffs">
+            Show only the 11 models on the Pareto frontier</label>
+          <div id="plot" aria-hidden="true"></div>
+          <div id="plot-scale" aria-hidden="true"><span>4 KiB</span><span>16</span><span>64</span><span>256</span><span>1 MiB</span></div>
+          <input type="range" id="model-budget" min="2" max="10" value="6" step="1" aria-describedby="budget-detail">
+          <output id="budget-result" for="model-budget" aria-live="polite"></output>
+          <p id="budget-detail"></p>
+        </figure>
+        <details>
+          <summary id="digit-count">Inspect all 24 trials</summary>
+          <table><thead><tr><th>Trial</th><th>Trees</th><th>Depth</th><th>Features</th><th>Bytes</th><th>Right</th></tr></thead>
+          <tbody id="digit-trials"></tbody></table>
+        </details>
+      </div>
+      <p id="tradeoffs">Is one more correct prediction worth 36,864 bytes? Trial 20 got 303 right
+        in just 27,216 bytes. Both trials are on the Pareto frontier. You can’t improve either
+        model’s size or score without giving up ground on the other.</p>
+      <p>Move the limit to compare recorded results locally. The first Optuna study used a fixed
+        64 KiB limit on node and prediction arrays. Rebuilding its winner from RattleSQL’s JSON
+        yielded <strong>293 correct on 360 new digits</strong>. The second study compared size and
+        validation score directly. Both drivers returned the same 11 trade-offs.</p>
+      <p>Run <code>make digits-report</code> to repeat the search.
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md#which-model-fits-in-64-kib">Training and checks</a>
+        · <a href="#optuna">Try your own backup</a></p>
+    </section>
     <section id="optuna" aria-labelledby="optuna-title">
       <p class="label">Optuna 5.1.0 · Read-only Python preview</p>
       <h2 id="optuna-title">Which trial won?</h2>
@@ -540,32 +607,36 @@
         The v0.3.1 wheel lacks this driver. If scores tie, the engines can return different settings.</p>
       <details>
         <summary>Try it on your study and compare costs</summary>
-        <p>Choose an unconstrained study with one objective. The sample script lists every tied winner
-          in trial order. From the checkout on Linux x86-64
+        <p>Choose one objective. The installed command lists all feasible winners in trial order.
+          Each completed trial must record the same constraints. From the checkout on Linux x86-64
           with AVX2 and Python 3.12, run <code>make optuna-report</code> for the sample.
-          For your own file, build the wheel, then let SQLite take a backup.</p>
+          For your own file, build the wheel and let the installed snapshot command use SQLite to copy
+          committed data. It can include committed changes in the WAL while training continues.</p>
         <pre>make bindings-wheel
 python3 -m venv .local/report
-.local/report/bin/python -m pip install .local/wheels/rattlesql-0.0.dev2-*.whl optuna==5.1.0 SQLAlchemy==2.1.10
-copy=$(python3 examples/snapshot.py study.db) &amp;&amp;
-.local/report/bin/python -I examples/best_trial.py "$copy"</pre>
-        <p>For multiple studies, add <code>--study "model-A"</code> with the exact study name.
+.local/report/bin/python -m pip install '.local/wheels/rattlesql-0.0.dev2-py3-none-linux_x86_64.whl[optuna]'
+copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
+.local/report/bin/rattlesql-study "$copy" --json</pre>
+        <p>For multiple studies, use <code>--list</code> to find the name, then add <code>--study "model-A"</code>.
           Keep the backup private and unchanged until the report exits. Use SQLite for training and migrations.
           <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md#can-optuna-find-the-best-trial-on-a-backup">Method and limits</a></p>
-        <p>With 5 or 1,000 trials, both drivers returned trial 2. Repeated lookups took longer with RattleSQL at the 95th percentile.
-          These timings cover <code>best_trial</code> alone. Listing every tie also loads the completed trials.</p>
+        <p>For two objectives, use <code>--pareto</code> to export the trade-offs as JSON.
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md#when-is-a-larger-model-worth-it">How it works</a></p>
+        <p>With 5 or 1,000 trials, both drivers returned trial 2. Full exports include Python startup
+          and checking every completed trial for ties. Repeated <code>best_trial</code> calls took
+          longer with RattleSQL at the 95th percentile in both orders.</p>
         <table>
-          <caption>One Linux run of <code>make optuna-bench</code></caption>
-          <thead><tr><th>Trials</th><th>Driver</th><th>First (ms)</th><th>Warm p95 (ms)</th><th>Peak (MiB)</th></tr></thead>
+          <caption>Full JSON export · Two Linux runs in opposite orders</caption>
+          <thead><tr><th>Trials</th><th>Driver</th><th>Time (ms)</th><th>Peak (MiB)</th></tr></thead>
           <tbody>
-            <tr><td>5</td><td>SQLite</td><td>404.49</td><td>4.26</td><td>67.9</td></tr>
-            <tr><td>5</td><td>RattleSQL</td><td>401.83</td><td>7.53</td><td>67.7</td></tr>
-            <tr><td>1,000</td><td>SQLite</td><td>335.24</td><td>5.60</td><td>67.0</td></tr>
-            <tr><td>1,000</td><td>RattleSQL</td><td>291.33</td><td>7.30</td><td>70.2</td></tr>
+            <tr><td>5</td><td>SQLite</td><td>873 / 823</td><td>66.2 / 65.4</td></tr>
+            <tr><td>5</td><td>RattleSQL</td><td>869 / 893</td><td>67.4 / 67.2</td></tr>
+            <tr><td>1,000</td><td>SQLite</td><td>946 / 1,464</td><td>75.1 / 73.3</td></tr>
+            <tr><td>1,000</td><td>RattleSQL</td><td>1,094 / 1,326</td><td>76.4 / 75.7</td></tr>
           </tbody>
         </table>
-        <p>First result includes opening the study after imports. Warm p95 covers 40 calls on the same study.
-          Peak memory includes Python. <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md#cost-of-a-report">Measurement details</a></p>
+        <p>The left values ran SQLite first. The right values ran RattleSQL first. Backup time is excluded.
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md#cost-of-a-report">Costs and warm lookups</a></p>
       </details>
     </section>
     <section id="releases" aria-labelledby="releases-title">

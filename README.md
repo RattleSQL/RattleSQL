@@ -9,7 +9,7 @@ Swap the engine for one whose rules are checked by mathematical proof, so they h
 inputs nobody thought to test.
 
 <!-- today -->
-> **In development.** The CLI and drivers read closed SQLite files. On main a separate experimental writer can add, reprioritize and remove jobs in a small throwaway queue. SQLite handles recovery.
+> **In development.** On main, Python can export winning Optuna settings and read Django articles from a closed SQLite backup. A separate experimental writer can drain and refill a small disposable queue. SQLite handles recovery.
 <!-- /today -->
 
 **[rattlesql.dev](https://rattlesql.dev)** explains it with demos you can break.

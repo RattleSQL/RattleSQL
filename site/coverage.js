@@ -1568,6 +1568,72 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
   document.getElementById(score).textContent = count + ' / ' + total;
 }
 
+function showDigits({trials, validation, budget, frontier}) {
+  const only = document.getElementById('frontier-only');
+  const range = document.getElementById('model-budget');
+  const plot = document.getElementById('plot');
+  const table = document.getElementById('digit-trials');
+  const number = n => n.toLocaleString('en-US');
+  for (const percent of [50, 75, 100]) {
+    const line = append(plot, 'div');
+    line.className = 'tick';
+    line.style.bottom = (percent - 50) * 2 + '%';
+    append(line, 'span', percent + '%');
+  }
+  append(plot, 'div').className = 'axis';
+  const marks = trials.map((trial, i) => {
+    const dot = append(plot, 'i');
+    dot.style.left = (Math.log2(trial.bytes / 4096) / 8) * 100 + '%';
+    dot.style.bottom = (trial.correct / validation - 0.5) * 200 + '%';
+    dot.title = 'Trial ' + i + ' · ' + number(trial.bytes) + ' bytes · ' + trial.correct + ' correct';
+    const row = append(table, 'tr');
+    for (const value of [i, trial.trees || 1, trial.depth, trial.fraction * 100 + '%', number(trial.bytes), trial.correct]) {
+      append(row, 'td', String(value));
+    }
+    return {dot, row};
+  });
+  function render() {
+    const kib = 2 ** range.valueAsNumber;
+    const limit = kib * 1024;
+    const label = number(kib) + ' KiB';
+    range.setAttribute('aria-valuetext', label);
+    document.getElementById('budget-value').value = label;
+    plot.style.setProperty('--limit', (range.valueAsNumber - 2) * 12.5 + '%');
+    const visible = (_, i) => !only.checked || frontier.includes(i);
+    const eligible = trials.filter(visible).filter(t => t.bytes <= limit);
+    document.getElementById('digit-count').textContent = only.checked ? 'Inspect the 11 trade-offs' : 'Inspect all 24 trials';
+    const score = Math.max(...eligible.map(t => t.correct));
+    const winners = [];
+    trials.forEach((trial, i) => {
+      marks[i].dot.hidden = marks[i].row.hidden = !visible(trial, i);
+      const fits = trial.bytes <= limit && !marks[i].dot.hidden;
+      const best = fits && trial.correct === score;
+      marks[i].dot.className = best ? 'best' : fits ? 'fits' : '';
+      marks[i].row.classList.toggle('selected', best);
+      if (best) winners.push(i);
+    });
+    const answer = document.getElementById('budget-result');
+    const detail = document.getElementById('budget-detail');
+    if (!winners.length) {
+      answer.value = 'No model fits this budget.';
+      detail.textContent = 'The smallest tree uses ' + number(Math.min(...trials.map(t => t.bytes))) + ' bytes.';
+      return;
+    }
+    const winner = trials[winners[0]];
+    answer.value = 'Trial' + (winners.length > 1 ? 's ' : ' ') + winners.join(', ') + ' · ' + score + ' / ' + validation + ' correct';
+    const model = winner.trees ? winner.trees + ' trees' : 'One tree';
+    const count = eligible.length === 1 ? '1 model fits. ' : eligible.length + ' models fit. ';
+    detail.textContent = (only.checked ? 'On the frontier, ' : '') + count + (winners.length > 1 ? 'See all tied settings below.' :
+      model + ', depth ' + winner.depth + ', ' + number(winner.bytes) + ' bytes.');
+  }
+  only.checked = false;
+  only.addEventListener('change', render);
+  range.value = Math.log2(budget / 1024);
+  range.addEventListener('input', render);
+  render();
+  document.getElementById('digit-replay').hidden = false;
+}
+
 function showTrials({scores, winners}) {
   const rule = document.getElementById('trial-rule');
   const list = document.getElementById('trial-bars');
@@ -1592,10 +1658,11 @@ function showTrials({scores, winners}) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, imports, filters, elements, totals, spelling, counts, search, rates, radio, parentheses, queues, comparisons, states, bands, intervals, priority, split, reuse, roots, trials] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, imports, filters, elements, totals, spelling, counts, search, rates, radio, parentheses, queues, comparisons, states, bands, intervals, priority, split, reuse, roots, trials, digits] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('imports'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses'), read('queues'), read('comparisons'), read('states'), read('bands'), read('intervals'), read('priority'), read('split'), read('reuse'), read('root'), read('optuna')]);
+     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('imports'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses'), read('queues'), read('comparisons'), read('states'), read('bands'), read('intervals'), read('priority'), read('split'), read('reuse'), read('root'), read('optuna'), read('digits')]);
   showTrials(trials);
+  showDigits(digits);
   showPriority(priority);
   showSplit(split);
   showReuse(reuse);

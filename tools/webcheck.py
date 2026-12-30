@@ -256,6 +256,28 @@ def still(browser, url):
 
 
 def trial_replay(page, url):
+    visit(page, url + "coverage.html#digits", "#digit-replay")
+    data = json.loads((SITE / "digits.json").read_text())
+    assert page.locator("#plot i").count() == 24
+    assert page.inner_text("#budget-result") == "Trial 21 · 304 / 360 correct"
+    press(page, "#digits summary")
+    assert page.locator("#digit-trials tr").count() == 24
+    press(page, "#frontier-only", "Space")
+    front = [str(i) for i in data["frontier"]]
+    assert page.locator("#plot i:visible").count() == len(front) == 11
+    assert page.locator("#digit-trials tr:visible td:first-child").all_text_contents() == front
+    assert page.inner_text("#budget-result") == "Trial 21 · 304 / 360 correct"
+    press(page, "#frontier-only", "Space")
+    assert page.locator("#plot i:visible").count() == 24
+    for power in range(2, 11):
+        press(page, "#model-budget", "Home" if power == 2 else "ArrowRight")
+        fits = [(r["correct"], i) for i, r in enumerate(data["trials"]) if r["bytes"] <= 1024 << power]
+        best = [str(i) for score, i in fits if score == max(fits)[0]]
+        assert page.locator("#digit-trials .selected td:first-child").all_text_contents() == best
+        assert page.locator("#plot .best").count() == len(best)
+        if not best:
+            assert "No model fits" in page.inner_text("#budget-result")
+    assert page.inner_text("#budget-result") == "Trial 19 · 345 / 360 correct"
     visit(page, url + "coverage.html#optuna", "#trial-replay")
     for index, (trial, value) in enumerate(((2, 0.1), (0, 0.8), (1, 0.4))):
         if index:
