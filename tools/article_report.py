@@ -37,18 +37,19 @@ def setup(driver):
 def create_database():
     setup("sqlite")
     from django.db import connection
-    from lookup.models import Article, Author
+    from lookup.models import Article, Author, Tag
 
     assert not DATABASE.exists()
     with connection.schema_editor() as editor:
         editor.create_model(Author)
         editor.create_model(Article)
+        editor.create_model(Tag)  # Django creates the join table too.
 
 
 def seed():
     create_database()
     from django.db import connection
-    from lookup.models import Article, Author
+    from lookup.models import Article, Author, Tag
 
     # IDs, dates and relationships from lookup.LookupTests.test_get_next_previous_by.
     Author.objects.create(name="Author 1", alias="a1", bio="x" * 4001)
@@ -57,6 +58,9 @@ def seed():
     Author.objects.create(name="Author 3", bio="50%_off")
     for i, date in enumerate(DATES, 1):
         Article.objects.create(headline=f"Article {i}", pub_date=date, author_id=1 if i <= 4 else 2, slug=f"a{i}")
+    # Tags span both authors. Two articles and one tag have no links.
+    for name, ids in (("Science", [7, 1, 3]), ("Arts", [3, 5, 7]), ("Weather", [4, 5]), ("Archive", [])):
+        Tag.objects.create(name=name).articles.add(*ids)
     connection.close()
 
 
@@ -72,15 +76,36 @@ def check_publications():
     ]
 
 
+def check_tags():
+    from lookup.models import Article, Tag
+
+    # Follow the join table in both directions, keeping empty groups.
+    articles = Article.objects.order_by("pk", "tag__name").values_list("pk", "tag__name")
+    assert list(articles) == [
+        (1, "Science"), (2, None), (3, "Arts"), (3, "Science"), (4, "Weather"),
+        (5, "Arts"), (5, "Weather"), (6, None), (7, "Arts"), (7, "Science"),
+    ]
+    tags = Tag.objects.order_by("pk", "-articles__pub_date", "articles__headline")
+    assert list(tags.values_list("name", "articles__pk")) == [
+        ("Science", 3), ("Science", 7), ("Science", 1), ("Arts", 5), ("Arts", 3),
+        ("Arts", 7), ("Weather", 5), ("Weather", 4), ("Archive", None),
+    ]
+
+
 def dump():
     from django.core.management import call_command
 
     output = StringIO()
-    call_command("dumpdata", "lookup.Author", "lookup.Article", stdout=output)
+    call_command("dumpdata", "lookup.Author", "lookup.Article", "lookup.Tag", stdout=output)
     fixture = output.getvalue()
-    assert [(row["model"], row["pk"]) for row in json.loads(fixture)] == [
+    rows = json.loads(fixture)
+    assert [(row["model"], row["pk"]) for row in rows] == [
         ("lookup.author", i) for i in range(1, 4)
-    ] + [("lookup.article", i) for i in range(1, 8)]
+    ] + [("lookup.article", i) for i in range(1, 8)] + [("lookup.tag", i) for i in range(1, 5)]
+    # The automatic join table is serialized as article IDs in model order.
+    assert [row["fields"]["articles"] for row in rows if row["model"] == "lookup.tag"] == [
+        [3, 7, 1], [5, 3, 7], [5, 4], [],
+    ]
     return fixture
 
 
@@ -98,6 +123,7 @@ def restore(fixture):
     authors = Article.objects.order_by("pk").values_list("author__name", flat=True)
     assert list(authors) == ["Author 1"] * 4 + ["Author 2"] * 3
     check_publications()
+    check_tags()
     assert dump() == fixture
     connection.close()
 
@@ -184,8 +210,9 @@ def read(driver):
         unpublished = list(Author.objects.filter(~Exists(related)).values_list("pk", flat=True))
         assert unpublished == [3]
         check_publications()
+        check_tags()
         fixture = dump()
-    assert count == 21
+    assert count == 28
     if driver == "sqlite+rattlesql":
         check_read_only()
     connection.close()
