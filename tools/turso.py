@@ -34,6 +34,10 @@ def check(ok, description):
 
 if __name__ == "__main__":
     check(upstream("LICENSE.md") == (DEST / "LICENSE.md").read_text(), "Turso license")
+    affinity = upstream("core/vdbe/affinity.rs")
+    start = affinity.index("pub(crate) fn is_space(")
+    end = affinity.index("\n}", start) + 2
+    check(affinity[start:end] in (ROOT / "src/scalar.rt").read_text(), "numeric whitespace")
     collate = upstream("core/translate/collate.rs")
     for name in ("nocase_cmp", "rtrim_cmp"):
         start = collate.index(f"fn {name}(")

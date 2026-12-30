@@ -3737,6 +3737,12 @@ integers and finite REAL literals. Use `=`, `==`, `!=`, `<>`, `<`, `<=`, `>`, `>
 or `BETWEEN a AND b`. For example, `Total BETWEEN .99 AND 1.98` tests the
 stored number. Exponents work too. Numeric parameters still require integers.
 
+On main a column with NUMERIC affinity and BINARY collation can also
+compare with text that stays text, such as `pub_date > '2005-07-27'`
+on a DATETIME column. A scan compares stored numbers below text and
+BLOBs above it. A numeric prefix is fine. Complete numeric strings
+and strings containing a zero byte are refused on this path.
+
 Use the integer `-9223372036854775808` to find the smallest possible rowid.
 With a trailing `.0`, SQLite can give different answers for an equality lookup
 and a scan. RattleSQL rejects that REAL value in rowid equality and IN lists.

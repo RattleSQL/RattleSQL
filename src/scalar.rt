@@ -83,10 +83,28 @@ fn number(s: &str) -> Check<Value> {
     Ok(Value::Real(s.parse::<f64>().map_err(|_| "invalid decimal")?))
 }
 
+// Turso core/vdbe/affinity.rs is_space and apply_numeric_affinity
+// (e716c4d73a63, MIT). A numeric prefix alone leaves TEXT unchanged.
+pub(crate) fn is_space(byte: u8) -> bool {
+    // Matches SQLite's ctype table (0x09-0x0D, 0x20), which includes 0x0B
+    // (vertical tab) unlike Rust's is_ascii_whitespace().
+    matches!(byte, b' ' | b'\t' | b'\n' | b'\x0b' | b'\x0c' | b'\r')
+}
+
+fn numeric_input(text: &str) -> &str {
+    text.trim_matches(|c: char| c.is_ascii() && is_space(c as u8))
+}
+
+pub(crate) fn remains_text(text: &str) -> bool {
+    let s = numeric_input(text);
+    // SQLite versions disagree about a NUL after digits.
+    !s.as_bytes().contains(&0) && (s.is_empty() || decimal(s) < s.len())
+}
+
 // Window positions require the entire string to be numeric. Arithmetic
 // below instead accepts a numeric prefix and treats other text as zero.
 pub(crate) fn whole_number(text: &str) -> Option<i64> {
-    let s = text.trim_matches(|c: char| c.is_ascii_whitespace() || c as u32 == 11);
+    let s = numeric_input(text);
     if s.is_empty() || decimal(s) != s.len() { return None; }
     match number(s).ok()? {
         Value::Integer(n) => Some(n),
@@ -100,7 +118,7 @@ pub(crate) fn whole_number(text: &str) -> Option<i64> {
 // contributes an integer. BLOBs, prefixes and nonnumbers enter the
 // floating path. Scan bytes so an arbitrary BLOB suffix needs no copy.
 pub(crate) fn aggregate_number(bytes: &[u8], blob: bool) -> Check<Value> {
-    let space = |b: &u8| matches!(*b, 9..=13 | 32);
+    let space = |b: &u8| is_space(*b);
     let start = bytes.iter().take_while(|b| space(b)).count();
     let input = &bytes[start..];
     let end = decimal_bytes(input);

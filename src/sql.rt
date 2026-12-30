@@ -1245,6 +1245,7 @@ pub struct Domain {
     rowid: bool,
     real: bool,
     decimal: bool,
+    numeric_affinity: bool,
     text: bool,
     pub collation: Option<Collation>,
     numeric: bool,
@@ -1268,8 +1269,8 @@ impl Domain {
     }
 
     pub fn expression(bytes: bool) -> Self {
-        Self { integer: false, rowid: false, real: false, decimal: false, text: false, numeric: true, bytes,
-               collation: Some(Collation::Binary) }
+        Self { integer: false, rowid: false, real: false, decimal: false, numeric_affinity: false,
+               text: false, numeric: true, bytes, collation: Some(Collation::Binary) }
     }
 }
 
@@ -1279,6 +1280,7 @@ fn domain(table: &Table, key: usize) -> Domain {
              rowid: key == cols.len() || cols[key].alias || cols[key].derived_rowid,
              real: key < cols.len() && cols[key].real,
              decimal: key < cols.len() && cols[key].decimal,
+             numeric_affinity: key < cols.len() && cols[key].numeric_affinity,
              text: key < cols.len() && cols[key].text,
              collation: if key == cols.len() { Some(Collation::Binary) } else { cols[key].collation },
              numeric: key == cols.len() || cols[key].filterable || cols[key].real,
@@ -1456,6 +1458,11 @@ fn comparison(t: &mut Tokens<'_>, domain: &Domain, op: &str, params: &[Cell<'_>]
             bound_test(op, Number::Real(x))?
         }
         Value::Null => Test::Unknown,
+        // A DATETIME declaration has NUMERIC affinity. An ISO timestamp
+        // has only a numeric prefix, so SQLite leaves the operand as TEXT.
+        Value::Text(s) if domain.numeric_affinity && domain.binary() && scalar::remains_text(&s) => {
+            Test::StoredText(ComparisonOp::parse(op).ok_or("expected a comparison operator")?, s)
+        }
         Value::Text(_) | Value::Blob(_) => {
             if bytes && matches!(op, "!=" | "<>") {
                 return Ok(Test::List(vec![value], true));
@@ -5127,7 +5134,7 @@ pub fn result_input(root: u32, left: String, names: &[String], domains: &[Domain
         cols.push(crate::schema::Column {
             name: name.to_string(), stored: i, missing: crate::schema::Missing::Required, collation: d.collation, byte_equality: d.bytes,
             filterable: d.numeric && !d.real, real: d.real, decimal: d.decimal, derived_rowid: d.rowid,
-            integer: d.integer, bare_integer: false, text: d.text, alias: false,
+            integer: d.integer, bare_integer: false, text: d.text, alias: false, numeric_affinity: d.numeric_affinity,
         });
     }
     Ok(Input { root, name: String::new(), left, table: Table { cols, leading: None }, result: true })

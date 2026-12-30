@@ -13,6 +13,9 @@
   For a bare `? = column`, use the column's comparison rules. Keep the original parameter position
   and leave `? = ?` to constant evaluation. Check test_relationship_parameter in tests/test_join.py.
   Compare mixed storage classes at the signed and floating-point boundaries in `tests/test_predicates.py`.
+  A NUMERIC column such as DATETIME can compare against BINARY text that stays text. Refuse complete
+  numeric spellings and embedded NUL. Use StoredText on scans. An upper text interval alone would skip
+  smaller numeric values. Check test_numeric_affinity_text and test_django_get_next_previous_by.
   Avoid rowid pruning under NOT, OR or CASE. A conditional equality cannot drive a join probe.
   Only a required IS or IS NOT DISTINCT FROM can probe NULL keys. Visit every match and charge
   each candidate before residual ON tests. A rowid in an outer join prefix can itself be NULL.

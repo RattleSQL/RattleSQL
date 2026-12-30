@@ -49,6 +49,7 @@ pub enum Test {
     Outside(Number, Number),
     NullBound { known: Number, lower: bool, negated: bool },
     TextBound(ComparisonOp, Value),
+    StoredText(ComparisonOp, String), // Compare across storage classes. Never use a text-only interval.
     TextSpan((ComparisonOp, Value), (ComparisonOp, Value), bool), // BINARY lower, upper, negated
     Unknown, // comparison with a NULL argument
     TruthyText, // a text function used as a predicate
@@ -123,7 +124,7 @@ impl Test {
     pub fn seekable(&self) -> bool {
         if self.text_span().is_some() { return true; }
         !matches!(self, Test::Different(_) | Test::Outside(_, _) | Test::NullBound { .. }
-            | Test::TextBound(..) | Test::TextSpan(..)
+            | Test::TextBound(..) | Test::TextSpan(..) | Test::StoredText(..)
             | Test::Unknown | Test::TruthyText | Test::Identity(..) | Test::Boolean(..) | Test::Pattern { .. }
             | Test::List(_, _) | Test::Members(..) | Test::Set(_, _, _) | Test::Exists(_, _))
     }
@@ -180,6 +181,7 @@ impl Test {
                 return Ok((crate::scalar::boolean_value(value)? == Some(*expected)) != *negate);
             }
             Test::Bytes(wanted) => return Ok(Self::bytes_match(value, wanted)),
+            Test::StoredText(op, s) => return Ok(ColumnOp::Compare(*op).compare(value, &Cell::Text(s)) == Some(true)),
             Test::Equal(_) | Test::Span(..) | Test::Outside(..) | Test::NullBound { .. }
             | Test::TextBound(..) | Test::TextSpan(..) | Test::Unknown =>
                 return Ok(self.filter_range(value)? == Some(true)),
@@ -238,7 +240,9 @@ impl Test {
     }
 
     pub fn accepts(&self, value: &Value) -> crate::Check<bool> {
-        if matches!(self, Test::Identity(..) | Test::Boolean(..)) { return self.accepts_cell(&value.cell()); }
+        if matches!(self, Test::Identity(..) | Test::Boolean(..) | Test::StoredText(..)) {
+            return self.accepts_cell(&value.cell());
+        }
         if matches!(self, Test::NullBound { .. } | Test::Outside(..) | Test::TextBound(..) | Test::TextSpan(..)) {
             return Ok(self.filter_range(&value.cell())? == Some(true));
         }

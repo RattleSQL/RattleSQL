@@ -24,6 +24,7 @@ pub struct Column {
     pub integer: bool, // affinity, including BIGINT and INTEGER(4)
     pub bare_integer: bool, // only this declaration can alias the rowid
     pub decimal: bool,
+    pub numeric_affinity: bool, // fallback after INTEGER, TEXT, BLOB and REAL
     pub filterable: bool,
     pub byte_equality: bool,
     pub text: bool,
@@ -318,6 +319,7 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>,
     let filterable = integer || before_type == t.rest;
     let mut collation = Some(Collation::Binary);
     let byte_column = text || blob || before_type == t.rest;
+    let numeric_affinity = !byte_column && !integer && !real;
     let mut alias = false;
     let mut required = stored == 0;
     let mut not_null = false;
@@ -375,7 +377,7 @@ fn column(t: &mut Tokens<'_>, stored: usize, keys: &mut Vec<(usize, bool)>,
     let mut missing = default.unwrap_or(Missing::Null);
     if required || (not_null && matches!(missing, Missing::Null)) { missing = Missing::Required; }
     Ok(Column { name, stored, missing, integer, bare_integer, alias, derived_rowid: false,
-                real, decimal, filterable, collation, text, byte_equality })
+                real, decimal, numeric_affinity, filterable, collation, text, byte_equality })
 }
 
 pub fn columns(ddl: &str) -> Check<Table> {

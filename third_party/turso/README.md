@@ -35,6 +35,11 @@ outside RattleSQL packages.
   [Turso's comparison](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/affinity.rs#L678-L728)
   with SQLite indexes and mixed stored types. [The schema reader](../../src/schema.rt) keeps its
   substring search and separates affinity from rowid eligibility.
+* [is_space](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/affinity.rs#L575-L579) in
+  [scalar.rt](../../src/scalar.rt) is copied exactly, including the vertical tab. We adapt
+  [apply_numeric_affinity](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/affinity.rs#L611-L624) for the case that leaves text unchanged.
+  [Tests](../../tests/test_types.py) reuse [partial numbers](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/affinity.rs#L759-L805)
+  beside Django's timestamps. We decline text that would need numeric conversion.
 * Turso checks [the insertion slot](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L3507-L3525)
   and tests [reinsertion after deletion](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L13094-L13124)
   against duplicate keys. Its cursor needs a pager. Our [tests](../../transactions/test_index_update.py)
