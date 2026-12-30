@@ -7,7 +7,7 @@ from time import perf_counter_ns
 import optuna
 from optuna.trial import TrialState
 
-from best_trial import load
+from best_trial import load, winners
 
 VALUES = (0.8, 0.4, 0.1, 0.7, 0.5)
 EXPECTED = {
@@ -23,6 +23,24 @@ EXPECTED = {
 def seed(case):
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     assert not Path("study.db").exists()
+    if case == "named":
+        # Same trial numbers, interleaved rows, opposite directions and
+        # case-sensitive names. A trial from the other study must never win.
+        def create(name, direction):
+            return optuna.create_study(storage="sqlite:///study.db", study_name=name, direction=direction)
+        low = create("model-A", "minimize")
+        high = create("model-a", "maximize")
+        for study, value, x in ((low, 0.4, 0.4), (high, 0.0, 0.0), (low, 0.1, 0.1),
+                                (high, 0.9, 0.9), (low, 0.1, 0.3)):
+            study.add_trial(optuna.trial.create_trial(
+                value=value, params={"x": x},
+                distributions={"x": optuna.distributions.FloatDistribution(0, 1)}))
+        limited = create("limits", "minimize")
+        for x in (-1.0, 1.0):
+            limited.add_trial(optuna.trial.create_trial(
+                value=0.1, params={"x": x}, constraints={"limit": x},
+                distributions={"x": optuna.distributions.FloatDistribution(-1, 1)}))
+        return
     direction = "maximize" if case in ("maximum", "positive") else "minimize"
     study = optuna.create_study(storage="sqlite:///study.db", direction=direction)
     if case == "empty":
@@ -81,11 +99,31 @@ def answer(study, case):
 
 
 def read(url, case, samples):
+    if case == "named":
+        results = {}
+        for name in ("model-A", "model-a"):
+            trials = winners(load(url, name))
+            for trial in trials:
+                assert type(trial.number) is int and type(trial.value) is float
+                assert type(trial.params) is dict and type(trial.params["x"]) is float
+            results[name] = [(t.number, t.value, t.params) for t in trials]
+        assert results == {"model-A": [(1, 0.1, {"x": 0.1}), (2, 0.1, {"x": 0.3})],
+                           "model-a": [(1, 0.9, {"x": 0.9})]}
+        try:
+            winners(load(url, "limits"))
+        except ValueError as error:
+            assert "requires an unconstrained study" in str(error)
+        else:
+            raise AssertionError("infeasible tied settings could be printed")
+        return results, 0, []
     start = perf_counter_ns()
     study = load(url)
     result = answer(study, case)
     first = perf_counter_ns() - start
     warm = []
+    if case == "tied":
+        assert [(t.number, t.value, t.params) for t in winners(study)] == [
+            (i, 0.1, {"x": x}) for i, x in enumerate(VALUES)]
     if samples:
         assert answer(study, case) == result
         for _ in range(samples):

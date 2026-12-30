@@ -1,5 +1,9 @@
 # Chinook, application workloads and recorded results
 
+- `make optuna-report order-report` exercises the installed wheel on private backups. Pin application
+  wheels by hash in optuna-report.lock alongside the shared sqlalchemy-shadow.lock inputs. Block SQLite
+  connections before importing either application in the candidate and repeat after reopening.
+  Keep shadow diagnostics and full trial listings outside the timed `make optuna-bench` lookups.
 - Run `make application-shadow` before a release. Pin the image, test modules and package hashes together.
   Compare test IDs and outcomes with ordinary sqlite3. Keep only masked shapes and fixed diagnostics.
   Rank the full counts before truncating. A changed execution count alone can reflect upstream variation.

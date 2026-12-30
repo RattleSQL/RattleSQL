@@ -115,6 +115,17 @@ def check(root, python, case, samples):
                     for i, x in enumerate(replay["scores"])]
         if trials != expected:
             raise RuntimeError("website scores disagree with the study")
+    if case == "named":
+        command = [python, "-I", root / "best_trial.py", path]
+        for args, message in (([], "specify --study NAME"),
+                              (["--study", "Model-A"], "no study with that exact name"),
+                              (["--study", "limits"], "requires an unconstrained study")):
+            run = subprocess.run([*command, *args], cwd=source, env=env, text=True, capture_output=True, timeout=90)
+            if run.returncode != 2 or run.stdout or message not in run.stderr:
+                raise RuntimeError("report must refuse ambiguous, unknown or constrained studies before printing settings")
+        example = subprocess.check_output([*command, "--study", "model-A"], cwd=source, env=env, text=True, timeout=90)
+        if example.splitlines() != ["1 0.1 {'x': 0.1}", "2 0.1 {'x': 0.3}"]:
+            raise RuntimeError("wrong study selected by the standalone report")
     if case in ("minimum", "tied", "large"):
         # The public example enumerates all winners. Keep that extra work
         # out of the timed, unmodified best_trial comparison below.
@@ -165,7 +176,7 @@ def main():
     with TemporaryDirectory(prefix="rattlesql-report-") as tmp:
         root = Path(tmp)
         python = install(root, wheel, args.orders)
-        cases = ["minimum", "maximum", "incomplete", "empty", "negative", "positive", "tied"]
+        cases = ["minimum", "maximum", "incomplete", "empty", "negative", "positive", "tied", "named"]
         if args.bench:
             cases = ["minimum", "large"]
         if args.orders:

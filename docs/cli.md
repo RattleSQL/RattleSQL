@@ -106,6 +106,12 @@ The parser binds these values directly without splicing text into SQL.
 Named parameters are unsupported. Keywords and identifiers fold
 ASCII case. Names allow double quotes, backticks and square brackets. Double
 an embedded quote or backtick. UTF-8 identifiers are supported.
+On main a direct IN or NOT IN filter accepts up to 500 bare parameters,
+enough for a SQLAlchemy batch. Mixed lists, projections and HAVING keep
+the 64-item limit.
+
+Quote names such as `"NULL"` and `"CURRENT_TIME"` in expressions.
+An unquoted SQL constant can have a different meaning or cause a refusal.
 
 ```text
 SELECT [DISTINCT] ( * | column | function | aggregate ) [, ...] FROM table [AS alias]

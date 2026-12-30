@@ -14,4 +14,5 @@ Generate a temporary file with SQLite, close it, then invoke the selected Rattle
   sidecars. Run `make snapshot-demo` and the refusal tests in [test_snapshot.py](../tests/test_snapshot.py).
 - Keep [music.py](music.py) and [music.ts](music.ts) on the frozen catalogue SQL and parameters.
   Use `make music` to compile the TypeScript consumer and compare both examples with SQLite.
-- If the example's lesson changes, replace the explanation here and in the README together.
+- Run `make optuna-report optuna-bench` for [best_trial.py](best_trial.py). Refuse ambiguous study
+  names. Compare all ties separately from the timed lookup because the ORM omits a final sort key.

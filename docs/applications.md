@@ -2,7 +2,7 @@
 
 Can a researcher use RattleSQL to check which experiment won?
 [Optuna's best trial](#can-optuna-find-the-best-trial-on-a-backup)
-shows how a single refused query can block the whole report.
+now runs directly on the development wheel, as does an [order report](#which-customers-got-a-discount).
 
 Which article comes after the last of three published at the same time?
 Django compares the date and uses the article ID to break ties. On main
@@ -10,7 +10,7 @@ RattleSQL now accepts all 14 [next and previous reads](#next-and-previous-articl
 in the pinned example. Only one of those 14 counts as a confirmed match
 in the application run. The other 13 returned Python objects.
 
-SQLite supplied every answer in the Django, Wagtail and SQLAlchemy tests.
+SQLite supplied every answer in the separate Django, Wagtail and SQLAlchemy shadow suites.
 On a private copy of each database, [shadow mode](../bindings/README.md#shadow-mode) checked
 the column names, types and values that the application actually fetched.
 It compared the sequence for an outer ORDER BY and counted duplicate rows
@@ -99,19 +99,132 @@ filters. A total order lets the test check which rows survive pagination.
 
 ## Can Optuna find the best trial on a backup?
 
-**The development wheel matched 49 of 50 statements in a replay.
-The one it refused picks the winner.** Neither wheel could serve this
-task directly through SQLAlchemy. In a separate process, changing the
-connection URL to `sqlite+rattlesql:///study.db` raised
-`NoSuchModuleError` before the first query. The wheels lack a registered
-SQLAlchemy dialect.
+**Yes, on main.** Change `sqlite:///study.db` to
+`sqlite+rattlesql:///study.db`. Optuna 5.1.0 returns trial **2**,
+score **0.1** and `{"x": 0.1}` through SQLAlchemy 2.1.10.
+[Try three outcomes](https://rattlesql.dev/coverage.html#optuna).
+The v0.3.1 wheel on PyPI lacks this dialect.
 
-| On a closed study | [v0.3.1](release.md) | [Development build](https://github.com/RattleSQL/RattleSQL/commit/48b7a5173a48d59695f32e87b525d1a5b69d3979d476a86a06603606ac58f2d9) |
-| --- | ---: | ---: |
-| Table inspections matched | 28/28 | 28/28 |
-| SELECTs matched | 15/22 | 21/22 |
-| SQL refusals | 7 | 1 |
-| Completed the Optuna task directly | No | No |
+### Check your own settings
+
+Choose one unconstrained, single-objective study from a trusted database
+created with this Optuna version. The script prints every winning trial.
+On Linux x86-64 with AVX2, glibc 2.34+ and CPython 3.12, run from a
+[source checkout](../CONTRIBUTING.md#development-loop) in a private directory.
+
+```sh
+make bindings-wheel
+python3 -m venv .local/report
+.local/report/bin/python -m pip install .local/wheels/rattlesql-0.0.dev2-*.whl optuna==5.1.0 SQLAlchemy==2.1.10
+copy=$(python3 examples/snapshot.py study.db) &&
+.local/report/bin/python -I examples/best_trial.py "$copy"
+```
+
+If the backup contains multiple studies, give the exact, case-sensitive name.
+
+```sh
+.local/report/bin/python -I examples/best_trial.py "$copy" --study "model-A"
+```
+
+The [backup command](cli.md#make-a-snapshot) uses SQLite to copy committed
+data, including WAL contents, into a new private directory. Only point
+[the report](../examples/best_trial.py) at the closed backup. Keep the path
+and contents unchanged until exit. The reader takes no lock or transaction.
+Protect the copy like the original and discard it when done. If the report
+refuses a query or needs a schema upgrade, use your original SQLite URL.
+Keep training, migrations and writes on SQLite. No independent user has
+confirmed this workflow yet.
+
+**Ties matter.** Enqueue the five trials below, start all five and finish
+them in reverse order with the same score of 0.1. Optuna orders by value
+type and score, with no final key. SQLite 3.53.1 picked trial 0 and
+RattleSQL picked trial 4. Running `ANALYZE` on a separate SQLite copy
+also produced trial 4. The check requires the same winning score and
+parameters belonging to the selected trial. It does not count those
+two parameter sets as a match.
+
+### Which settings should I keep?
+
+The example calls `get_trials` for completed trials, checks the minimum
+or maximum against `best_trial`, then lists every equal winner by trial
+number. Both engines returned all five settings in the tie above. The
+helper loads completed trials into memory. On the 1,000-trial study the
+first fetch of 500 related keys exceeded the old 256-parameter limit.
+[Direct filters](cli.md#tables-and-filters) now accept that batch size.
+
+**Which study?** A backup with two studies used to fail with an unpacking
+error. In `make optuna-report`, interleaved trials start at number 0 in
+each study. For `model-A` both drivers return trials 1 and 2 with score
+0.1 and x values 0.1 and 0.3. For `model-a` they return trial 1 with score
+0.9 and x = 0.9. Omitting the name or using `Model-A` gives a command-line
+error before any settings print. A third study ties a feasible setting
+with one that violates a named constraint. The helper refuses that study.
+Keep constrained and multi-objective reports on Optuna with SQLite.
+
+### What ran directly
+
+`make optuna-report` installs the local wheel and [pinned packages](../tools/optuna-report.lock)
+in a new environment outside the checkout. [The runner](../tools/direct_reports.py)
+creates each study with Optuna, closes it and uses the backup helper above.
+SQLite and RattleSQL run in separate processes. The candidate blocks
+`sqlite3.connect` before importing Optuna, checks the DB-API and cursor
+for each statement and disallows shadow mode. Both reopen the file in
+another process. The checks compare results, types, database bytes and
+sidecars. The [driver test](../bindings/dialect_check.py) also rejects
+writes, missing files and journal or WAL sidecars.
+
+| Study | Result through both drivers |
+| --- | --- |
+| Minimize 0.8, 0.4, 0.1, 0.7, 0.5 | Trial 2, x = 0.1 |
+| Maximize the same scores | Trial 0, x = 0.8 |
+| Prune trial 2, add failed, running and waiting trials | Trial 1, x = 0.4 |
+| Minimize and maximize with both infinities | Trials 1 and 2, scores −∞ and +∞ |
+| Empty study | `ValueError` with the same message |
+
+The minimum case ran 50 statements per open. A separate
+[shadow task](../bindings/README.md#which-operation-failed) reused one
+storage instance. Its 18 SELECT comparisons covered setup (4), lookup
+(4), load (3) and ranking (7). Only that diagnostic pass lets SQLite
+serve the candidate's answers. It excludes PRAGMAs.
+
+### Cost of a report
+
+Run `make optuna-bench`. The [measured wheel source](https://github.com/RattleSQL/RattleSQL/commit/71d5abd595e89308cd90c64b933245ca097d2fb939ca60a6f8c1ad1e30f9a139)
+used the unproved foreign interface on Linux x86-64, CPython 3.12.14,
+SQLite 3.53.1 and an Intel Xeon Platinum 8370C. Each driver got the
+same closed backup, with 114,688 or 380,928 bytes. The larger study adds
+995 completed trials whose scores cannot beat 0.1. Both returned trial 2.
+
+| Trials | Driver | First result (ms) | Warm p95 (ms) | Peak RSS (KiB) |
+| ---: | --- | ---: | ---: | ---: |
+| 5 | SQLite | 404.49 | 4.26 | 69,564 |
+| 5 | RattleSQL | 401.83 | 7.53 | 69,328 |
+| 1,000 | SQLite | 335.24 | 5.60 | 68,616 |
+| 1,000 | RattleSQL | 291.33 | 7.30 | 71,920 |
+
+The first timer covers name lookup, storage initialization, study load
+and the first checked answer after importing Optuna. It excludes backup,
+installation and Python startup. One warmup on the open study precedes
+40 timed `best_trial` calls. The 38th sorted time is p95. Peak RSS is
+the whole worker's Linux VmHWM. This was one run pinned to one logical
+CPU with SQLite first. First-result times include driver loading and are
+sensitive to caching. RattleSQL had higher warm p95 at both sizes.
+These timings include the ORM and test instrumentation. They exclude
+the example's extra pass over all completed trials to check ties.
+
+### Before the driver switch
+
+The query that picks the winner was the only refusal on the
+[previous engine](https://github.com/RattleSQL/RattleSQL/commit/48b7a5173a48d59695f32e87b525d1a5b69d3979d476a86a06603606ac58f2d9).
+Both earlier wheels raised `NoSuchModuleError` on the new URL before
+the first query. Replay compares the statements separately.
+
+| On the same five-trial study | [v0.3.1](release.md) | Previous engine | Main |
+| --- | ---: | ---: | ---: |
+| Table inspections matched | 28/28 | 28/28 | 28/28 |
+| SELECTs matched | 15/22 | 21/22 | 22/22 |
+| SQL refusals | 7 | 1 | 0 |
+| Completed the Optuna task directly | No | No | Yes |
 
 ### Repeat the study
 
@@ -155,11 +268,11 @@ connection setup outside the event and are separate from the shadow
 totals below.
 
 Optuna joins `trials` to `trial_values` and uses `ORDER BY CASE` to
-rank value types before sorting by score. The development build
+rank value types before sorting by score. The previous build
 reported `unknown join column`. In a diagnostic run, ordering just
 by score matched SQLite on this all-finite input. Removing the CASE
 would change the question for other inputs. The original query is
-the one to test.
+the one in the [regression](../tests/test_join.py).
 
 <details>
 <summary>Replay the 50 statements with an installed wheel</summary>
@@ -205,6 +318,18 @@ print(counts)
 ```
 
 </details>
+
+## Which customers got a discount?
+
+`make order-report` loads the original models from SQLAlchemy 2.1.10's
+[verified source](../tools/sqlalchemy-shadow.lock), in
+`examples/association/basic_association.py`. SQLite creates a disposable
+two-order store. The [report](../tools/order_report.py) changes only the
+driver URL. It loads John Smith's order, the Python datetime including
+123456 microseconds and all three related items and prices. A three-table
+join finds John paid 10.99 for a 16.99 crowbar, Alice got the discounted
+hat and nobody got a discount on the mug. All five SELECTs ran directly
+through each driver, including on reopen. Only the read side is tested.
 
 ## Same tests, two drivers
 
