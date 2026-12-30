@@ -496,7 +496,14 @@ assert db.execute('SELECT done FROM notes WHERE id = 1').fetchall() == first
             db.execute("UPDATE notes SET body = ? WHERE id = 1", ("z" * 9000,))
             db.execute("ALTER TABLE notes ADD COLUMN late TEXT DEFAULT 'a'")
             db.commit()
-        self.refuse("UPDATE notes SET done = 1 WHERE id = 1", "overflow")
+        # The flag is entirely in its header tag. The next integer lives
+        # on an overflow page, even for a replacement of the same width.
+        self.refuse("UPDATE notes SET stars = -999999 WHERE id = 1", "overflow")
+        sql = "UPDATE notes SET done = 1 WHERE id = 1"
+        reference = self.root / "sqlite.db"
+        reference.write_bytes(self.sqlite_does(sql))
+        batches.complete(self.root, "commit", ["update", sql])
+        self.assertEqual(rows(self.path), rows(reference))
         self.refuse("UPDATE notes SET late = 'b' WHERE id = 2", "before this column existed")
 
 
