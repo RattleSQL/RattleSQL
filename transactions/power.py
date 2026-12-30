@@ -249,7 +249,8 @@ EDITS = {
     "free leaf": (test_index_reuse.build_leaf, test_index_reuse.LEAF_PAGES, 11, 10, 1),
     "merge": (test_singleton.build_merge, test_singleton.MERGE_PAGES, 14, 14, 1),
     "collapse": (test_singleton.build_collapse, test_singleton.COLLAPSE_PAGES, 8, 7, 2),
-    "eight writes": (test_singleton.build_eight, test_singleton.EIGHT_PAGES, 16, 15, 1),
+    "rotation": (test_singleton.build_eight, test_singleton.EIGHT_PAGES, 16, 15, 2),
+    "repair": (test_singleton.build_remote, test_singleton.REMOTE_PAGES, 18, 17, 1),
 }
 
 

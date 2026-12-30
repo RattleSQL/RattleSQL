@@ -6,7 +6,9 @@
   replacement to the root. Remove the donor exactly once. Test both directions and the one-byte
   miss in [test_index_update.py](../transactions/test_index_update.py). Keep the old left link on split.
   Repair an emptied child with its neighbor toward the destination. On merge remove the old separator,
-  fix the next link and adjust the destination slot before splitting. Test both edges in test_singleton.py.
+  fix the next link and adjust the destination slot before splitting. If both pairs overflow,
+  try rotating through up to five children. Retain the old occupancies and charge each replacement
+  to the final parent. Test both edges in test_singleton.py.
   Before freeing or taking a page, count every free and live page exactly once. Follow overflow even on
   index dividers and skipped columns through the final zero. Test aliases in test_index_ownership.py.
 - Keep bound text and BLOB bytes owned by the statement. Compare only within a storage class under

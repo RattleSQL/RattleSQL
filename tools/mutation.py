@@ -180,6 +180,7 @@ if __name__ == "__main__":
                "(usable - 12) * 63 / 255) - 23;")
         reject("freelist_end", "bounded", "if leaves > 1022", "if leaves > 1023")
         reject("index_append", "limit", "pages >= 16384", "pages > 16384")
+        reject("index_rotation", "child", "leaf <= 4088 && parent", "leaf <= 4089 && parent")
         reject("index_triple", "parent", "second <= 4072 - other - first", "second <= 4074 - other - first")
         reject("index_partition", "parent", "cell <= 4078 - other", "cell <= 4079 - other")
         reject("overflow_stop", "full", "else { start + capacity }", "else { start + capacity - 1 }")

@@ -17,7 +17,10 @@ from test_split_chain import BASE, PAGE
 
 MERGE_PAGES = (1, 8, 9, 10, 13, 14)
 COLLAPSE_PAGES = (1, 5, 6, 7, 8)
-EIGHT_PAGES = (*MERGE_PAGES, 15, 16)
+EIGHT_PAGES = (1, 8, 9, 10, 11, 12, 13, 14)
+REMOTE_PAGES = (1, 9, 10, 11, 15, 16, 17, 18)
+MISS_PAGES = (*MERGE_PAGES, 15, 16)
+DONOR_PAGES = (1, 9, 10, 11, 12, 13, 14, 15)
 
 
 def move(direction, row, target):
@@ -44,13 +47,24 @@ def build_collapse(path, direction="ASC"):
     return build(path, direction, 186, delete=40)
 
 
-def build_eight(path, direction="ASC"):
-    sql = build(path, direction, 744)
+def fill_neighbor(path, direction, count):
+    # Fill the penultimate leaf without disturbing the single last key.
     step = 3 if direction == "ASC" else -3
     with closing(sqlite3.connect(path)) as db:
-        db.execute("INSERT INTO tasks VALUES(?,?,NULL)", (BASE+750, BASE+(650-409)*step))
+        db.execute("INSERT INTO tasks VALUES(?,?,NULL)", (BASE+count+6, BASE+(count-94-409)*step))
         db.commit()
     free.retire(path, 2)
+
+
+def build_eight(path, direction="ASC"):
+    sql = build(path, direction, 744)
+    fill_neighbor(path, direction, 744)
+    return sql
+
+
+def build_remote(path, direction="ASC"):
+    sql = build(path, direction, 930)
+    fill_neighbor(path, direction, 930)
     return sql
 
 
@@ -86,8 +100,13 @@ class Singleton(update.UpdateCase):
             position += count
             if i < len(children)-1:
                 slot, = unpack_from(">H", data, page+12+i*2)
-                self.assertEqual(unpack_from(">I4Bqq", data, page+slot),
-                                 (child, 19, 3, 6, 6, *rows[position]))
+                if rows[position][1] == 1 << 25:
+                    # The four-byte rowid promoted at the exact-fit boundary.
+                    self.assertEqual(unpack_from(">I4Bqi", data, page+slot),
+                                     (child, 15, 3, 6, 4, *rows[position]))
+                else:
+                    self.assertEqual(unpack_from(">I4Bqq", data, page+slot),
+                                     (child, 19, 3, 6, 6, *rows[position]))
                 position += 1
         self.assertEqual(position, len(rows))
         pages, free_head, _ = unpack_from(">III", data, 28)
@@ -109,12 +128,15 @@ class Singleton(update.UpdateCase):
         self.assertEqual(steps[6:-3], [f"write-{n}" for n in pages])
         after = (folder / "transfer.db").read_bytes()
         self.assertEqual(len(after), len(before))
-        # SQLite can rebalance more siblings, leaving page 16 free.
-        # All table bytes and the rest of the header must agree.
+        # Only the free count can differ in these two inputs. The
+        # one-byte miss costs us a page. The outside donor saves one.
         expected = bytearray(reference[:(root-1)*PAGE])
-        if pages == EIGHT_PAGES:
+        if pages == MISS_PAGES:
             self.assertEqual(unpack_from(">II", expected, 32), (15, 2))
             expected[36:40] = (1).to_bytes(4, "big")
+        if pages == DONOR_PAGES:
+            self.assertEqual(unpack_from(">II", expected, 32), (17, 1))
+            expected[36:40] = (2).to_bytes(4, "big")
         self.assertEqual(after[:(root-1)*PAGE], expected)
         for n in range(1, len(before)//PAGE + 1):
             section = slice((n-1)*PAGE, n*PAGE)
@@ -187,17 +209,132 @@ class Singleton(update.UpdateCase):
                 self.tree(9, (10, 14, 11, 12, 13), (93, 92, 185, 185, 185))
 
     def test_full_neighbor(self):
-        # A fourth full leaf means even the old source and adjacent
-        # divider need two children. The split takes a freelist leaf.
+        # Repeat the divider rotation in Turso balance_non_root across
+        # four boundaries. Page 14 takes the last displaced divider.
         for direction in ("ASC", "DESC"):
             with self.subTest(direction=direction):
                 self.path.unlink(missing_ok=True)
                 sql = build_eight(self.path, direction)
                 self.tree(9, (10, 11, 12, 13, 14), (185, 185, 185, 185, 1))
                 data = self.edit(direction, sql, EIGHT_PAGES)
-                self.assertEqual(unpack_from(">III", data, 28), (16, 15, 1))
-                self.assertEqual(unpack_from(">II", data, 14*PAGE), (0, 0))
-                self.tree(9, (10, 16, 11, 12, 13, 14), (93, 92, 185, 185, 184, 1))
+                self.assertEqual(unpack_from(">III", data, 28), (16, 15, 2))
+                self.assertEqual(unpack_from(">III", data, 14*PAGE), (0, 1, 16))
+                self.tree(9, (10, 11, 12, 13, 14), (185, 185, 185, 185, 1))
+                self.assertEqual(self.scans(self.path)[-1][1], BASE+742)
+
+    def test_partial_chain(self):
+        # The leftmost child and its separator precede this four-leaf run.
+        build_eight(self.path)
+        data = self.edit("middle", move("ASC", 743, 230), (1, 8, 9, 11, 12, 13, 14))
+        self.assertEqual(unpack_from(">III", data, 28), (16, 15, 2))
+        self.tree(9, (10, 11, 12, 13, 14), (185, 185, 185, 185, 1))
+
+    def test_remote_split(self):
+        # Six leaves would exceed the eight-write budget. Repair and
+        # split separately, consuming the listed leaf as SQLite does.
+        for direction in ("ASC", "DESC"):
+            with self.subTest(direction=direction):
+                self.path.unlink(missing_ok=True)
+                sql = build_remote(self.path, direction)
+                self.tree(10, (11, 12, 13, 14, 15, 16), (185, 185, 185, 185, 185, 1))
+                data = self.edit(direction, sql, REMOTE_PAGES, root=10)
+                self.assertEqual(unpack_from(">III", data, 28), (18, 17, 1))
+                self.assertEqual(unpack_from(">II", data, 16*PAGE), (0, 0))
+                self.tree(10, (11, 18, 12, 13, 14, 15, 16), (93, 92, 185, 185, 185, 184, 1))
+
+    def test_chain_budget(self):
+        # The second leaf would trade a four-byte rowid for an eight-byte
+        # rowid. Widening a different rowid costs exactly the last byte.
+        for direction in ("ASC", "DESC"):
+            for extra in (0, 1):
+                with self.subTest(direction=direction, extra=extra):
+                    self.path.unlink(missing_ok=True)
+                    ids = list(range(BASE, BASE+746))
+                    ids[186:190] = (0, -1, 1 << 24, 128 if extra else 2)
+                    ids[372] = 1 << 25
+                    index.indexed_rows(self.path, direction, ids, priority=BASE)
+                    fill_neighbor(self.path, direction, 746)
+                    self.tree(9, (10, 11, 12, 13, 14), (185, 187, 185, 185, 1))
+                    page = self.path.read_bytes()[10*PAGE:11*PAGE]
+                    slots = unpack_from(">187H", page, 8)
+                    # One length byte and two slot bytes per record.
+                    self.assertEqual(sum(page[i]+3 for i in slots) + 4, 4088+extra)
+                    sql = move(direction, 745, 30)
+                    pages = MISS_PAGES if extra else EIGHT_PAGES
+                    data = self.edit(f"fit-{direction}-{extra}", sql, pages, cuts=False)
+                    self.assertEqual(unpack_from(">III", data, 28), (16, 15, 2-extra))
+                    if extra:
+                        self.tree(9, (10, 16, 11, 12, 13, 14), (93, 92, 187, 185, 184, 1))
+                    else:
+                        self.tree(9, (10, 11, 12, 13, 14), (185, 187, 185, 185, 1))
+                        self.assertEqual(unpack_from(">H", data, 10*PAGE+5), (8+187*2,))
+
+    def test_chain_parent(self):
+        # As in test_root_budget, each 228th row rises into the root.
+        # SQLite shifts the last divider left to keep a single final key.
+        # All four replacement dividers need one more byte for the rowid.
+        def occupied(data):
+            root = data[239*PAGE:240*PAGE]
+            self.assertEqual(unpack_from(">B2xH", root), (2, 185))
+            slots = unpack_from(">185H", root, 12)
+            return sum(root[i+4] + 7 for i in slots)  # link, length and slot
+
+        for miss in (0, 1):
+            with self.subTest(miss=miss):
+                self.path.unlink(missing_ok=True)
+                n = 228*185
+                widths = {i*228-1: 3 for i in (182, 183, 184)}
+                widths[n-2] = 3
+                # Widen untouched separators by 14 or 15 bytes in total.
+                prefix = (8, 8, 8, 8, 3) if miss else (8, 8, 8, 6, 4)
+                widths.update({i*228-1: w for i, w in enumerate(prefix, 1)})
+
+                def key(i):
+                    return (1 << (8*widths.get(i, 4)-2)) + i
+
+                index.indexed_rows(self.path, "ASC", map(key, range(n)), priority=BASE)
+                with closing(sqlite3.connect(self.path)) as db:
+                    db.execute("INSERT INTO tasks VALUES(?,?,NULL)", (key(n), BASE+3*(n-100-409)))
+                    db.commit()
+                before = self.path.read_bytes()
+                self.assertEqual(len(before), 426*PAGE)
+                self.assertEqual(occupied(before), 4080+miss)
+                sql = f"UPDATE tasks SET priority={BASE+3*(n-800-409)} WHERE id={key(n-1)}"
+                if miss:
+                    self.refuse(sql, "the index move would split the root")
+                    continue
+                reference = self.root / "sqlite.db"
+                reference.write_bytes(self.sqlite_does(sql))
+                self.assertEqual(reference.stat().st_size, 429*PAGE)
+                steps = batches.complete(self.root, "commit", ["update", sql])
+                pages = (1, 239, 240, 422, 423, 424, 425, 426)
+                self.assertEqual(steps[6:-3], [f"write-{p}" for p in pages])
+                after = self.path.read_bytes()
+                self.assertEqual(len(after), len(before))
+                self.assertEqual(occupied(after), 4084)
+                self.assertEqual(self.scans(self.path), self.scans(reference))
+
+    def test_outside_donor(self):
+        # Move the fifth separator. Its one-key donor must be promoted
+        # outside the four dividers that change in the rotation.
+        build_remote(self.path)
+        for i in range(744, 928):
+            batches.complete(self.root, "commit", ["update", move("ASC", i, 1000+i)])
+        self.tree(10, (11, 12, 13, 14, 15, 16), (185, 185, 185, 185, 1, 185))
+        data = self.edit("outside", move("ASC", 928, 30), DONOR_PAGES, root=10)
+        self.assertEqual(unpack_from(">III", data, 28), (18, 17, 2))
+        self.tree(10, (11, 12, 13, 14, 15, 16), (185, 185, 185, 185, 1, 185))
+
+    def test_reverse_chain(self):
+        # Start with the singleton on the left. Moving the first
+        # separator leaves its donor page byte-identical.
+        build_eight(self.path, "DESC")
+        for i in range(184):
+            batches.complete(self.root, "commit", ["update", move("DESC", i, 800+i)])
+        self.tree(9, (10, 11, 12, 13, 14), (1, 185, 185, 185, 185))
+        data = self.edit("reverse", move("DESC", 185, 860), (1, 5, 9, 11, 12, 13, 14))
+        self.assertEqual(unpack_from(">III", data, 28), (16, 15, 2))
+        self.tree(9, (10, 11, 12, 13, 14), (1, 185, 185, 185, 185))
 
     def test_leftmost_donor(self):
         # Fill the sparse rightmost leaf from the left. Now its old

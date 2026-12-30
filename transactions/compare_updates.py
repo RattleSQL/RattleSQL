@@ -75,7 +75,7 @@ def reuse(baseline):
         ("leaf", build_leaf, LEAF_PAGES, no_leaf),
         ("merge", build_merge, MERGE_PAGES, no_merge),
         ("collapse", build_collapse, COLLAPSE_PAGES, no_merge),
-        ("repair and split", build_eight, EIGHT_PAGES, no_merge),
+        ("rotate five leaves", build_eight, EIGHT_PAGES, no_merge),
         ("mixed trees", build_mixed, WRITES, no_leaf),
     ):
         with TemporaryDirectory() as folder:
@@ -104,7 +104,8 @@ def measure(path, sql, label, baseline, pages, read=scans, refusal=None):
             raise AssertionError(sql)
         db.commit()
     expected = results()
-    print(f"{label} · {layout(before)} · SQLite ends with {layout(path.read_bytes())}")
+    sqlite_layout = layout(path.read_bytes())
+    print(f"{label} · {layout(before)} · SQLite ends with {sqlite_layout}")
     writers = (("baseline", baseline), ("candidate", experimental.WRITER))
     times = {name: [] for name, _ in writers}
     changes = {}
@@ -133,6 +134,9 @@ def measure(path, sql, label, baseline, pages, read=scans, refusal=None):
                 raise AssertionError((name, sql))
             if name == "candidate" and writes != list(pages):
                 raise AssertionError((writes, pages))
+            if name == "candidate" and label == "rotate five leaves":
+                if layout(after) != sqlite_layout or after[32:40] != before[32:40]:
+                    raise AssertionError("five-leaf move consumed a free page")
             change = layout(after), writes
             if changes.setdefault(name, change) != change:
                 raise AssertionError("unstable page counts")

@@ -86,6 +86,18 @@ pub fn index_triple(left: usize, middle: usize, right: usize, other: usize, firs
     second <= 4072 - other - first
 }
 
+// A chain of separator swaps leaves the number of records per page
+// unchanged. Each leaf and the final parent must still fit in bytes.
+// Inputs include the slots and child links, excluding the page headers.
+#[total]
+pub fn index_rotation(leaf: usize, parent: usize) -> bool
+    ensures child { result ≡ true → 8 + leaf ≤ 4096 }
+    ensures root { result ≡ true → 12 + parent ≤ 4096 }
+    ensures fits { 8 + leaf ≤ 4096 → 12 + parent ≤ 4096 → result ≡ true }
+{
+    leaf <= 4088 && parent <= 4084
+}
+
 // The first two words of a 4 KiB freelist trunk are the next link
 // and the number of leaf pointers. Zero means the count is invalid.
 #[total]

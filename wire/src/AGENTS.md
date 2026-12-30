@@ -13,6 +13,8 @@ Read the [parent guide](../AGENTS.md) and search for `wire::` in the reader befo
   Use it for both links and whole pages. Check [the traversal](../../src/tree.rt) when changing these conventions.
 - `index_partition` and `index_triple` charge slots in every leaf sum. Exclude promoted records entirely.
   Pass their lengths without slots or links. Include all other dividers at their new sizes. Run test_root_budget.
+  For `index_rotation` pass the complete child and parent totals, including all slots and links.
+  Only the headers are excluded. Test the final four replacements together in test_chain_parent.
 - `freelist_end` returns the exclusive pointer end on 4 KiB trunks. Reject zero before slicing.
   Read all 1,022 slots but leave the last six unused on insert for SQLite compatibility.
 - `index_append` checks the exact EOF offset in a nonempty 4 KiB image with room for one page.

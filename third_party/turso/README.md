@@ -53,6 +53,10 @@ outside RattleSQL packages.
   with the least combined movement that also leave room in the parent. The existing
   [commit path](../../transactions/src/update.rt) owns the journal. The [page-count regression](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/btree-interior-divider-page-size.sqltest#L3-L24)
   becomes a [4 KiB integer index](../../transactions/test_index_update.py) with an exact fit and a one-byte miss.
+* A longer move repeats [divider demotion](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4350-L4453)
+  and [promotion](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4477-L4530) across up to five children. We keep
+  the old counts and links and check the [final page budgets](../../wire/src/lib.rt).
+  [test_chain_parent](../../transactions/test_singleton.py) grows four separators by one byte each.
 * To split a leaf, Turso [allocates through the pager](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4618-L4639),
   [fixes the right link](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4710-L4734)
   and [attaches the left page to the new divider](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4819-L4849).

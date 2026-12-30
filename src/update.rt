@@ -191,7 +191,7 @@ impl IndexPlan<'_> {
         Ok(cells)
     }
 
-    // Collect two or three children and the intervening records in
+    // Collect consecutive children and the intervening records in
     // index order. Child pointers belong to parent slots, not leaf records.
     fn balance(&self, j: usize, count: usize, remove: usize, new: Key) -> Check<Option<Changes>> {
         let group = &self.leaves[j..j+count];
@@ -209,13 +209,27 @@ impl IndexPlan<'_> {
         let pivots = if count == 2 {
             let Some(a) = partition(&cells, other, first) else { return Ok(None); };
             vec![a]
-        } else {
+        } else if count == 3 {
             let Some((a, b)) = triple(&cells, other, first, group[1].end - start) else { return Ok(None); };
             vec![a, b]
+        } else {
+            // Extend Turso's divider rotation across up to four edges.
+            // Keep each child's old cardinality. The displaced key at
+            // each boundary moves up and its old separator moves down.
+            // This requires both ends of the move to be inside the run.
+            if cells.len() != end - start { return Ok(None); }
+            group[..count-1].iter().map(|leaf| leaf.end - start).collect()
         };
         for (i, &pivot) in pivots.iter().enumerate() {
             parent[j+i].truncate(4);
             parent[j+i].extend_from_slice(&cells[pivot]);
+        }
+        if count > 3 {
+            let parent_bytes = cost(&parent);
+            for leaf in group {
+                let bytes = cost(&cells[leaf.start-start..leaf.end-start]);
+                if !wire::index_rotation(bytes, parent_bytes) { return Ok(None); }
+            }
         }
         let last = self.leaves[self.dividers.len()].page;
         let mut changed = vec![(offset(self.root), (self.pack)(&parent, Some(last))?)];
@@ -391,6 +405,12 @@ impl IndexPlan<'_> {
         let mut last = self.leaves[parent.len()].page;
         let mut changed = Vec::new();
         let merge = cost(&pair) <= 4088;
+        let span = source.abs_diff(dest) + 1;
+        if !merge && cost(receiving) > 4088 && (4..=5).contains(&span) {
+            if let Some(rotated) = self.balance(source.min(dest), span, self.leaves[source].start, new)? {
+                return Ok(rotated);
+            }
+        }
         if merge {
             if parent.len() == 1 {
                 // Turso's shallower root. Keep the root number in sqlite_schema.
