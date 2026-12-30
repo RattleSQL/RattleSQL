@@ -26,9 +26,9 @@ database path. Keep it out of the CLI and bindings. It runs in a private tempora
   changed old pages only. Check growth with wire::index_append. On reuse save the full preimage of every
   changed trunk and leaf, even for pages cleared in the same edit. Verify offsets and counts in faults.py.
   For INSERT apply the shared allocation first. Validate both trees and the new row before journaling.
-  For DELETE check the row is absent from both root leaves, including after the last key. Journal
-  exactly those pages plus the header. Only UPDATE can report unchanged. Keep the Python
-  stop budget in sync with test_singleton.py. Run test_index_insert.py and test_index_delete.py.
+  For DELETE remove the row from both trees. Release all retired pages together, preserving the
+  original file length. Journal even cleared leaves. Check test_delete_merge.py and test_table_root.py
+  before changing page counts. Only UPDATE can report unchanged.
 - The [shared reader](shared.rt) must acquire the pending byte before the shared range and
   release only the pending byte before reading. Check sidecars under lock, never recover.
   Both reads use the one read-only descriptor. Keep this mode out of the CLI and drivers.

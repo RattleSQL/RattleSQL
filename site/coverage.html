@@ -754,6 +754,13 @@ copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
         <p>Fill both pages with 177 jobs each and add one more. On main the writer makes
           room for job 355 by spreading the rows over three pages, with 133, 133 and 89 jobs.
           SQLite reads all 355 and can add the next one.</p>
+        <p><a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#from-empty-to-372-jobs">Start from empty</a>
+          and RattleSQL now gets past the first split at job 178. On this queue
+          the first 372 inserts grow a 12 KiB file to 36 KiB. SQLite adds job 373.</p>
+        <p>Can we finish every job and use the space again? Run
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#one-queue-two-writers"><code>make queue-cycle</code></a>
+          on main. RattleSQL creates a separate queue. Finishing 372 jobs frees six pages.
+          Refilling the queue uses all six and keeps the file at 36 KiB.</p>
       </details>
       <div class="scores" aria-label="Matches out of 24 reads">
         <div><span>v0.1.0</span><div class="cells" aria-hidden="true"></div><strong>1 / 24</strong></div>

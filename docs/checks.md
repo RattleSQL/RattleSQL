@@ -10,6 +10,9 @@ Test new syntax beyond those cases with small fixtures. Retain the [91 corpus ch
 
 ## Storage contracts
 
+- `make queue-cycle` alternates 934 native and five SQLite edits on [one named queue](transactions.md#one-queue-two-writers).
+  Check six free pages at empty and none after refill. Keep the separate overflow control. Manual Reader runs both.
+
 - [v0.3.0](release.md#checks-for-v030) ships the writer separately. Run `make update-preview` and
   `PYTHONPATH=examples python3 tools/check_release.py --update` against all three staged archives.
   Keep the [35 resize faults and 28 interrupted queue faults](transactions.md#failed-system-calls).
@@ -35,6 +38,14 @@ Test new syntax beyond those cases with small fixtures. Retain the [91 corpus ch
   Check the copied divider, all 17 Python stops and the next SQLite insert. Keep the file at 28 KiB.
 - A [third table leaf](transactions.md#when-the-table-leaf-is-full) adds 92 commit and 68 undo stops.
   Growing both trees adds 138 and 104. Check test_nine_writes through all 18 Python stops.
+- [Grow both roots](transactions.md#from-empty-to-372-jobs) through 308 commit and 214 undo stops.
+  Run test_grow_from_empty, test_partial_root_split and test_sql_queue with the fresh and SQLite schemas.
+- [Delete a promoted priority](transactions.md#draining-a-multi-page-queue) through 50 commit and 34 undo stops.
+  Emptying children adds 234 and 170. Test both orders, the fourth released page and same-file refill.
+- [Resize a priority](transactions.md#changing-the-size-of-a-priority) through 114 commit and 80 undo stops.
+  Test 4,088 bytes and one byte more. Keep the local end of a spilled row in test_overflow_priority (26 and 18 stops).
+- [Nine edits across releases](transactions.md#nine-queue-edits) compare v0.3.2 with main and SQLite.
+  Run `transactions/compare_updates.py --queue-edits` on the same inputs as the sector model.
 - [Six edits](transactions.md#six-edits-with-free-pages-or-empty-leaves) compare checked writers with
   `transactions/compare_updates.py --reuse`. Keep the same input, inode, both scans and per-edit page counts.
 - [Ownership](transactions.md#accounting-for-every-page) covers 16 commit and 12 rollback stops.
@@ -46,7 +57,7 @@ Test new syntax beyond those cases with small fixtures. Retain the [91 corpus ch
 - `make counterexample` checks the [standalone decoder](../examples/varint/README.md) and
   replays both errors in the full reader. Use `make varint-case` to check only the small package.
 - `make fault-test disk-proof` checks [page coverage and call order](transactions.md#any-commit-any-power-cut).
-  Match Linux call traces, including the [644 UPDATE, 604 INSERT and 84 DELETE faults](transactions.md#failed-system-calls).
+  Match Linux call traces, including the [788 UPDATE, 816 INSERT and 592 DELETE faults](transactions.md#failed-system-calls).
 - `make crash-test crash-verify` replays [24 SQLite journals](transactions.md#replay-a-captured-journal)
   over stdin. Compare restored bytes, integrity and typed reads. Require empty output on malformed input.
 
@@ -132,7 +143,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
 The [fresh writer](../writer/README.md#create-a-unique-index) builds ordinary and unique indexes with user-chosen names.
 At 4,096 full-width keys both readers agree before and after SQLite deletes and reuses a promoted rank.
 [SQL recovery](transactions.md#when-the-index-outgrows-its-root) matches across 47 process stops.
-[Power model](transactions.md#power-loss-model) checks 21,034 cases, including 7,968 indexed UPDATEs, 12,008 INSERTs and 160 DELETEs.
+[Power model](transactions.md#power-loss-model) checks 29,122 cases, including 8,568 indexed UPDATEs, 14,408 INSERTs and 5,248 DELETEs.
 [Fresh typed batches](transactions.md#indexed-batches) match both SQL images and all 520 resize cases.
 [Supplied rows](transactions.md#reusing-a-database) also cross both boundaries on one disposable inode.
 [Receipt recovery](transactions.md#restart-without-the-original-rows) checks 90 stops and the 520 cases.

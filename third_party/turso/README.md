@@ -59,9 +59,14 @@ outside RattleSQL packages.
   against duplicate keys. Its cursor needs a pager. Our [tests](../../transactions/test_index_update.py)
   use SQLite to fragment pages and move a key through ties. The [crossing test](../../transactions/test_index_cross.py)
   keeps promoted entries in the root and packs only the two affected leaves.
+* Turso's [overwrite_cell](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L6471-L6569)
+  distinguishes a replacement that fits the existing cell. Our [UPDATE](../../src/update.rt)
+  retains the whole chain for a local integer of the same width and repacks only unspilled rows
+  on a width change. [Overflow tests](../../transactions/test_overflow_priority.py) check both sides
+  of the final local byte and adapt the [inconsistent chain case](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L13457-L13486).
 * [drop_cell](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L11265-L11286)
   frees the old bytes and shifts every later pointer left. For [DELETE](../../src/update.rt)
-  we remove the same positions from ordered cells and repack both root leaves. For the last
+  we remove the same positions from ordered cells and repack the affected pages. For the last
   cell, [fresh headers](../../writer/src/lib.rt) reset the content offset, first freeblock
   and fragment count. Instead of retaining Turso's cursor, repeat its [table and index seeks](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L14970-L15065)
   after reopening each file. The [middle-row test](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L14830-L14848)
@@ -71,6 +76,12 @@ outside RattleSQL packages.
   [RattleSQL](../../src/update.rt) keeps the child link and removes the donor once. When moving
   into a full left child itself, the mirror operation takes the first entry of the right child.
   [Tests](../../transactions/test_index_update.py) check the exact records and links in both directions.
+  For [DELETE](../../transactions/test_delete_tree.py) we retain the inclusive table key as in
+  [Turso](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L6615-L6620)
+  and check both bounds after replacing an index separator. The
+  [empty-child regression](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L15327-L15410)
+  becomes a [355-job drain and refill](../../transactions/test_delete_merge.py).
+  Our planner releases pages from both trees through one freelist change.
 * [balance_non_root](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4230-L4440)
   gathers siblings with the intervening index record, removes its child pointer and accounts for slots
   as the divider moves. The upstream state machine also operates a pager and allocates pages.
@@ -91,7 +102,9 @@ outside RattleSQL packages.
   [test_chain_parent](../../transactions/test_singleton.py) grows four separators by one byte each.
 * [balance_root](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L5585-L5655) pushes the contents of a full root down one level.
   Our [INSERT planner](../../src/update.rt) combines that step with balancing the children.
-  It reserves both pages from one snapshot without a pager, moving the middle key into the original root.
+  It reserves up to four pages from one snapshot. A table root copies a rowid, an index root
+  takes a complete key. [Fresh queues](../../writer/test_script.py) and
+  [edits to SQLite queues](../../transactions/test_table_root.py) test these boundaries separately.
   [test_index_insert.py](../../transactions/test_index_insert.py) adapts Turso's
   [padded index and integrity checks](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L15204-L15324) to 185 full-width integer pairs,
   then checks each promoted key against a SQLite table scan.

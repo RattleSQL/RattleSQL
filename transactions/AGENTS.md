@@ -9,6 +9,8 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
   In update_demo.lifecycle keep both scans, next-job lookup and busy retries on one inode. A peer can
   refill an empty queue with an identical row. Keep the counter from the read, including on a lost reply.
   Extend the fault and power fixtures with every new operation. Check both commit and undo.
+  Run `make queue-cycle` for a fresh schema, SQLite handoffs and reuse. Compare with a separate
+  parameterized control after each batch. Each call commits one row.
 - In [the WAL experiment](wal_capture.py), SQLite alone creates the live pair. Capture from
   another process at an acknowledged stop. Compare raw checkpoint bytes before checking a
   separate rollback-mode copy in the CLI. For [pinned readers](wal_readers.py), check both
@@ -86,8 +88,8 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
 - Run `make fault-test` for syscall changes. Check the baseline strace against the protocol before
   changing the expected file, offset or ordinal. For index resizes account for unchanged pages
   two and four. In update_faults check every prefix. Count the changed trunk separately from its free
-  leaf. Count journal records below the old EOF, even for a reused child. Check undo-size for one and
-  two appended pages. Keep site/root.json tied to test_insert_replay.py. Verify injection.
+  leaf. Count journal records below the old EOF, even for a reused child. Check undo-size for up to
+  four appended pages. Keep site/root.json tied to test_insert_replay.py. Verify injection.
 - `make power-test` enumerates a finite model. Keep an incorrect ordering that loses credits as a
   negative control. Revisit atomic sector size, checkpoints and sync assumptions when changing write order.
   For the flight log, vary persisted length separately from page bytes. Cover extension, truncation

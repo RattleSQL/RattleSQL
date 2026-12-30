@@ -16,23 +16,23 @@ wrong results and unconfirmed results. Tie proofs to a concrete failure and stat
 
 ## Now
 
-**M47 is active.** Grow a disposable indexed queue from empty. The Python preview currently
-stops at job 178 because its table root is full. The v0.4 goal is to keep using the same file.
+**M54 is active.** Check the v0.4 queue milestone from a clean checkout. The target is a disposable
+database with a user-named table and index. Keep the ordinary CLI, Python and Node packages read-only.
 
-**Next action.** In [the planner](src/update.rt) use the shared reservation for the first two
-table children. Check a simultaneous index root split with zero to four free pages.
-Exercise the full cycle in [Python](bindings/test_experimental_update.py).
+**Next action.** Run `make queue-cycle` with the checked writer. Follow the
+[cycle](transactions/queue_cycle.py) through all six free pages, then repeat the
+[nine edits](docs/transactions.md#nine-queue-edits) against the v0.3.2 preview.
 
-**Acceptance.** Reach 355 jobs with RattleSQL, reopen both ways and let SQLite add a job.
-Check ownership, both scans, page counts, rollback, crashes, power cuts and I/O errors.
+**Acceptance.** Verify both builds, the failure and power models, SDK and application checks.
+Record any affected refusals. Compare both scans with SQLite, retain the overflow case separately
+and keep release decisions with the owner.
 
-**Queue.** Take the first item next. Prioritize a reproducible application failure if one arrives.
+**Queue.** Prioritize a reproducible application failure over an example.
 
-1. Delete a job from a multi-page queue, including a promoted priority. Keep both scans and all ties.
-2. Drain a leaf, return pages to the freelist, then refill it. Exercise merges in both trees.
-3. Create the same indexed queue with user-chosen names in RattleSQL and repeat the cycle.
-4. Edit jobs across integer widths and check constraint failures before journaling.
-5. Keep a long job description intact through overflow, index edits, SQLite recovery and reuse.
+1. Fill a fourth table leaf in a larger queue. Test alternating ends, a middle range and duplicate tickets.
+2. Let a worker finish a job that has a long description. Recover and reuse the returned overflow chain.
+3. Exercise an ordinary unique priority constraint through an indexed edit and a failed duplicate.
+4. Keep the same database usable after a rejected batch. Check rollback from Python and Node on the v0.5 path.
 
 ## What stays on hold
 
@@ -162,6 +162,13 @@ Keep the [checks that already pass](docs/checks.md) green. No SQLite fallback in
 - [x] M44. [Add job 355 and grow both trees](docs/transactions.md#when-the-table-leaf-is-full).
 - [x] M45. [Read filtered tags in two queries](docs/applications.md#fetch-a-page-of-tags-in-two-queries).
 - [x] M46. [Compare settings after resuming](docs/applications.md#can-i-compare-trials-after-changing-the-search-space).
+- [x] M47. [Grow from empty through both root splits](docs/transactions.md#from-empty-to-372-jobs).
+- [x] M48. [Remove a promoted priority](docs/transactions.md#draining-a-multi-page-queue) without losing ties.
+- [x] M49. [Drain and refill 355 jobs](docs/transactions.md#draining-a-multi-page-queue) in 32 KiB.
+- [x] M50. [Create a named indexed queue](writer/README.md#start-an-indexed-queue) in RattleSQL.
+- [x] M51. [Widen an integer priority](docs/transactions.md#changing-the-size-of-a-priority) through a root split.
+- [x] M52. [Move a job with a long description](docs/transactions.md#changing-the-size-of-a-priority).
+- [x] M53. [Alternate writers on a fresh queue](docs/transactions.md#one-queue-two-writers).
 
 ## How to iterate
 

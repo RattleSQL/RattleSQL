@@ -70,9 +70,9 @@ SQLite created and relies on SQLite for recovery. The released CLI and bindings 
 | Can each engine undo the other’s writes? | [Kill SQLite](#kill-sqlite-instead) and [interrupt recovery](#a-second-crash-during-recovery) |
 | Can we edit a file that SQLite made? | [Changing the length of a note](#changing-a-file-that-sqlite-made) |
 | Do old and new transactions mix? | [51,200 restarts](#100-seeds) and [alternating commits](#taking-turns-with-sqlite) |
-| Does an error mean rollback? | [1,468 syscall failures](#failed-system-calls) and [the lost reply](#the-lost-reply) |
+| Does an error mean rollback? | [2,332 syscall failures](#failed-system-calls) and [the lost reply](#the-lost-reply) |
 | Can a valid file lose data? | [Missing page](#the-missing-page) and [short writes](#short-writes) |
-| What does the proof assume? | [Byte model](#what-the-checker-establishes) and [21,034 simulated power cuts](#power-loss-model) |
+| What does the proof assume? | [Byte model](#what-the-checker-establishes) and [29,122 simulated power cuts](#power-loss-model) |
 | Is the order of writes and syncs right? | [Proof for any commit](#any-commit-any-power-cut) |
 
 The [full check](https://github.com/RattleSQL/RattleSQL/actions/runs/50586103209)
@@ -192,7 +192,8 @@ pages during growth or after a shrink. Both engines must restore the exact
 original file, including the bytes on the previously removed pages.
 
 Nine cases cut [job 186](#adding-job-186) short by limiting each
-appended child to 1, 2,048 or 4,095 bytes. SQLite restores the original
+appended child to 1, 2,048 or 4,095 bytes. A [double root split](#from-empty-to-372-jobs)
+adds 21 cuts at those offsets on four new pages or three after trunk reuse. SQLite restores the original
 185 rows and every byte, including the reused trunk. The offline
 journal reader refuses the partial page. On copies with the incomplete
 tail removed it restores the whole original file.
@@ -264,6 +265,29 @@ a different call trips or execution proceeds past the fault.
 | Restore six pages and truncate | 13 | 13 | 9 | 0 |
 | Reuse a trunk and leaf across both trees | 21 | 21 | 16 | 1 |
 | Restore both trees and the freelist | 14 | 14 | 10 | 0 |
+| Split the first table leaf | 18 | 18 | 13 | 1 |
+| Undo the first table split | 10 | 10 | 6 | 0 |
+| Split both roots with zero, one or four free pages (each) | 20 | 20 | 15 | 1 |
+| Undo with four appends | 10 | 10 | 6 | 0 |
+| Undo with three appends | 11 | 11 | 7 | 0 |
+| Undo with four recycled pages | 13 | 13 | 9 | 0 |
+| Grow an index by widening an integer, append or reuse (each) | 18 | 18 | 13 | 1 |
+| Undo the wider integer and truncate | 10 | 10 | 6 | 0 |
+| Undo the wider integer and return two pages | 11 | 11 | 7 | 0 |
+| Move a priority beside a spilled field | 17 | 17 | 12 | 1 |
+| Undo that move | 10 | 10 | 6 | 0 |
+| DELETE a table maximum | 16 | 16 | 11 | 1 |
+| Restore the maximum | 9 | 9 | 5 | 0 |
+| DELETE a tied divider or prune a table child (each) | 17 | 17 | 12 | 1 |
+| Undo each | 10 | 10 | 6 | 0 |
+| Collapse either root, merge index leaves or rotate (each of four) | 18 | 18 | 13 | 1 |
+| Undo each | 11 | 11 | 7 | 0 |
+| Merge both pairs | 19 | 19 | 14 | 1 |
+| Restore both pairs | 12 | 12 | 8 | 0 |
+| Return four children to a new trunk | 20 | 20 | 15 | 1 |
+| Restore the four children | 13 | 13 | 9 | 0 |
+| Return four children to an existing trunk | 21 | 21 | 16 | 1 |
+| Restore the previous trunk and children | 14 | 14 | 10 | 0 |
 | DELETE the middle job | 16 | 16 | 11 | 1 |
 | Undo the middle DELETE | 9 | 9 | 5 | 0 |
 | DELETE the last job | 16 | 16 | 11 | 1 |
@@ -292,7 +316,7 @@ reused trunk. Rotating the index at the same time restored 38 of 40.
 Growing both trees restored 36 of 38 with and without free pages.
 Removing the middle job, deleting the last job and refilling the queue
 each restored 26 of 28. Only EIO and ENOSPC on the final directory sync
-left the new bytes. All 420 interruptions during explicit undo of these
+left the new bytes. All 726 interruptions during explicit undo of these
 edits recovered the old file, including its length when truncation failed. Each published journal
 had the expected old pages and original length. In-memory replay
 before recovery also restored the original file.
@@ -339,9 +363,9 @@ during rollback. The model allows any intermediate page-aligned length,
 including six pages. Data on newly exposed pages can persist independently
 of that length. An unwritten extension reads as zeros.
 
-SQLite 3.53.1 recovered the expected bytes in **21,034 cases** across twenty-six
+SQLite 3.53.1 recovered the expected bytes in **29,122 cases** across 43
 workloads. RattleSQL also recovered files for the first five (898 cases).
-Only SQLite recovered files on disk for the eight UPDATE, eleven INSERT and two DELETE workloads below.
+Only SQLite recovered files on disk for the 11 UPDATE, 15 INSERT and 12 DELETE workloads below.
 Counts include rollback. The same disk image can occur at several boundaries.
 
 | Workload | Boundaries | Cases | Distinct images |
@@ -369,16 +393,33 @@ Counts include rollback. The same disk image can occur at several boundaries.
 | INSERT adding a table leaf and rotating the index | 32 | 4,112 | 2,563 |
 | INSERT appending a leaf to each tree | 29 | 1,360 | 707 |
 | INSERT reusing a leaf and trunk across both trees | 30 | 2,064 | 1,283 |
+| [INSERT growing the table root](#from-empty-to-372-jobs) | 23 | 184 | 91 |
+| INSERT growing both roots with four appends | 25 | 568 | 283 |
+| INSERT growing both roots with three appends | 26 | 608 | 307 |
+| INSERT growing both roots with four free pages | 28 | 1,040 | 643 |
+| [UPDATE widening a priority](#changing-the-size-of-a-priority) | 23 | 184 | 91 |
+| UPDATE widening with two free pages | 24 | 272 | 163 |
+| UPDATE beside an overflow chain | 22 | 144 | 83 |
+| [DELETE a table maximum](#draining-a-multi-page-queue) | 20 | 80 | 43 |
+| DELETE a tied divider | 22 | 144 | 83 |
+| DELETE collapsing the index | 24 | 272 | 163 |
+| DELETE merging two index children | 24 | 272 | 163 |
+| DELETE rotating an index key | 24 | 272 | 163 |
+| DELETE collapsing the table | 24 | 272 | 163 |
+| DELETE pruning a table leaf | 22 | 144 | 83 |
+| DELETE merging both pairs | 26 | 528 | 323 |
+| DELETE returning four children to a new trunk | 28 | 1,040 | 643 |
+| DELETE returning four children to an existing trunk | 30 | 2,064 | 1,283 |
 | [DELETE the middle job](#removing-the-middle-job) | 20 | 80 | 43 |
 | [DELETE the last job](#draining-and-refilling-a-queue) | 20 | 80 | 43 |
 | [INSERT into the empty queue](#draining-and-refilling-a-queue) | 20 | 80 | 43 |
 
-For each of these twenty-one edits, SQLite kept the commit in two cases and restored the
+For each of these 38 edits, SQLite kept the commit in two cases and restored the
 original bytes in every other case. We checked both scans, integrity and
 file length each time. With a published journal, RattleSQL independently
-replayed the bytes in memory. All 10,860 replays matched the original,
+replayed the bytes in memory. All 15,416 replays matched the original,
 including the unused bytes at the end of each old freelist page. Of
-those replays, 6,756 came from the eleven INSERTs and 72 from the two DELETEs.
+those replays, 8,468 came from the INSERTs and 2,576 from the DELETEs.
 The nine-write INSERT alone contributed 2,052.
 
 In the negative control, deleting the journal without first syncing the
@@ -396,7 +437,7 @@ The checked reader and SQLite 3.53.1 both read 30 and 30. SQLite reports
 [test transcript](../transactions/test_transfer_bytes.py) skips calls.
 
 Run `make crash-verify` for the checked binaries. This experiment adds no cases
-to the 21,034 sector outcomes above. It uses the successful calls in
+to the 29,122 sector outcomes above. It uses the successful calls in
 [issue 4](https://github.com/RattleSQL/RattleSQL/issues/4) and rules A1–A7 of
 [the Linux model](https://github.com/rattle-foundation/rattle/blob/9e57822798fe1ee3dd8db771fc9cd88ac631c053/docs/CRASH.md).
 Start with a synced directory and database, one writer and no journal.
@@ -837,10 +878,10 @@ the middle row, then asked RattleSQL to grow the first. **2,570 bytes fit
 exactly.** One byte more would split the page. The writer refused it before
 creating a journal.
 
-The prototype accepts [one indexed INSERT](#adding-job-186) or an
-`UPDATE` that sets one column of one row by integer key.
-The [engine](../src/update.rt) locates the field in a file SQLite made. For longer
-or shorter text it checks the leaf's cells, freeblocks and fragments, then rebuilds
+The prototype accepts [one indexed INSERT](#adding-job-186), a
+[DELETE](#draining-a-multi-page-queue) or an `UPDATE` that sets one column of one row by integer key.
+The [engine](../src/update.rt) locates the field in a file SQLite made. When a local
+integer or text field changes size it checks the leaf's cells, freeblocks and fragments, then rebuilds
 the record. The [writer](../writer/src/lib.rt) packs the cells into a fresh page
 and commits through the [proved order of calls](#any-commit-any-power-cut).
 The capacity check includes two bytes for each pointer. The proof of that check
@@ -868,15 +909,60 @@ wins and the update returns busy.
 
 | Refused before journaling | Why |
 | --- | --- |
-| A different integer width or a change of type | Only text may change length |
-| An edit needing overflow or a table split | The new row must fit its table leaf |
+| A change of storage class | The replacement must keep its type |
+| An UPDATE needing new overflow or a table split | The changed row must fit its table leaf |
 | Triggers, CHECKs, foreign keys or unsupported dependent indexes | They would need to change or run too |
 | Tables with a UNIQUE or PRIMARY KEY index of their own | We don't yet work out which columns it covers |
-| A target row on overflow pages, WITHOUT ROWID, page sizes other than 4,096 | Outside this experiment |
+| Editing the spilled bytes, WITHOUT ROWID, page sizes other than 4,096 | Outside this experiment |
 
 The tests for CHECK and foreign keys look for the word anywhere in the
 declaration, so they can refuse a harmless update. Run `make crash-test crash-verify`.
 The process still opens only `transfer.db` in its own directory.
+
+### Changing the size of a priority
+
+How can 186 jobs fit on a single index page before an UPDATE and need
+three pages after it? SQLite encodes zero in the record header. Changing
+that priority to `9223372036854775807` adds eight bytes. The keys and
+slots grow from 4,084 to 4,092 bytes, four too many. The
+[writer](../transactions/test_integer_resize.py) repacks the table leaf
+and splits the index root, reusing or appending two pages. The file
+grows from 20 to 28 KiB without free pages. The two-page reuse case
+stays at 28 KiB. We checked 114 commit and 80 rollback stops. A separate
+table fits exactly at 4,088 bytes. One more byte is refused.
+
+**What if the job has a long description?** In the [300-job test](../transactions/test_overflow_priority.py)
+the first description takes 9,007 UTF-8 bytes. The chain goes from page 3
+to page 5, skipping another table on page 4. RattleSQL moves the priority
+to tie with the last job. Only the header, the table leaf and two index
+leaves change. SQLite doubles the description to 18,014 bytes, then
+RattleSQL moves the job back. Both scans and the full descriptions agree.
+
+The header and the entire integer must be on the leaf. One byte on an
+overflow page is too much. We check ownership and the end of the chain
+before changing the local field. Only same-width integers qualify on
+these rows. Across both index directions we checked 26 commit and 18
+rollback stops. Run `make crash-test bindings-test`.
+
+### Nine queue edits
+
+On the same nine inputs, the v0.3.2 Linux preview refused four INSERTs,
+three DELETEs and two UPDATEs. On main all 180 commits matched SQLite
+3.53.1. Each trial resets the same inode and compares typed rows, the
+two scans, integrity, changed pages and file length. The nine inputs
+are the first table split, two root splits together, a third table leaf,
+both trees taking free pages, a tied divider, a merge in both trees,
+both roots collapsing, a wider priority and a priority beside a long body.
+
+Run the [comparison](../transactions/compare_updates.py) from the checkout
+with the [v0.3.2 preview](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.3.2)
+unpacked elsewhere. The script runs each case 20 times, alternating
+which writer goes first. Timings include child startup and syncs.
+
+```sh
+make crash-test
+python3 transactions/compare_updates.py /path/to/v0.3.2/bin/transactions --queue-edits
+```
 
 ### Moving an indexed key
 
@@ -1164,13 +1250,42 @@ Across the singleton cases SQLite restored the exact input at 280 of
 all 238 explicit undo stops. Each reopen checks both scans and integrity.
 Run `make crash-verify` for these cases and the INSERTs below.
 
+### Draining a multi-page queue
+
+Which job leaves the index when three priorities tie? In the
+[355-job test](../transactions/test_delete_tree.py) the middle member
+sits in the root. The writer takes the last entry of the left child
+to replace it, preserving the child pointer. If the entry is too large
+or would empty its leaf, the writer can try the right child. A one-byte
+miss in both directions can still block the edit.
+
+The table can keep its old upper bound when the maximum row disappears.
+A full scan can miss an incorrect bound that hides a point lookup.
+We check both sides of every divider. These deletes add 50 commit and
+34 rollback stops across both index directions, plus 13 Python stops.
+
+The [merge tests](../transactions/test_delete_merge.py) start with
+negative IDs and a descending index. RattleSQL deletes 355 jobs,
+including an entire middle table leaf. Five pages are now free. SQLite
+puts the first job back. RattleSQL restores 354 more as the free count
+falls from five to three, one and zero. Both scans agree after each
+batch. The file keeps its inode and stays at 32 KiB.
+
+In `test_two_roots`, removing job 186 leaves 185 jobs in each root.
+RattleSQL returns all four children to the same freelist. One insert
+can use all four again. The tests also shorten a three-child root,
+rotate a key when a pair cannot merge and cross the last slot on a
+trunk. They cover 234 commit and 170 rollback stops. Run
+`make crash-test bindings-test`. The v0.3.2 preview accepts DELETE
+only when both roots are leaves.
+
 ### Removing the middle job
 
 A three-row queue contains priorities 3, 3 and 7 for jobs 1, 2 and 3.
 `DELETE FROM tasks WHERE id=2` must remove exactly the second job, including
 the right member of the tie. On main, the [preview](update.md#finish-a-job-on-main)
-accepts a single two-column table and a single ordinary index. Each root
-must be a leaf. The planner checks ownership and every (priority, id)
+accepts a single two-column table and a single ordinary index. Here both
+roots are leaves. The planner checks ownership and every (priority, id)
 pair. It removes the row and
 index entry by signed rowid, packs both pages and checks the rebuilt
 trees before publishing a journal. The header and both roots change.
@@ -1267,6 +1382,73 @@ and RattleSQL's physical index read match a separate SQLite file after
 every commit. Existing index children can redistribute or split.
 A duplicate rowid, unique or partial index prevents the insert.
 A retry with an old change counter fails before journaling.
+
+### One queue, two writers
+
+Run `make queue-cycle` on Linux. The [test](../transactions/queue_cycle.py)
+creates a table named `work list` and a priority index named `pick next`
+in RattleSQL. SQLite edits that same file between batches. A separate
+SQLite database receives the same changes through bound parameters.
+
+| Stage | Jobs | File | Free pages |
+| --- | ---: | ---: | ---: |
+| First batch | 186 | 28 KiB | 0 |
+| Grow both trees | 372 | 36 KiB | 0 |
+| Finish every job | 0 | 36 KiB | 6 |
+| Refill | 372 | 36 KiB | 0 |
+
+After creation RattleSQL commits 557 inserts, five priority changes
+and 372 deletes, one call at a time. SQLite commits five edits. We
+check ties at zero and the maximum signed integer. A duplicate ticket
+is rejected. The native parser refuses a NULL priority before the
+NOT NULL constraint would run. Both refusals leave the file unchanged.
+
+Twelve reopens give 48 comparisons through the Python SDK, including
+full table and index reads. Each time we also check SQLite integrity,
+the inode, counter and journal. A separate [long job](#changing-the-size-of-a-priority)
+adds four reopens and 12 comparisons. Both fixtures passed with SQLite
+3.46.1 and 3.53.1 using the fast transaction build. The make target
+uses the checked transaction executable. The Python adapter remains
+experimental and the SDK read-only.
+
+### From empty to 372 jobs
+
+In `make bindings-test`, [test_grow_from_empty](../bindings/test_experimental_update.py)
+starts with a SQLite table and an ordinary priority index. It adds 372 jobs
+using RattleSQL, all with nine-byte rowids and only 17 priorities.
+The v0.3.2 preview stops at job 178. On main these are the changes on disk.
+
+| Jobs | Table leaves | Index leaves | File |
+| ---: | ---: | ---: | ---: |
+| 0–177 | root | root | 12 KiB |
+| 178–185 | 2 | root | 20 KiB |
+| 186–354 | 2 | 2 | 28 KiB |
+| 355–371 | 3 | 2 | 32 KiB |
+| 372 | 3 | 3 | 36 KiB |
+
+SQLite adds job 373 at the front of a tie. RattleSQL moves it across
+both index dividers. Eleven reopens check both scans, the next job,
+root layouts, counters, file identity and SQLite integrity.
+
+**Both roots full at once.** Start at rowid `2**49` instead. Each rowid
+takes eight bytes and each job costs 22 bytes including the slot in
+each tree. Job 186 needs four child pages. The original roots keep their
+page numbers. The table children each get 93 jobs. The index leaves get
+93 and 92 entries, with the remaining entry in the root.
+[Tests](../transactions/test_table_root.py) cover 308 commit and 214
+rollback stops for the two first-split cases. With no free pages the
+[power model](#power-loss-model) tries all lengths from three through
+seven pages. A damaged fourth allocation, a non-NULL rowid placeholder
+or a bound hiding a key stops the insert before journaling.
+
+**Who created the file?** Run `make update-preview` for a second route.
+[RattleSQL creates](../transactions/update_demo.py) a table named
+`work list` and an index named `pick next`. The initial 185 jobs and
+the next insert are separate images in the [script recovery test](../transactions/test_batch.py).
+SQLite inserts a job into the committed file. RattleSQL changes its
+priority, deletes another job and puts it back. Both engines read 187
+jobs in 28 KiB. The ordinary SDK still cannot write. The experiment
+only creates a fresh file, with no DDL against an existing database.
 
 ### When the table leaf is full
 

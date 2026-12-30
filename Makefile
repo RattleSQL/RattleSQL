@@ -192,7 +192,11 @@ writer-test: writer build
 crash-demo: build .local/transactions
 	@python3 transactions/crash.py
 
-.PHONY: update-demo update-preview
+.PHONY: update-demo update-preview queue-cycle
+queue-cycle: bindings
+	@tools/bazel build //transactions
+	RATTLESQL_TX=bazel-bin/transactions/transactions PYTHONPATH=bindings python3 transactions/queue_cycle.py
+
 update-demo: bindings .local/transactions
 	PYTHONPATH=bindings python3 transactions/update_demo.py
 

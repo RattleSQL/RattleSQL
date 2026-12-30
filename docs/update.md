@@ -81,8 +81,9 @@ also checks file identity, size, the counter and SQLite integrity.
 Call `experimental.delete(path, "DELETE FROM tasks WHERE id=2", expected_counter=token, experimental=True)`
 only on the disposable fixture. Use one table with an INTEGER PRIMARY KEY
 and an indexed integer priority, and no other schema objects beyond that
-one ordinary index. Keep auto-vacuum off. Each tree must fit on one
-page. Deleting the last row keeps both roots available for the next
+one ordinary index. Keep auto-vacuum off. In v0.3.2 each tree must fit
+on one page. On main, a [multi-page queue](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#draining-a-multi-page-queue)
+can also give pages back as jobs finish. Deleting the last row keeps both roots available for the next
 INSERT. A missing key is refused, even on retry. Quote identifiers
 such as `"NULL"`. An unquoted SQL constant in the predicate is refused
 even if the table has a column by that name. See the
@@ -179,6 +180,19 @@ in 28 KiB. Now repeat that variation with `range(354)` instead of
 `range(185)`. Both leaves are full. The writer takes one free page and
 spreads 355 jobs over three leaves. The file stays at 36 KiB. See [the recovery test](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#when-the-table-leaf-is-full).
 
+**Start from an empty queue.** On main, the [fresh SQL writer](https://github.com/RattleSQL/RattleSQL/blob/main/writer/README.md#start-an-indexed-queue)
+can create the table and index. A full root can split into two children.
+If both roots fill on the same job, the writer can reserve all four pages
+together. The [growth test](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#from-empty-to-372-jobs)
+starts with a SQLite schema and uses only native inserts through job 372.
+The separate `make update-preview` demo starts with a RattleSQL schema.
+
+**Try both writers on one file.** From the main checkout, run `make queue-cycle`.
+RattleSQL creates a named queue. SQLite and RattleSQL take turns. Draining
+372 jobs frees six pages. Putting them back uses all six, keeping the file
+at 36 KiB. Each native call commits one row. See [the checks](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#one-queue-two-writers)
+for the separate long-description example and the two refused inserts.
+
 ## What can change
 
 Only a private, owner-only directory with an existing, single-link
@@ -190,7 +204,10 @@ It cannot establish file identity across calls, protect against replacement
 or authenticate an image.
 
 For UPDATE, set one field by rowid or its INTEGER PRIMARY KEY alias. Use a literal
-integer of the same encoded width, or text that fits the existing table leaf.
+integer or text. The v0.3.2 archive requires the same integer width.
+On main, a [wider integer](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#changing-the-size-of-a-priority)
+or a longer string must still fit the table leaf. If the row already
+uses overflow, only a same-width integer wholly on the leaf can change.
 For an indexed field use one ordinary, non-unique, single-column BINARY
 index, schema format 4, integer affinity and all integer keys. The v0.3.1
 preview requires a single index leaf. The v0.3.2 preview also handles

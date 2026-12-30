@@ -12,9 +12,12 @@
   Reserve table and index pages in one pass to avoid aliasing. Test two trunks in test_index_insert.py.
   Parse write targets with Tokens::sql_name before discarding quotes. NULL and CURRENT_DATE can name
   quoted columns but are constants in an unquoted WHERE. Test both forms in test_index_delete.py.
+  Repack a resized priority through the same integer encoder as the index. An overflowing row
+  permits only a local, same-width integer overwrite after checking the chain in test_overflow_priority.py.
   For DELETE require exactly one table and its ordinary index. An incoming foreign key in another
-  table may impose additional work. Validate both root leaves and all page owners before and after
-  removing the row. Check signed rowids and repeated priorities in test_index_delete.py.
+  table may impose additional work. Check physical integer pairs and both sides of every rowid
+  bound on INSERT and DELETE. A scan alone misses a bad point seek. See test_table_root.py.
+  Release both trees' retired pages together. Test a full trunk and a refill in test_delete_merge.py.
   Before freeing or taking a page, count every free and live page exactly once. Follow overflow even on
   index dividers and skipped columns through the final zero. Test aliases in test_index_ownership.py.
 - Keep bound text and BLOB bytes owned by the statement. Compare only within a storage class under
