@@ -16,32 +16,27 @@ wrong results and unconfirmed results. Tie proofs to a concrete failure and stat
 
 ## Now
 
-**M38 is active.** Can I recover the winning settings from a study created before Optuna 5
-without upgrading the database or changing the training environment? The development wheel targets
-Optuna 5.1.0. Independent demand is unconfirmed. Prioritize a reproducible user failure if one arrives.
+**M41 is active.** Can a Django user prefetch the articles for a page of tags?
+The [installed export](docs/applications.md#can-django-restore-the-export) restores all eight links,
+but Django's `prefetch_related("articles")` projects a parenthesized join key and fails during preparation.
+Prefer a reproducible user failure if one arrives. Independent demand is unconfirmed.
 
-**Next action.** Add a separately pinned Optuna 4 producer to [the report runner](tools/direct_reports.py).
-Start with a finished single-objective study, one pruned trial and a positional resource constraint.
-Keep the training environment separate. Take a private copy with the installed `rattlesql-snapshot`.
-Reproduce with `make optuna-report`. Compare the producer's answers with both current drivers.
+**Next action.** Capture the exact two queries in [the article report](tools/article_report.py).
+Reproduce the failure on v0.3.2. Reduce the second query to a [projection](src/sql.rt) comparison
+with SQLite. Check the column names, values, order, aliases and rejected syntax before widening it.
 
-**Acceptance.** Account for the actual schema version, trial numbers, scores, typed settings and ties.
-Compare against v0.3.1 and main. Distinguish an unavailable command, a required migration, a refused query
-and a wrong answer. If SQLite with the current ORM needs an upgrade, preserve that refusal on the original
-and document how to use an upgraded copy. Block SQLite connections in the native report, reopen both
-backups and compare bytes and sidecars. No automatic migration, training or write support in the driver.
+**Acceptance.** From the installed wheel prefetch the four tags, including Archive with no articles.
+Match the ordered article IDs, including shared articles. Require two reads and no extra queries on access.
+Keep SQLite connections blocked, compare after reopen and preserve the complete export and restore.
 
 **Queue.** Move the first item up when the current task passes. If blocked, record why and take the next.
 
-1. Reduce the [cost of checking all trials](docs/applications.md#cost-of-a-report) on long runs.
-   Take one study with 10,000 completed trials and conditional parameters through the installed command.
-   Record the first failing size or peak memory and latency in both driver orders. Keep ties and constraints.
-2. Take the [Django export](docs/applications.md#can-django-restore-the-export) beyond two related tables.
-   Add tags using the same lookup models. Test shared tags and articles without tags, export with dumpdata,
-   reload into SQLite and check the complete relationships. Keep the native cursor and audit checks.
-3. Make [enqueue](docs/update.md#add-a-job-on-main) work when the table root runs out of space.
+1. Make [enqueue](docs/update.md#add-a-job-on-main) work when the table root runs out of space.
    Reproduce test_full_table_leaf in transactions/test_index_insert.py through Python first.
    Verify both scans, page ownership and rollback across the first growth and the next SQLite insert.
+2. Check a long study with many tied winners. Measure when separate parameter reads erase the
+   [compact report's](docs/applications.md#ten-thousand-trials) advantage and test a bounded batch.
+   Preserve the typed parameters, constraints and order. Keep the full report as the control.
 
 ## What stays on hold
 
@@ -163,7 +158,10 @@ Keep the [checks that already pass](docs/checks.md) green. No SQLite fallback in
 - [x] M35. [Export Django articles and restore them in SQLite](docs/applications.md#can-django-restore-the-export).
 - [x] M36. [Compare accuracy and size](docs/applications.md#when-is-a-larger-model-worth-it) with two objectives.
 - [x] M37. [Check a running study](docs/applications.md#can-training-continue-during-the-report) from the wheel.
-- [ ] M38. Read an older Optuna study without changing the training environment.
+- [x] M38. [Recover Optuna 4 settings](docs/applications.md#can-i-read-an-older-optuna-study) without migration.
+- [x] M39. [Check 10,000 trials](docs/applications.md#ten-thousand-trials) with fewer parameters in memory.
+- [x] M40. [Restore shared tags and empty links](docs/applications.md#can-django-restore-the-export) through Django.
+- [ ] M41. Prefetch a page of Django tags and all their articles in two reads.
 
 ## How to iterate
 

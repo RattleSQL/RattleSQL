@@ -87,10 +87,15 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   from the command's JSON. Compare tree bytes and validation scores before using the test split.
   Check [two objectives](applications.md#when-is-a-larger-model-worth-it) against all pairs and Optuna's
   `best_trials`. Preserve duplicate trade-offs and refuse missing constraints before any output.
+- `make optuna-report` also checks [an older study](applications.md#can-i-read-an-older-optuna-study).
+  Preserve both feasible ties and their typed parameters across Optuna versions. Keep the producer separate.
+- `make long-report` compares [10,000 trials](applications.md#ten-thousand-trials) in both driver orders.
+  Check the compact and full commands against both expected winners. Keep infeasible trials out.
 - `make article-report` checks [Django's own model methods](applications.md#next-and-previous-articles)
   on the installed wheel, including both ends of the list, UTC values and escaped wildcards.
   Require native cursors, no SQLite connections or backup changes and explicit write refusals.
-  [Restore the export](applications.md#can-django-restore-the-export) with SQLite and verify the links and a second dump.
+  [Restore the export](applications.md#can-django-restore-the-export) with SQLite.
+  Verify all eight tag links in both directions, empty groups, authors and an identical second dump.
 - [Python shadow mode](../bindings/README.md#shadow-mode) compares typed rows on private copies.
   Run `make bindings-test bindings-wheel` for live WAL, rollback, cursor failures and value-free reports.
 - [Django dates](applications.md#next-and-previous-articles) use BINARY scans for nonnumeric text.

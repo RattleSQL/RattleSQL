@@ -1,9 +1,9 @@
 # What did Python applications ask SQLite to do?
 
 Which settings should I use to retrain a classifier that fits in
-64 KiB? On main, the [Optuna command](#which-model-fits-in-64-kib)
+64 KiB? In v0.3.2, the [Optuna command](#which-model-fits-in-64-kib)
 exports a three-tree forest's settings from a SQLite backup.
-The same development wheel runs a [discount report](#which-customers-got-a-discount)
+The same wheel runs a [discount report](#which-customers-got-a-discount)
 and follows [Django article links](#next-and-previous-articles).
 All three run with SQLite connections blocked during the RattleSQL reads.
 
@@ -96,7 +96,7 @@ filters. A total order lets the test check which rows survive pagination.
 
 ## Can Optuna find the best trial on a backup?
 
-**Yes, on main.** Change `sqlite:///study.db` to
+**Yes, with the v0.3.2 wheel.** Change `sqlite:///study.db` to
 `sqlite+rattlesql:///study.db`. Optuna 5.1.0 returns trial **2**,
 score **0.1** and `{"x": 0.1}` through SQLAlchemy 2.1.10.
 [Try three outcomes](https://rattlesql.dev/coverage.html#optuna).
@@ -106,14 +106,12 @@ The v0.3.1 wheel on PyPI lacks this dialect.
 
 Use a trusted Optuna 5.1.0 database. Start with one objective.
 For two, [compare the trade-offs](#when-is-a-larger-model-worth-it).
-On Linux x86-64 with AVX2, glibc 2.34+ and CPython 3.12, start in a
-[source checkout](../CONTRIBUTING.md#development-loop) in a private directory.
+On Linux x86-64 with AVX2, glibc 2.34+ and CPython 3.12, start in a private directory.
 The optional extra installs Optuna and SQLAlchemy. The base wheel needs neither.
 
 ```sh
-make bindings-wheel
 python3 -m venv .local/report
-.local/report/bin/python -m pip install '.local/wheels/rattlesql-0.0.dev2-py3-none-linux_x86_64.whl[optuna]'
+.local/report/bin/python -m pip install 'rattlesql[optuna]==0.3.2'
 copy=$(.local/report/bin/rattlesql-snapshot study.db) &&
 .local/report/bin/rattlesql-study "$copy" --list
 ```
@@ -138,6 +136,30 @@ Protect the copy like the original and discard it when done. If the report
 refuses a query or needs a schema upgrade, use your original SQLite URL.
 Keep training, migrations and writes on SQLite. No independent user has
 confirmed this workflow yet.
+
+### Can I read an older Optuna study?
+
+Yes for the [Optuna 4.5.0 example](../tools/legacy_report.py) in `make optuna-report`.
+The [pinned producer](../tools/optuna-legacy.lock) runs in its own environment.
+It records memory use against a 512 MiB limit with `TPESampler.constraints_func`.
+The database reports schema 12, Alembic revision `v3.2.0.a`. Don't run a migration
+on the original. This particular schema needed no upgrade.
+
+| Trial | Settings | Loss | Memory | Decision |
+| ---: | --- | ---: | ---: | --- |
+| 0 | linear, rate 0.01 | 0.1 | 384 MiB | Keep |
+| 1 | tree, rate 0.02, depth 3 | 0.1 | 640 MiB | Over budget |
+| 2 | tree, rate 0.03, depth 7 | 0.05 | 768 MiB | Over budget |
+| 3 | tree, rate 0.04, depth 5 | 0.1 | 512 MiB | Keep |
+| 4 | linear, rate 0.05 | — | 320 MiB | Pruned |
+
+The v0.3.1 wheel lacks both commands and raises `NoSuchModuleError` before
+the first query on the new URL. With v0.3.2, Optuna 5.1.0 and both drivers
+agree with the producer's `best_trials`, including both settings and types.
+The first positional constraint now appears under key `"0"` in the JSON.
+Each driver ran 55 reads per open on its own 114,688-byte snapshot.
+Reopening and exporting left the source and copies unchanged, without sidecars.
+Other Optuna versions may require migration. Try a separate copy with SQLite first.
 
 ### Can training continue during the report?
 
@@ -310,6 +332,39 @@ beat 0.1. Both engines returned trial 2 in both orders. First lookup
 starts after imports and includes opening the study and checking the
 answer. After one warmup, the 38th sorted time of 40 `best_trial` calls
 is p95. RattleSQL was slower on this measure in both orders at both sizes.
+
+### Ten thousand trials
+
+For a single objective with few winning trials, try the installed
+`rattlesql-study "$copy" --study "model-A" --compact --json`.
+It reads the finished scores and constraints first, then asks Optuna
+for the parameters of each winner. The default command loads every trial.
+Use the default for Optuna's independent `best_trial` check. Compact mode
+reads system attributes for completed trials but skips losing parameters.
+It keeps scores in memory and fetches ties individually.
+Many ties can make it expensive. Join and input limits still apply.
+Use the full command or SQLite if it refuses the backup.
+
+`make long-report` builds [10,000 completed trials](../tools/long_report.py)
+with 25,000 parameters on Optuna 5.1.0 using the development wheel. All eight runs on one 5,263,360-byte
+snapshot kept trial 0 (linear, rate 0.001) and trial 9,999 (tree, rate 1.0,
+depth 20). Both scored 0.1. Trial 1 scored better and trial 2 tied but
+both exceeded the memory budget. Every export preserved the file and directory.
+
+| Driver and mode | First pass, seconds / peak KiB | Reverse pass, seconds / peak KiB |
+| --- | ---: | ---: |
+| SQLite full | 10.10 / 190,456 | 4.30 / 184,004 |
+| RattleSQL full | 7.98 / 184,328 | 8.86 / 184,772 |
+| RattleSQL compact | 1.88 / 85,172 | 1.75 / 85,120 |
+| SQLite compact | 1.80 / 78,860 | 1.54 / 78,768 |
+
+Read the first column of measurements down and the second up for execution order.
+Each fresh process includes startup, imports, study discovery, selection, JSON and exit.
+Peak RSS comes from Linux `VmHWM` after export. Creation and backup time are excluded.
+The [timing wrapper](../tools/report_cost.py) blocks SQLite connections in the
+installed native reader. The SQLite control changes the URL. These are two
+observations per mode on a shared x86-64 Xeon host with CPython 3.12.14,
+SQLite 3.53.1 and SQLAlchemy 2.1.10. Timings varied with load.
 
 ### Where lookup time went
 
@@ -497,11 +552,11 @@ See [Django's earlier results](django.md) for changes across reader builds.
 
 ## Next and previous articles
 
-**On main**, `make article-report` installs the optional Django 6.0.11
+`make article-report` installs the optional Django 6.0.11
 backend and uses Django's own [lookup models](../tools/article_report.py)
 from the verified source archive. SQLite creates the example and takes
 a private backup. Each backend reads that backup in two fresh processes.
-The development wheel supports this read-only configuration for a separate
+The v0.3.2 wheel supports this read-only configuration for a separate
 report process. Install it with the `[django]` extra in place of `[optuna]`
 in the [setup above](#check-your-own-settings).
 
@@ -522,13 +577,18 @@ including timezone-aware datetimes, and unchanged backup bytes and directory.
 
 ### Can Django restore the export?
 
-Yes for these two models. The next SELECT groups by author, including
-authors with no articles. Two more feed Django's own `dumpdata lookup.Author lookup.Article`.
-All **21 SELECTs** use native cursors in the candidate. Both exports
-contain the same 10 objects. A fresh SQLite process runs `loaddata`
-on the reopened native export, follows each foreign key, repeats the
-summary below and produces byte-identical JSON. Only the **records**
-round-trip. SQLite creates the destination schema and handles every write.
+Yes for authors, articles and tags. After the first 18 reads, Django groups
+by author, including authors with no articles. Two more queries follow
+the tag links in both directions. The last seven feed Django's own
+`dumpdata lookup.Author lookup.Article lookup.Tag`.
+
+All **28 SELECTs** use native cursors in the candidate. The two exports
+match byte for byte. Each has three authors, seven articles and four tags.
+A fresh SQLite process runs `loaddata` on the reopened native export,
+checks every foreign key and all eight tag links and repeats the summary below.
+Articles 2 and 6 have no tags, Archive has no articles, and Science and Arts
+share articles 3 and 7. The second dump reproduces all 5,612 bytes of JSON.
+SQLite creates the destination schema and handles every write.
 
 | Author | Articles | Most recent publication (UTC) |
 | --- | ---: | --- |
@@ -542,7 +602,9 @@ module. An audit hook blocks SQLite connections and the runner checks
 each native cursor. No migration, atomic block, row lock, schema editor
 or test database management is supported. [Refusal tests](../tools/django_check.py)
 exercise these limits. Use a separate process with the original backend for
-normal operation. The released wheel has no Django backend.
+normal operation. The v0.3.1 wheel lacks this backend. For these links use
+`values_list()` or `dumpdata`. The parenthesized column in Django's
+`prefetch_related("articles")` query is still refused.
 
 ### How the date filter works
 

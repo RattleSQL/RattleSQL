@@ -135,9 +135,12 @@ bindings-test: bindings .local/transactions
 	    -Wl,-rpath,'$$ORIGIN/../bazel-bin/bindings' -o .local/test-consumer
 	PYTHONPATH=transactions python3 -m unittest discover -s bindings -v
 
-.PHONY: optuna-report optuna-bench order-report digits-report article-report
+.PHONY: optuna-report optuna-bench order-report digits-report article-report long-report
 optuna-report: bindings-wheel
 	python3 tools/direct_reports.py
+
+long-report: bindings-wheel
+	python3 tools/long_report.py
 
 optuna-bench: bindings-wheel
 	python3 tools/direct_reports.py --bench

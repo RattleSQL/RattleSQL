@@ -5,6 +5,9 @@
   importing each ORM in the candidate and repeat after reopening. Keep the full export separate from
   repeated `make optuna-bench` lookups. Update site/digits.json only via direct_reports.py --digits --record
   after inspecting the refit. Keep the test split out of model selection.
+- Keep the Optuna 4 producer separate from the installed reader in `make optuna-report`.
+  Compare its own winners after reopening. Use `make long-report` for 10,000 trials. Compare the
+  full and compact commands in both driver orders and report process peak RSS alongside wall time.
 - Run `make application-shadow` before a release. Pin the image, test modules and package hashes together.
   Compare test IDs and outcomes with ordinary sqlite3. Keep only masked shapes and fixed diagnostics.
   Rank the full counts before truncating. A changed execution count alone can reflect upstream variation.
