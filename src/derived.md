@@ -6,7 +6,10 @@
   Derived filters see the projected cell, including NULL from outer joins. Keep the label
   BINARY regardless of input collation. Check test_storage_filters.
 - A [derived source](derived.rt) exposes the written name of an explicit column, including a rowid synonym.
-  Bind outer references only to those outputs. Count emitted rows, never scan hits. Compare an inner
+  Bind outer references only to those outputs. Keep the schema qualifier until FROM distinguishes
+  a table alias from a CTE. Rename TRUE and FALSE before checking for duplicates. A missed rename
+  can replace a boolean literal with a stored value. Check test_derived_boolean_names.
+  Count emitted rows, never scan hits. Compare an inner
   COUNT on an empty table with an inner SELECT that returns no rows. Preserve logical comparison
   rules before remapping slots. Count only tokenized placeholders in the inner SELECT. Combine
   nested windows only when no outer filter, count, grouping, sort or DISTINCT changes the result.

@@ -34,6 +34,8 @@ class Columns(unittest.TestCase):
             "SELECT rowid, foobar,oid FROM t INDEXED BY by_key WHERE foobar=2",
             "SELECT   CoUNT ( * )  FROM t LIMIT 0", "SELECT count(*) FROM t WHERE MoonID=3",
             "SELECT * FROM (SELECT rowid, t.fOObAr FROM t)",
+            "SELECT * FROM (SELECT (q.foOBAr) FROM (SELECT * FROM t) q)",
+            "SELECT * FROM (SELECT MoonID AS TrUe, FooBar AS false FROM t)",
             "SELECT * FROM (SELECT rowid, t.fOObAr FROM t) q WHERE q.FooBar<0",
             "WITH c AS (SELECT MoonID AS id FROM t) SELECT id AS moon FROM c LIMIT 0",
             "SELECT c.* FROM (SELECT MoonID,FooBar FROM t INDEXED BY by_key WHERE FooBar=2) c WHERE c.MoonID>1",

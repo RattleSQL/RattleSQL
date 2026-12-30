@@ -57,19 +57,20 @@ fn resolve(table: &Table, name: &str) -> Check<usize> {
 // FROM has established the source spelling visible to the rest of the query.
 #[derive(PartialEq)]
 pub struct Reference {
+    pub schema: bool, // an explicit main qualifier requires a schema object
     pub owner: Option<String>,
     pub column: Option<String>, // None is a projection wildcard
 }
 
 fn reference(t: &mut Tokens<'_>, star: bool) -> Check<Reference> {
-    if star && t.eat("*") { return Ok(Reference { owner: None, column: None }); }
+    if star && t.eat("*") { return Ok(Reference { schema: false, owner: None, column: None }); }
     let first = t.sql_name(true)?;
-    if !t.eat(".") { return Ok(Reference { owner: None, column: Some(first) }); }
-    if star && t.eat("*") { return Ok(Reference { owner: Some(first), column: None }); }
+    if !t.eat(".") { return Ok(Reference { schema: false, owner: None, column: Some(first) }); }
+    if star && t.eat("*") { return Ok(Reference { schema: false, owner: Some(first), column: None }); }
     let second = t.sql_name(false)?;
-    if !t.eat(".") { return Ok(Reference { owner: Some(first), column: Some(second) }); }
+    if !t.eat(".") { return Ok(Reference { schema: false, owner: Some(first), column: Some(second) }); }
     if !first.eq_ignore_ascii_case("main") { return Err("unknown database"); }
-    Ok(Reference { owner: Some(second), column: Some(t.sql_name(false)?) })
+    Ok(Reference { schema: true, owner: Some(second), column: Some(t.sql_name(false)?) })
 }
 
 struct Label {
@@ -2592,7 +2593,7 @@ fn window_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pre
     t.rest = probe.rest;
     *next = used;
     let expression = start[..start.len()-t.rest.len()].to_string();
-    let mut item = Item::key(Reference { owner: None, column: None }, expression, None);
+    let mut item = Item::key(Reference { schema: false, owner: None, column: None }, expression, None);
     item.window.push((left, math));
     if let Some(call) = right { item.window.push((call, WindowCalc::Right)); }
     Ok(Some(item))
@@ -2623,7 +2624,7 @@ fn window_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
         if matches!(function, WindowFunction::RowNumber) { probe.eat("*"); }
         probe.expect(")")?;
         call = WindowCall::Ranking(function);
-        (Kind::Key, Reference { owner: None, column: None })
+        (Kind::Key, Reference { schema: false, owner: None, column: None })
     } else if name.eq_ignore_ascii_case("first_value") || name.eq_ignore_ascii_case("last_value")
         || name.eq_ignore_ascii_case("nth_value") {
         let (value, kind) = window_value(&mut probe, params, &mut used)?;
@@ -2644,7 +2645,7 @@ fn window_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
         let parameter = if *next == used { None } else { Some(*next) };
         call = WindowCall::FrameValue { value, pick, parameter };
         probe.expect(")")?;
-        (Kind::Key, Reference { owner: None, column: None })
+        (Kind::Key, Reference { schema: false, owner: None, column: None })
     } else if name.eq_ignore_ascii_case("lead") || name.eq_ignore_ascii_case("lag") {
         let (value, kind) = window_value(&mut probe, params, &mut used)?;
         input = kind;
@@ -2661,7 +2662,7 @@ fn window_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
         probe.expect(")")?;
         let parameter = if *next == used { None } else { Some(*next) };
         call = WindowCall::Neighbor(Neighbor { lead: name.eq_ignore_ascii_case("lead"), value, offset, fallback, parameter });
-        (Kind::Key, Reference { owner: None, column: None })
+        (Kind::Key, Reference { schema: false, owner: None, column: None })
     } else {
         let outer = if name.eq_ignore_ascii_case("count") { Kind::Count(false) }
             else if name.eq_ignore_ascii_case("sum") { Kind::Sum(false) }
@@ -2681,7 +2682,7 @@ fn window_call(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize)
             probe.rest = body;
             let (sql, count) = probe.body()?;
             argument = Some(FilterSource::reserve(sql, count, params, &mut used)?);
-            (outer, Reference { owner: None, column: None })
+            (outer, Reference { schema: false, owner: None, column: None })
         } else if look.eat("(") {
             let term = window_term(&mut probe)?;
             if matches!(term.kind, Kind::Key) { return Err(PrepareError::Sql("expected grouped aggregate")); }
@@ -2882,7 +2883,7 @@ fn bound_operand(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize,
         let source = if matches!(kind, Kind::Count(false))
             && (t.eat("*") || t.eat("1") || t.rest.trim_start().starts_with(')')) {
             kind = Kind::All;
-            Reference { owner: None, column: None }
+            Reference { schema: false, owner: None, column: None }
         } else {
             if t.eat("null") || t.eat("distinct") { return Err(PrepareError::Sql("unsupported aggregate operand")); }
             reference(t, false)?
@@ -4904,7 +4905,7 @@ fn literal_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pr
     if !tail.eat(",") && !tail.eat("from") { return Ok(None); }
     *next = used;
     t.rest = probe.rest;
-    let field = Reference { owner: None, column: None };
+    let field = Reference { schema: false, owner: None, column: None };
     let item = Item::key(field, expression.to_string(), label);
     Ok(Some((item, None, Some(Calculation::Key(Key::Literal(value))), None)))
 }
@@ -5113,7 +5114,7 @@ fn fallback_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> P
     if args < 2 { return Err(PrepareError::Sql("COALESCE needs at least two arguments")); }
     let expression = start[..start.len()-t.rest.len()].to_string();
     let label = alias(t, false)?;
-    let field = column.unwrap_or(Reference { owner: None, column: None });
+    let field = column.unwrap_or(Reference { schema: false, owner: None, column: None });
     let item = Item::key(field, expression, label);
     Ok(Some((item, None, Some(Calculation::Fallback { constant, prefer_column }), None)))
 }
@@ -5211,6 +5212,16 @@ pub(crate) fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Proj
     // names from the underlying table, as for a top-level SELECT.
     let written_names = matches!(target, Target::Derived(_));
     let nested = written_names || matches!(target, Target::View(_));
+    // main.t.c can refer to a physical table alias, never a subquery
+    // called t. Resolve each side independently in mixed joins.
+    for (item, ..) in &projected {
+        if item.field.schema && let Some(alias) = &item.field.owner {
+            if (input.result && alias.eq_ignore_ascii_case(&input.left))
+                || right.as_ref().is_some_and(|(r, _)| r.result && alias.eq_ignore_ascii_case(&r.left)) {
+                return Err(PrepareError::Sql("subquery columns have no schema"));
+            }
+        }
+    }
     let Input { mut root, name, left, mut table, result } = input;
     let mut column_names = Vec::new();
     let booleans = !projected.iter().any(|(item, _, _, _)| match &item.label {

@@ -306,6 +306,7 @@ fn bind(items: Vec<sql::Projection>, source: &Option<String>, inner: &[String],
     for (Item { kind, field, label, expression, .. }, sign, calc, pair) in items {
         if pair.is_some() { return Err("expected a computed aggregate"); }
         if let Some(name) = &label { target.label(name, names.len()); }
+        if field.schema { return Err("subquery columns have no schema"); }
         if let Some(owner) = field.owner {
             let Some(alias) = source else { return Err("unknown subquery qualifier"); };
             if !owner.eq_ignore_ascii_case(alias) { return Err("unknown subquery qualifier"); }
@@ -344,7 +345,11 @@ fn bind(items: Vec<sql::Projection>, source: &Option<String>, inner: &[String],
                 calculations.push((slots.len()-1, calc));
                 names.push(match label { Some(name) => name, None => expression });
             } else {
-                names.push(match label { Some(name) => name, None => inner[i].to_string() });
+                names.push(match label {
+                    Some(name) => name,
+                    None if matches!(target, Target::Derived(_)) => column,
+                    None => inner[i].to_string(),
+                });
             }
         } else {
             for i in 0..inner.len() {
@@ -544,6 +549,12 @@ fn expose(names: &mut Vec<String>, columns: Option<Vec<String>>) -> Check<()> {
     if let Some(columns) = columns {
         if columns.len() != names.len() { return Err("CTE column count mismatch"); }
         *names = columns;
+    }
+    // SQLite assigns positional names to TRUE and FALSE at this
+    // boundary, even for explicit aliases. Otherwise an outer TRUE
+    // can silently select a stored integer instead of the constant 1.
+    for (i, name) in names.iter_mut().enumerate() {
+        if sql::boolean_name(name) { *name = format!("column{}", i + 1); }
     }
     validate(names)
 }
@@ -1013,7 +1024,9 @@ pub fn compound_source<'a>(query: &'a str, params: &[Cell<'_>])
 
 impl CompoundSource<'_> {
     pub fn bind(mut self, names: &[String], params: &[Cell<'_>], skip: &mut usize, take: &mut usize) -> Prepared<Outer> {
-        validate(names)?;
+        let mut exposed = names.to_vec();
+        expose(&mut exposed, None)?;
+        let names = &exposed;
         let source = sql::alias(&mut self.tail, true)?;
         let mut outer = bind(self.items, &source, names, &mut Target::Result)?;
         let mut page = Bounds::all();

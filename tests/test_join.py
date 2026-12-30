@@ -64,6 +64,35 @@ class JoinTests(DatabaseCase):
                     db.execute(sql)
                 self.cli(sql, error=True)
 
+    def test_derived_column_has_no_schema(self):
+        self.compare('SELECT (main.x.id) FROM a AS x ORDER BY id',
+                     'SELECT (x.id) FROM (SELECT id FROM a) AS x ORDER BY id',
+                     'SELECT ("main.x".id) FROM (SELECT id FROM a) AS "main.x" ORDER BY id',
+                     'SELECT (main.a.id) FROM a JOIN (SELECT k FROM b) AS x ON a.id=x.k ORDER BY a.id')
+        for sql in ('SELECT main.x.id FROM (SELECT id FROM a) AS x',
+                    'SELECT ((main.x.id)) FROM (SELECT id FROM a) AS x',
+                    'WITH x AS (SELECT id FROM a) SELECT ("main".x.id) FROM x',
+                    'SELECT (main.x.k) FROM a JOIN (SELECT k FROM b) AS x ON a.id=x.k',
+                    'SELECT (main.x.k) FROM (SELECT k FROM b) AS x JOIN a ON a.id=x.k'):
+            with self.subTest(sql=sql):
+                with closing(sqlite3.connect(self.file)) as db, self.assertRaises(sqlite3.OperationalError):
+                    db.execute(sql)
+                self.cli(sql, error=True)
+
+    def test_derived_boolean_names(self):
+        self.create('CREATE TABLE flags("true" INTEGER, "False" INTEGER); INSERT INTO flags VALUES(42, 43);')
+        self.compare('SELECT (true), (false) FROM flags',
+                     'SELECT column1, column2 FROM (SELECT * FROM flags)',
+                     'WITH x("TrUe", "false") AS (SELECT * FROM flags) SELECT column1, column2 FROM x',
+                     'SELECT column1 FROM (SELECT 42 AS true UNION ALL SELECT 43)')
+        # A refusal is safe when an outer boolean literal is unsupported.
+        # Returning a stored 42 for SQLite's 1 is not.
+        for sql, value in (('SELECT (true) FROM (SELECT * FROM flags)', 1),
+                           ('SELECT false FROM (SELECT 43 AS "false")', 0)):
+            with closing(sqlite3.connect(self.file)) as db:
+                self.assertEqual(db.execute(sql).fetchall(), [(value,)])
+            self.cli(sql, error=True)
+
     def test_best_trial(self):
         # Optuna 5.1.0 through SQLAlchemy 2.1.10. Neither ordering field
         # is projected. Both infinities have a NULL score on disk.

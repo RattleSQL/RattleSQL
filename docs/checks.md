@@ -101,6 +101,8 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   [Prefetch every tag](applications.md#fetch-a-page-of-tags-in-two-queries) in two SELECTs even with a second traversal.
   Check the parenthesized join key, alias, ambiguous names and syntax with test_django_prefetch_key
   and test_parenthesized_columns in test_join.py. Check file and image headers in test_columns.py.
+  Test [derived column names](cli.md#reading-a-query-result) with test_derived_column_has_no_schema
+  and test_derived_boolean_names. Keep a physical table alias valid on either side of a derived join.
 - [Python shadow mode](../bindings/README.md#shadow-mode) compares typed rows on private copies.
   Run `make bindings-test bindings-wheel` for live WAL, rollback, cursor failures and value-free reports.
 - [Django dates](applications.md#next-and-previous-articles) use BINARY scans for nonnumeric text.
