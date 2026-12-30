@@ -22,6 +22,7 @@ import test_index_reuse
 import test_index_update
 import test_singleton
 import test_split_chain
+import test_table_root
 import test_update
 import update_demo
 
@@ -328,6 +329,11 @@ def update_case(path, label):
         return test_singleton.build_eight(path), index_scans, test_singleton.EIGHT_PAGES
     elif label in ("far", "unfar"):
         return test_singleton.build_remote(path), index_scans, test_singleton.REMOTE_PAGES
+    elif label in ("table", "untable"):
+        return test_table_root.build_root(path), index_scans, test_table_root.ROOT_PAGES
+    elif label in ("four", "unfour", "three", "unthree", "reuse4", "unreuse4"):
+        free = {"four": 0, "three": 1, "reuse4": 4}[label.removeprefix("un")]
+        return test_table_root.build_roots(path, free), index_scans, test_table_root.ROOTS_PAGES
     elif label in ("third", "unthird", "trunk", "untrunk"):
         free = int(label.endswith("trunk"))
         return test_index_insert.build_third(path, free), index_scans, test_index_insert.THIRD_PAGES
@@ -549,6 +555,7 @@ def main():
                   "split", "undo", "reuse", "free", "leaf", "unleaf", "merge", "unmerge", "collapse",
                   "expand", "eight", "restore8", "far", "unfar", "root", "unroot", "mixed",
                   "unmixed", "grow2", "ungrow2", "balance", "unbalance", "append", "unappend",
+                  "table", "untable", "four", "unfour", "three", "unthree", "reuse4", "unreuse4",
                   "third", "unthird", "trunk", "untrunk", "nine", "unnine",
                   "both", "unboth", "pair", "unpair",
                   "delete", "undelete",

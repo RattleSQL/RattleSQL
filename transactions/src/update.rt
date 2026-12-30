@@ -42,7 +42,7 @@ pub fn plan(image: &[u8], query: &str, operation: Operation) -> Check<Option<Cha
         }
     };
     // Apply the new freelist head first. One edit can consume the last
-    // trunk and append, or append two children in successive EOF slots.
+    // trunk and append, or append up to four children in successive EOF slots.
     pages.sort_unstable_by_key(|patch| patch.0);
     let mut previous = None;
     for (base, page) in pages {

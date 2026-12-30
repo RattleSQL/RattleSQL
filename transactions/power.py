@@ -19,6 +19,7 @@ import test_index_reuse
 import test_index_update
 import test_singleton
 import test_split_chain
+import test_table_root
 
 SECTOR = 4096
 
@@ -58,7 +59,7 @@ def database_images(stable, pending):
     # A page-aligned length can persist independently of page data.
     # Extension exposes zeroes, lost truncation retains the previous tail.
     low, high = sorted((len(stable), len(pending)))
-    crash.require(high - low in (0, SECTOR, 2 * SECTOR), "unexpected resize")
+    crash.require(high - low in range(0, 5 * SECTOR, SECTOR), "unexpected resize")
     old = stable.ljust(high, b"\0")
     new = pending + stable[len(pending):]
     for length in range(low, high + 1, SECTOR):
@@ -263,6 +264,10 @@ EDITS = {
     # takes two listed leaves from a surviving trunk, or appends both pages.
     "balance reuse": (lambda p: test_index_insert.build_balance(p, 4), tuple(range(1, 9)), 9, 6, 2),
     "balance append": (lambda p: test_index_insert.build_balance(p, 0), tuple(range(1, 8)), 5, 0, 0),
+    "first table split": (test_table_root.build_root, test_table_root.ROOT_PAGES, 3, 0, 0),
+    "four children": (test_table_root.build_roots, test_table_root.ROOTS_PAGES, 3, 0, 0),
+    "three appended": (lambda p: test_table_root.build_roots(p, 1), test_table_root.ROOTS_PAGES, 4, 0, 0),
+    "four reused": (lambda p: test_table_root.build_roots(p, 4), test_table_root.ROOTS_PAGES, 7, 0, 0),
     "third append": (test_index_insert.build_third, test_index_insert.THIRD_PAGES, 7, 0, 0),
     "third trunk": (lambda p: test_index_insert.build_third(p, 1), test_index_insert.THIRD_PAGES, 8, 0, 0),
     "third rotate": (test_index_insert.build_nine, tuple(range(1, 10)), 9, 8, 1),
@@ -322,7 +327,9 @@ def update_index(kind):
             changed = ordered(db, "NOT INDEXED")
         counts, seen = Counter(), set()
         replays = 0
+        lengths = set()
         for i, (cut, image, expected) in enumerate(outcomes(frames, undo)):
+            lengths.add(len(image.db))
             folder = root / str(i)
             materialize(folder, image)
             try:
@@ -346,11 +353,14 @@ def update_index(kind):
                 raise AssertionError(f"{kind} case {i}, after {cut}") from exc
             counts[cut] += 1
             seen.add(image)
+        crash.require(lengths == set(range(len(start), len(final) + 1, SECTOR)), lengths)
         # With a fixed length the counts depend on the number of
         # distinct changed pages. An append adds a separate size choice.
         fixed = {3: (80, 20, 43, 36), 5: (272, 24, 163, 132), 6: (528, 26, 323, 260),
                  7: (1040, 28, 643, 516), 8: (2064, 30, 1283, 1028), 9: (4112, 32, 2563, 2052)}
-        growth = {"split": (432, 26, 227, 292), "third append": (432, 26, 227, 292),
+        growth = {"first table split": (184, 23, 91, 140), "four children": (568, 25, 283, 524),
+                  "three appended": (608, 26, 307, 532),
+                  "split": (432, 26, 227, 292), "third append": (432, 26, 227, 292),
                   "both append": (1360, 29, 707, 1092), "one free": (224, 24, 115, 148),
                   "no free": (184, 23, 91, 140), "balance append": (688, 27, 355, 548)}
         totals = growth.get(kind, fixed[len(EDITS[kind][1])])
