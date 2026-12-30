@@ -630,6 +630,34 @@ pub(crate) fn table_pair(db: &Snapshot, root: u32, dest: u32, cells: Vec<Vec<u8>
     Ok((left, right, low))
 }
 
+// delete_leaf already checked every signed bound on this snapshot.
+// Drop just the empty child's link. The final link has no upper bound.
+// If only one leaf remains, copy its cells into the original root.
+pub(crate) fn prune_leaf(db: &Snapshot, root: u32, empty: u32)
+                         -> Check<(Vec<(u32, i64)>, Vec<Vec<u8>>)> {
+    let parent = TablePage::parse(db.page(root)?, root)?;
+    if !parent.inner || parent.cells == 0 { return Err("invalid table root"); }
+    let mut links = Vec::new();
+    for i in 0..=parent.cells {
+        let page = parent.child(i)?;
+        if page == empty { continue; }
+        let mut high = 0;
+        if i < parent.cells {
+            let cell = cell_at(&parent.bytes, parent.slots, parent.cells, i)?;
+            let mut at = 4;
+            high = integer_id(cell, &mut at)?;
+        }
+        links.push((page, high));
+    }
+    if links.len() != parent.cells { return Err("missing table child"); }
+    let mut cells = Vec::new();
+    if links.len() == 1 {
+        let n = links[0].0;
+        cells = TablePage::parse(db.page(n)?, n)?.leaf_cells()?;
+    }
+    Ok((links, cells))
+}
+
 // Descend to a rowid and walk its record header to a physical slot. Only a
 // record that lies whole on its leaf has a place that an update can use.
 pub fn place(db: &Snapshot, root: u32, id: i64, slot: usize) -> Check<Option<Place>> {

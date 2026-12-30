@@ -145,10 +145,6 @@ class DeleteTree(delete.DeleteCase):
             self.assertEqual(int.from_bytes(rebuilt[slot+16:slot+19], "big"), key(row+1))
             self.assertEqual(self.scans(self.path), self.scans(expected))
 
-    def test_singletons(self):
-        build_divider(self.path)
-        self.refuse(statement(BASE+354), "DELETE would empty a table child")
-
     def test_damage(self):
         sql = build_divider(self.path)
         reuse.retire(self.path, 2)

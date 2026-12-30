@@ -10,6 +10,8 @@ use crate::format::{be16, be32};
 pub enum Patch {
     Bytes(usize, Vec<u8>, Vec<(usize, Vec<u8>)>), // changed index pages and any freelist header
     Leaf(usize, Vec<Vec<u8>>, Changes),
+    // Removing a table child leaves all surviving child pages untouched.
+    Prune(usize, Vec<(u32, i64)>, Changes),
     // Page, signed maximum rowid and exclusive end in the ordered cells.
     Table { root: u32, children: Vec<(u32, i64, usize)>, cells: Vec<Vec<u8>>, index: Changes },
 }
@@ -950,12 +952,29 @@ impl Database {
         // Remove by signed rowid in each ordering. Repack just the pages
         // losing or replacing a record. Only a root can become empty.
         let (page, mut cells, row) = target.ok_or("no such row")?;
-        if page != root && cells.len() == 1 { return Err("DELETE would empty a table child"); }
         cells.remove(row);
         let mut retired = Vec::new();
         let mut changed = plan.delete(item.ok_or("index disagrees with table")?, root_leaf, &mut retired)?;
+        let mut dest = page;
+        let mut links = Vec::new();
+        if page != root && cells.is_empty() {
+            // Turso's balance-shallower case. Return both leaves if the
+            // only remaining child fits directly into the original root.
+            let (children, survivor) = tree::prune_leaf(&self.db, root, page)?;
+            retired.push(page);
+            if children.len() == 1 {
+                retired.push(children[0].0);
+                cells = survivor;
+            } else {
+                links = children;
+            }
+            dest = root;
+        }
+        // Both trees share a freelist. A second release from the old
+        // snapshot would lose the pages returned by the first one.
         if !retired.is_empty() { plan.release(self, &retired, &mut changed)?; }
-        Ok(Some(Patch::Leaf(offset(page), cells, changed)))
+        if !links.is_empty() { return Ok(Some(Patch::Prune(offset(root), links, changed))); }
+        Ok(Some(Patch::Leaf(offset(dest), cells, changed)))
     }
 
     // UPDATE table SET column = value WHERE key = integer

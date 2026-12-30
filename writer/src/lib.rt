@@ -214,7 +214,7 @@ fn branch(page: &mut [u8], children: &[Child]) -> Check<()> {
 
 // Existing table roots use the same signed dividers as fresh images.
 pub fn packed_table_root(links: &[(u32, i64)]) -> Check<Vec<u8>> {
-    if !(2..=3).contains(&links.len()) { return Err("expected two or three table leaves"); }
+    if links.len() < 2 { return Err("expected at least two table leaves"); }
     let mut page = vec![0u8; PAGE];
     let children: Vec<Child> = links.iter().map(|&(n, high)| Child { page: n as usize, high }).collect();
     branch(&mut page, &children)?;

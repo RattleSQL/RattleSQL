@@ -29,6 +29,7 @@ pub fn plan(image: &[u8], query: &str, operation: Operation) -> Check<Option<Cha
     let (at, bytes, mut pages) = match patch {
         Patch::Bytes(at, bytes, index) => (at, bytes, index),
         Patch::Leaf(at, cells, index) => (at, images::packed_leaf(&cells)?, index),
+        Patch::Prune(at, links, index) => (at, images::packed_table_root(&links)?, index),
         Patch::Table { root, children, cells, mut index } => {
             let mut links = Vec::new();
             let mut start = 0;
@@ -83,8 +84,8 @@ pub fn plan(image: &[u8], query: &str, operation: Operation) -> Check<Option<Cha
     if operation != Operation::Update {
         if check.is_some() { return Err("unexpected second edit"); }
         let plan = Changes::plan(image.to_vec(), after, false)?;
-        // One table leaf, up to three index pages, a trunk and the header.
-        if operation == Operation::Delete && (!(3..=6).contains(&delete_writes)
+        // Up to three pages per tree, a surviving trunk and the header.
+        if operation == Operation::Delete && (!(3..=8).contains(&delete_writes)
             || plan.writes.len() != delete_writes || plan.after.len() != image.len()) {
             return Err("invalid DELETE page set");
         }
