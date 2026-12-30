@@ -35,7 +35,8 @@ The CLI has no Python or SQLite runtime dependency.
 | `make test` | Run the file-format, query and rejection tests |
 | `make matrix` | Compare 8 full scans, 256 key lookups and 128 ranges with SQLite |
 | `make optuna-report order-report` | Run [two reports](docs/applications.md#can-optuna-find-the-best-trial-on-a-backup) from an installed wheel with CPython 3.12. The manual Reader run includes both. |
-| `make optuna-bench` | Measure first result, warm p95 and peak RSS on five and 1,000 trials |
+| `make optuna-bench` | Compare whole JSON exports, warm p95 and peak RSS in both orders on five and 1,000 trials |
+| `make digits-report` | Rebuild a [scikit-learn classifier](docs/applications.md#which-model-fits-in-64-kib) from the installed report |
 | `make music` | Measure the [four screens](docs/music.md) in Python and TypeScript on Linux with `tsc` |
 | `make catalogue` | Compare the [music catalogue](docs/dialect.md#music-catalogue) in the CLI, Python, Node and SQLite |
 | `make workloads` | Check [issues and airport searches](docs/dialect.md#issue-tracking-and-airport-searches) in all three readers |

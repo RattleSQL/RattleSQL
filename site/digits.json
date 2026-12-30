@@ -1,0 +1,215 @@
+{
+  "budget": 65536,
+  "validation": 360,
+  "trials": [
+    {
+      "model": "tree",
+      "depth": 4,
+      "fraction": 0.25,
+      "bytes": 4464,
+      "correct": 200
+    },
+    {
+      "model": "forest",
+      "depth": 4,
+      "fraction": 0.25,
+      "trees": 3,
+      "bytes": 13392,
+      "correct": 269
+    },
+    {
+      "model": "forest",
+      "depth": 4,
+      "fraction": 0.25,
+      "trees": 9,
+      "bytes": 39024,
+      "correct": 292
+    },
+    {
+      "model": "forest",
+      "depth": 4,
+      "fraction": 0.25,
+      "trees": 27,
+      "bytes": 117360,
+      "correct": 316
+    },
+    {
+      "model": "tree",
+      "depth": 4,
+      "fraction": 1.0,
+      "bytes": 4464,
+      "correct": 202
+    },
+    {
+      "model": "forest",
+      "depth": 4,
+      "fraction": 1.0,
+      "trees": 3,
+      "bytes": 13392,
+      "correct": 248
+    },
+    {
+      "model": "forest",
+      "depth": 4,
+      "fraction": 1.0,
+      "trees": 9,
+      "bytes": 39600,
+      "correct": 270
+    },
+    {
+      "model": "forest",
+      "depth": 4,
+      "fraction": 1.0,
+      "trees": 27,
+      "bytes": 117072,
+      "correct": 295
+    },
+    {
+      "model": "tree",
+      "depth": 6,
+      "fraction": 0.25,
+      "bytes": 15120,
+      "correct": 266
+    },
+    {
+      "model": "forest",
+      "depth": 6,
+      "fraction": 0.25,
+      "trees": 3,
+      "bytes": 41616,
+      "correct": 302
+    },
+    {
+      "model": "forest",
+      "depth": 6,
+      "fraction": 0.25,
+      "trees": 9,
+      "bytes": 119952,
+      "correct": 327
+    },
+    {
+      "model": "forest",
+      "depth": 6,
+      "fraction": 0.25,
+      "trees": 27,
+      "bytes": 348912,
+      "correct": 336
+    },
+    {
+      "model": "tree",
+      "depth": 6,
+      "fraction": 1.0,
+      "bytes": 12528,
+      "correct": 280
+    },
+    {
+      "model": "forest",
+      "depth": 6,
+      "fraction": 1.0,
+      "trees": 3,
+      "bytes": 31824,
+      "correct": 283
+    },
+    {
+      "model": "forest",
+      "depth": 6,
+      "fraction": 1.0,
+      "trees": 9,
+      "bytes": 95472,
+      "correct": 311
+    },
+    {
+      "model": "forest",
+      "depth": 6,
+      "fraction": 1.0,
+      "trees": 27,
+      "bytes": 287856,
+      "correct": 320
+    },
+    {
+      "model": "tree",
+      "depth": 9,
+      "fraction": 0.25,
+      "bytes": 33552,
+      "correct": 286
+    },
+    {
+      "model": "forest",
+      "depth": 9,
+      "fraction": 0.25,
+      "trees": 3,
+      "bytes": 91440,
+      "correct": 313
+    },
+    {
+      "model": "forest",
+      "depth": 9,
+      "fraction": 0.25,
+      "trees": 9,
+      "bytes": 266544,
+      "correct": 334
+    },
+    {
+      "model": "forest",
+      "depth": 9,
+      "fraction": 0.25,
+      "trees": 27,
+      "bytes": 776592,
+      "correct": 345
+    },
+    {
+      "model": "tree",
+      "depth": 9,
+      "fraction": 1.0,
+      "bytes": 27216,
+      "correct": 303
+    },
+    {
+      "model": "forest",
+      "depth": 9,
+      "fraction": 1.0,
+      "trees": 3,
+      "bytes": 64080,
+      "correct": 304
+    },
+    {
+      "model": "forest",
+      "depth": 9,
+      "fraction": 1.0,
+      "trees": 9,
+      "bytes": 197136,
+      "correct": 330
+    },
+    {
+      "model": "forest",
+      "depth": 9,
+      "fraction": 1.0,
+      "trees": 27,
+      "bytes": 598896,
+      "correct": 333
+    }
+  ],
+  "report": {
+    "study": "Digits / 64 KiB",
+    "direction": "maximize",
+    "winners": [
+      {
+        "number": 21,
+        "value": 304.0,
+        "params": {
+          "model": "forest",
+          "depth": 9,
+          "fraction": 1.0,
+          "trees": 3
+        },
+        "constraints": {
+          "tree_bytes": -1456.0
+        }
+      }
+    ]
+  },
+  "test": {
+    "held_out": 360,
+    "correct": 293
+  }
+}
