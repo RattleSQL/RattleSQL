@@ -1360,9 +1360,13 @@ class GroupTests(DatabaseCase):
                      "NOT group_concat(v)", "NOT max(v)", "count(*) > 1 IS TRUE", "count(*) OR missing"):
             self.cli("SELECT k FROM t GROUP BY k HAVING " + expr + " LIMIT 0", error=True)
         for name in ("true", "FaLsE"):
-            for query in (f"SELECT count(*) AS {name} FROM t", f"SELECT count(*) FROM (SELECT k AS {name} FROM t) q"):
-                for op in ("IS", "IS NOT", "IS DISTINCT FROM", "=", "<>"):
-                    self.cli(f"{query} HAVING count(*) {op} {name} LIMIT 0", error=True)
+            for op in ("IS", "IS NOT", "IS DISTINCT FROM", "=", "<>"):
+                having = f"HAVING count(*) {op} {name}"
+                self.cli(f"SELECT count(*) AS {name} FROM t {having} LIMIT 0", error=True)
+                # The inner name becomes column1. TRUE and FALSE in
+                # the outer HAVING are constants again.
+                query = f"SELECT count(*) FROM (SELECT k AS {name} FROM t) q {having}"
+                self.compare(query, query + " LIMIT 0")
         self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k,TrUe,FALSE)", rows=[(1, 1, 0, 1)])
         for test in ("IS TRUE", "IS NOT FALSE", "=TRUE", "IN (TRUE,FALSE)", "BETWEEN FALSE AND TRUE"):
             self.cli(f"SELECT count(*) FROM t HAVING count(*) {test} LIMIT 0", error=True)
