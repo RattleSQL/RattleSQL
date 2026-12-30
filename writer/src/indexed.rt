@@ -9,7 +9,7 @@ pub struct Item {
     pub value: String,
 }
 
-fn row(item: &Item) -> Check<Vec<u8>> {
+fn text_row(item: &Item) -> Check<Vec<u8>> {
     let mut body = Vec::new();
     let rank = integer::append(&mut body, item.rank);
     let mut record = vec![0u8, 0, rank];
@@ -37,11 +37,12 @@ pub fn integer_entry(key: i64, rowid: i64) -> Check<Vec<u8>> {
 }
 
 pub fn indexed_image(items: &[Item], version: u32) -> Check<Vec<u8>> {
-    canonical_image(items.iter().collect(), version)
-}
-
-fn canonical_image(items: Vec<&Item>, version: u32) -> Check<Vec<u8>> {
-    encode(items, version, "items", DDL, "by_rank", INDEX, true, true, &IndexOrder::Implicit)
+    let schema = RankedSchema {
+        table: "items".to_string(), key: "id".to_string(), rank: "rank".to_string(),
+        value: Some("value".to_string()), index: "by_rank".to_string(),
+        rank_not_null: true, nonnegative: true, unique: true, order: IndexOrder::Implicit,
+    };
+    schema.image(items.iter().collect(), version)
 }
 
 pub enum IndexOrder { Implicit, Asc, Desc }
@@ -50,8 +51,9 @@ pub struct RankedSchema {
     pub table: String,
     pub key: String,
     pub rank: String,
-    pub value: String,
+    pub value: Option<String>,
     pub index: String,
+    pub rank_not_null: bool,
     pub nonnegative: bool,
     pub unique: bool,
     pub order: IndexOrder,
@@ -59,24 +61,30 @@ pub struct RankedSchema {
 
 impl RankedSchema {
     fn canonical(&self) -> bool {
-        matches!(self.order, IndexOrder::Implicit) && self.nonnegative && self.unique
+        matches!(self.order, IndexOrder::Implicit) && self.rank_not_null && self.nonnegative && self.unique
             && self.table == "items" && self.key == "id" && self.rank == "rank"
-            && self.value == "value" && self.index == "by_rank"
+            && matches!(&self.value, Some(name) if name == "value") && self.index == "by_rank"
     }
 
     pub fn image(&self, items: Vec<&Item>, version: u32) -> Check<Vec<u8>> {
         // Receipt replay compares the entire canonical file, including schema SQL.
-        if self.canonical() { return canonical_image(items, version); }
+        if self.canonical() { return encode(items, version, self, DDL, INDEX); }
         if self.table.to_ascii_lowercase().starts_with("sqlite_")
             || self.index.to_ascii_lowercase().starts_with("sqlite_")
             || self.table.eq_ignore_ascii_case(&self.index) { return Err("invalid table or index name"); }
-        if self.key.eq_ignore_ascii_case(&self.rank) || self.key.eq_ignore_ascii_case(&self.value)
-            || self.rank.eq_ignore_ascii_case(&self.value) { return Err("duplicate column name"); }
+        if self.key.eq_ignore_ascii_case(&self.rank) { return Err("duplicate column name"); }
         let table = quoted(&self.table)?;
         let rank = quoted(&self.rank)?;
-        let constraint = if self.nonnegative { format!(" CHECK({} >= 0)", rank) } else { String::new() };
-        let ddl = format!("CREATE TABLE {}({} INTEGER PRIMARY KEY, {} INTEGER NOT NULL{}, {} TEXT NOT NULL)",
-                          table, quoted(&self.key)?, rank, constraint, quoted(&self.value)?);
+        let mut ddl = format!("CREATE TABLE {}({} INTEGER PRIMARY KEY, {} INTEGER", table, quoted(&self.key)?, rank);
+        if self.rank_not_null { ddl.push_str(" NOT NULL"); }
+        if self.nonnegative { ddl.push_str(&format!(" CHECK({} >= 0)", rank)); }
+        if let Some(value) = &self.value {
+            if self.key.eq_ignore_ascii_case(value) || self.rank.eq_ignore_ascii_case(value) {
+                return Err("duplicate column name");
+            }
+            ddl.push_str(&format!(", {} TEXT NOT NULL", quoted(value)?));
+        }
+        ddl.push(')');
         let kind = if self.unique { "UNIQUE INDEX" } else { "INDEX" };
         let suffix = match self.order {
             IndexOrder::Implicit => "",
@@ -84,29 +92,29 @@ impl RankedSchema {
             IndexOrder::Desc => " DESC",
         };
         let index = format!("CREATE {} {} ON {}({}{})", kind, quoted(&self.index)?, table, rank, suffix);
-        encode(items, version, &self.table, &ddl, &self.index, &index, self.nonnegative, self.unique, &self.order)
+        encode(items, version, self, &ddl, &index)
     }
 }
 
 // Sort borrowed rows so the SQL state can survive encoding a before-image.
-fn encode(mut items: Vec<&Item>, version: u32, name: &str, ddl: &str,
-          index: &str, sql: &str, nonnegative: bool, unique: bool, order: &IndexOrder) -> Check<Vec<u8>> {
-    let mut table = Table::new(name, ddl)?;
+fn encode(mut items: Vec<&Item>, version: u32, schema: &RankedSchema, ddl: &str, sql: &str) -> Check<Vec<u8>> {
+    let mut table = Table::new(&schema.table, ddl)?;
     allocate(&mut table.image)?;
-    definition(&mut table.image, &mut table.schema, index, name, 3, sql)?;
+    definition(&mut table.image, &mut table.schema, &schema.index, &schema.table, 3, sql)?;
     items.sort_unstable_by_key(|r| r.id);
     for item in items.iter() {
-        if nonnegative && item.rank < 0 { return Err("CHECK failed: rank >= 0"); }
-        table.insert(item.id, &row(item)?)?;
+        if schema.nonnegative && item.rank < 0 { return Err("CHECK failed: rank >= 0"); }
+        let record = if schema.value.is_some() { text_row(item)? } else { crate::integer_record(item.rank) };
+        table.insert(item.id, &record)?;
     }
     let mut image = table.complete()?;
     // SQLite breaks ties by signed rowid, including entries promoted into the root.
-    if matches!(order, IndexOrder::Desc) {
+    if matches!(schema.order, IndexOrder::Desc) {
         items.sort_unstable_by_key(|r| (std::cmp::Reverse(r.rank), r.id));
     } else {
         items.sort_unstable_by_key(|r| (r.rank, r.id));
     }
-    if unique {
+    if schema.unique {
         for pair in items.windows(2) {
             if pair[0].rank == pair[1].rank { return Err("UNIQUE failed: items.rank"); }
         }

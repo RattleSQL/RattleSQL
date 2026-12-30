@@ -141,6 +141,81 @@ PLAIN = "CREATE INDEX by_rank ON items(rank);"
 
 
 class RankedScripts(unittest.TestCase):
+    def test_queue(self):
+        # Adapt Turso's padded_index fixture (btree.rs:15204) to two
+        # full-width integers. Each table cell costs one more byte than
+        # the corresponding index entry because of its nine-byte rowid.
+        base = 1 << 60
+        for count, pages in ((0, 3), (177, 3), (178, 5), (185, 5), (186, 7), (371, 8), (372, 9)):
+            for order, required in (("ASC", ""), ("DESC", " NOT NULL")):
+                with self.subTest(count=count, order=order):
+                    schema = f'CREATE TABLE "job""s"("key" INTEGER PRIMARY KEY, [Sort Key] INTEGER{required});'
+                    index = f'CREATE INDEX "by""priority" ON "job""s"([Sort Key] {order});'
+                    data = ""
+                    if count:
+                        rows = ",".join(f"({base+i},{-base+i%7})" for i in reversed(range(count)))
+                        data = f'INSERT INTO "job""s"("key",[sort key]) VALUES {rows};'
+                    image = self.queue_image(schema + data + index, pages, order)
+                    if count:
+                        late = subprocess.check_output([WRITER, "--sql", schema + index + data], timeout=10)
+                        self.assertEqual(image, late)
+
+    def test_queue_edits(self):
+        self.queue_image('''CREATE TABLE "job""s"("key" INTEGER PRIMARY KEY, [Sort Key] INTEGER);
+            INSERT INTO "job""s" VALUES(-9223372036854775808,0),(0,-1),(9223372036854775807,0);
+            CREATE INDEX "by""priority" ON "job""s"([Sort Key]);
+            UPDATE "job""s" SET [Sort Key]=9223372036854775807 WHERE "key"=0;
+            DELETE FROM "job""s" WHERE "key"=9223372036854775807;
+            INSERT INTO "job""s" VALUES(9223372036854775807,-9223372036854775808);
+            UPDATE "job""s" SET [Sort Key]=1 WHERE "key"=-9223372036854775808;''', 3, "")
+
+    def queue_image(self, script, pages, order):
+        scan = 'SELECT * FROM "job""s" NOT INDEXED ORDER BY "key"'
+        keys = ('SELECT [Sort Key],"key" FROM "job""s" INDEXED BY "by""priority" '
+                f'WHERE [Sort Key] IS NOT NULL ORDER BY [Sort Key] {order},"key"')
+        with TemporaryDirectory() as temp, closing(sqlite3.connect(":memory:")) as oracle:
+            oracle.executescript(script)
+            path = Path(temp) / "queue.db"
+            image = subprocess.check_output([WRITER, "--sql", script], timeout=10)
+            self.assertEqual(len(image), pages * 4096)
+            with path.open("xb") as out:
+                out.write(image)
+            for edited in (False, True):
+                with closing(sqlite3.connect(path)) as db:
+                    if edited:
+                        for conn in (db, oracle):
+                            conn.executescript('INSERT INTO "job""s" VALUES(-1,-1),(1,-1),(2,0);'
+                                               'DELETE FROM "job""s" WHERE "key"=1;'
+                                               'UPDATE "job""s" SET [Sort Key]=-1 WHERE "key"=2;')
+                    self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+                    self.assertEqual(db.execute("SELECT rootpage FROM sqlite_schema ORDER BY type").fetchall(),
+                                     [(3,), (2,)])
+                    direction = f" {order}" if order else ""
+                    ddl = f'CREATE INDEX "by""priority" ON "job""s"("Sort Key"{direction})'
+                    self.assertEqual(db.execute("SELECT sql FROM sqlite_schema WHERE type='index'").fetchone(), (ddl,))
+                    for query in (scan, keys, 'PRAGMA table_info("job""s")', 'PRAGMA index_xinfo("by""priority")',
+                                  'SELECT type,name,tbl_name FROM sqlite_schema ORDER BY type'):
+                        self.assertEqual(db.execute(query).fetchall(), oracle.execute(query).fetchall())
+                for args, sql in [([scan], scan), ([keys], keys), (["--index", 'by"priority'], keys)]:
+                    raw = subprocess.check_output([READER, path, *args], timeout=10)
+                    rows = [tuple(json.loads(line)) for line in raw.splitlines()]
+                    self.assertEqual(rows, oracle.execute(sql).fetchall())
+            return image
+
+    def test_queue_rejections(self):
+        create = "CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INTEGER);"
+        index = "CREATE INDEX queue ON tasks(priority);"
+        script = create + index
+        for sql in [create, script + index, script.replace("priority INTEGER", "ID INTEGER"),
+                    script.replace("queue", "tasks"), script.replace("queue", "SQLITE_private"),
+                    script.replace("ON tasks(priority)", "ON tasks(id)"), create + "CREATE UNIQUE INDEX queue ON tasks(priority)",
+                    script.replace("priority INTEGER", "priority INTEGER NOT NULL CHECK(priority >= 0)"),
+                    script + "INSERT INTO tasks VALUES(1,NULL)", script + "INSERT INTO tasks VALUES(1,2,'extra')",
+                    script + "INSERT INTO tasks(priority,id) VALUES(1,2)", script + "UPDATE tasks SET value='x' WHERE id=1",
+                    script + "INSERT INTO tasks VALUES(1,2),(1,3); DELETE FROM tasks WHERE id=1"]:
+            with self.subTest(sql=sql):
+                self.reject(sql)
+
     def test_index_direction(self):
         # Whole runs straddle interior entries. Reversing the rowid suffix
         # would leave group counts unchanged but corrupt the physical index.

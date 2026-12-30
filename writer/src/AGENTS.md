@@ -8,7 +8,8 @@
 - Apply mutations in script order. Enforce each constraint before the next statement can hide a violation.
   Track index existence separately from the uniqueness set. For CREATE INDEX sort ties by signed rowid,
   including promoted entries. DESC reverses only the declared key. Preserve explicit ASC in stored SQL.
-  Check test_index_direction, test_shared_rank, test_descending_split and test_shared_priority_recovery.
+  For integer pairs preserve NOT NULL when present. Share integer_record with live INSERT.
+  Test both directions, signed ties and the 177/178 and 185/186 splits in test_queue.
   Check all surviving ranks at CREATE UNIQUE INDEX and each new rank
   thereafter. Bind CHECK, index targets and edits to the declared columns. Rebuild quoted DDL in indexed.rt.
   Preserve the presence of CHECK independently of uniqueness. Enforce it on edits and encoding only

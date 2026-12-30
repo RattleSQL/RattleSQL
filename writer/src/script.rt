@@ -114,7 +114,7 @@ impl Ranked {
                 t.expect("=")?;
                 if name.eq_ignore_ascii_case(&self.schema.rank) && rank.is_none() {
                     rank = Some(rowid(t)?);
-                } else if name.eq_ignore_ascii_case(&self.schema.value) && value.is_none() {
+                } else if matches!(&self.schema.value, Some(v) if name.eq_ignore_ascii_case(v)) && value.is_none() {
                     value = Some(t.literal()?);
                 } else { return Err("expected indexed or text column once each"); }
                 if !t.eat(",") { break; }
@@ -134,8 +134,10 @@ impl Ranked {
             column(t, &self.schema.key)?;
             t.expect(",")?;
             column(t, &self.schema.rank)?;
-            t.expect(",")?;
-            column(t, &self.schema.value)?;
+            if let Some(value) = &self.schema.value {
+                t.expect(",")?;
+                column(t, value)?;
+            }
             t.expect(")")?;
         }
         t.expect("values")?;
@@ -144,8 +146,10 @@ impl Ranked {
             let id = rowid(t)?;
             t.expect(",")?;
             let rank = rowid(t)?;
-            t.expect(",")?;
-            let value = t.literal()?;
+            let value = if self.schema.value.is_some() {
+                t.expect(",")?;
+                t.literal()?
+            } else { String::new() };
             t.expect(")")?;
             self.insert(Item { id, rank, value })?;
             if !t.eat(",") { break; }
@@ -160,30 +164,36 @@ fn column(t: &mut Tokens<'_>, expected: &str) -> Check<()> {
 }
 
 fn ranked(t: &mut Tokens<'_>, table: String, key: String, rank: String) -> Check<State> {
-    t.expect("not")?;
-    t.expect("null")?;
-    let nonnegative = t.eat("check");
-    if nonnegative {
-        t.expect("(")?;
-        column(t, &rank)?;
-        t.expect(">=")?;
-        t.expect("0")?;
+    let rank_not_null = t.eat("not");
+    if rank_not_null { t.expect("null")?; }
+    let (nonnegative, value) = if t.eat(")") {
+        (false, None)
+    } else {
+        if !rank_not_null { return Err("expected NOT NULL on the indexed column"); }
+        let nonnegative = t.eat("check");
+        if nonnegative {
+            t.expect("(")?;
+            column(t, &rank)?;
+            t.expect(">=")?;
+            t.expect("0")?;
+            t.expect(")")?;
+        }
+        t.expect(",")?;
+        let value = identifier(t)?;
+        t.expect("text")?;
+        t.expect("not")?;
+        t.expect("null")?;
         t.expect(")")?;
-    }
-    t.expect(",")?;
-    let value = identifier(t)?;
-    t.expect("text")?;
-    t.expect("not")?;
-    t.expect("null")?;
-    t.expect(")")?;
+        (nonnegative, Some(value))
+    };
 
-    let schema = RankedSchema { table, key, rank, value, nonnegative, index: String::new(),
+    let schema = RankedSchema { table, key, rank, value, rank_not_null, nonnegative, index: String::new(),
                                 unique: false, order: IndexOrder::Implicit };
     let mut items = Ranked { schema, rows: BTreeMap::new(), ranks: None };
     while t.eat(";") && !t.rest.trim().is_empty() {
         if t.eat("create") {
             if !items.schema.index.is_empty() { return Err("index already exists"); }
-            items.schema.unique = t.eat("unique");
+            items.schema.unique = items.schema.value.is_some() && t.eat("unique");
             t.expect("index")?;
             items.schema.index = identifier(t)?;
             t.expect("on")?;

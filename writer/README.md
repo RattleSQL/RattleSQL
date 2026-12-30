@@ -49,6 +49,35 @@ with a 9,500-byte value and 50 generated scripts of 100 operations each.
 SQLite checks integrity and inserts an extra row. Both readers then read
 the edited file.
 
+## Start an indexed queue
+
+Run these two statements together with `--sql`. On main they produce an
+empty 12 KiB queue ready for the [experimental writer](../docs/update.md).
+
+```sql
+CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INTEGER NOT NULL);
+CREATE INDEX "by priority" ON tasks(priority DESC);
+```
+
+To start with three jobs, append `INSERT INTO tasks VALUES (7,3),(5,3),(9,-1);`
+to the script. In the reader, try this query. Job 5 comes first because
+equal priorities use ascending IDs.
+
+```sql
+SELECT priority,id FROM tasks INDEXED BY "by priority"
+WHERE priority IS NOT NULL ORDER BY priority DESC,id;
+```
+
+Use signed 64-bit integers in both columns. You can omit `NOT NULL` from
+the declaration. The script still requires integer priorities and one
+ordinary index. Use `ASC` or omit the direction for lowest priority first.
+The script can also change a priority or delete a job by ID.
+
+With full-width integers in the [queue test](test_script.py), job 178
+needs a second table leaf and job 186 needs a second index leaf. SQLite
+checks the file, adds jobs, removes one and changes another priority.
+Both readers then check the table and the index again.
+
 ## Find notes by owner
 
 The [Rattle ORM proposal](https://github.com/rattle-foundation/rattle/issues/845)
@@ -69,7 +98,7 @@ Without a CHECK, the owner can be any signed 64-bit integer. The
 [round trip](test_script.py) compares both readers before and after SQLite
 changes an owner, deletes a note and inserts two more. The
 [recovery test](../docs/transactions.md#indexed-notes) uses disposable
-files only. Existing-file and receipt edits still require canonical `items`.
+files only. Receipt replay still requires canonical `items`.
 
 ## Create a unique index
 
