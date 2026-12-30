@@ -6,6 +6,8 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
 - [The Python experiment](experimental.py) uses a separate writer process on a disposable file. Never open
   the inode in the parent to check the token. That could release the caller's locks. Keep ambiguous exits
   distinct from refusals and leave recovery to SQLite. Run `make bindings-test update-preview`.
+  In update_demo.lifecycle keep both full scans on the same inode and a busy retry before each native edit.
+  Extend the fault and power fixtures with every new operation. Check both commit and undo.
 - In [the WAL experiment](wal_capture.py), SQLite alone creates the live pair. Capture from
   another process at an acknowledged stop. Compare raw checkpoint bytes before checking a
   separate rollback-mode copy in the CLI. For [pinned readers](wal_readers.py), check both

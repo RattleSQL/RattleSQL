@@ -525,8 +525,9 @@ Compatibility beyond these reads remains untested.
 ## Can Python save a row?
 
 The installed package is read-only. The [v0.3 update preview](../docs/update.md)
-runs a separate writer on a private, throwaway SQLite file. It changes one
-priority and checks both the table and its index. See [the limits and crash results](../docs/transactions.md#moving-an-indexed-key).
+runs a separate writer on a private, throwaway SQLite file. On main, it
+can [add, reprioritize and remove a job](../docs/update.md#finish-a-job-on-main)
+on two nonempty root leaves. It checks both scans after each step. See [the limits and crash results](../docs/transactions.md#moving-an-indexed-key).
 
 ## Shadow mode
 

@@ -1,9 +1,15 @@
-# Add or move a job in a SQLite queue
+# Add, move or remove a job in a SQLite queue
 
 **Experimental write support for throwaway files only.** The CLI, SDK and
 Python wheel are read-only. The update preview adds a separate writer process.
 It is for Linux x86-64 with AVX2, glibc 2.34+, Python 3.10+ and a C compiler.
 Use a local filesystem with SQLite's usual POSIX locks and reliable syncs.
+
+**Use a build from main for your own examples.** The v0.3.0 and v0.3.1 writer
+previews misread `WHERE NULL=2` as a key lookup on a table whose primary key
+is named `"NULL"`. They update row 2 where SQLite updates nothing. On main the
+writer refuses the ambiguous statement. Quote the key as `WHERE "NULL"=2`
+to select row 2 deliberately.
 
 From the checkout, `make update-demo` runs the example with the fast writer.
 `make update-preview` builds the writer with checks enabled and runs an extracted
@@ -47,6 +53,29 @@ across all five queues.
   free bytes. The writer changes seven pages and the file stays at 13.
 
 All test files live in fresh temporary directories.
+
+## Finish a job on main
+
+The local preview also runs a six-commit example. In a new temporary
+directory SQLite creates an indexed queue with jobs 1 and 3. RattleSQL
+adds job 2, changes its priority from 7 to 3 and removes it. Between
+these calls SQLite changes job 3 and adds job 4, then removes job 4
+at the end. The final (priority, id) pairs are `[(3, 1), (8, 3)]`.
+
+Before each RattleSQL edit a held SQLite lock causes a busy refusal.
+The demo retries after releasing the lock and checks the change counter,
+file identity, table scan, complete priority index scan and SQLite
+integrity after each commit. That adds 14 SDK reads on one file.
+Run `make update-demo` or use the local archive's `transactions/update_demo.py`.
+
+Call `experimental.delete(path, "DELETE FROM tasks WHERE id=2", expected_counter=token, experimental=True)`
+only on the disposable fixture. Use one table with an INTEGER PRIMARY KEY
+and an indexed integer priority, and no other schema objects beyond that
+one ordinary index. Both trees must fit on one page each and remain
+nonempty. A missing key is refused, even on retry. Quote identifiers
+such as `"NULL"`. An unquoted SQL constant in the predicate is refused
+even if the table has a column by that name. See the
+[recovery checks](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#removing-the-middle-job).
 
 ## One change
 

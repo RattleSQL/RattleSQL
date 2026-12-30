@@ -9,6 +9,11 @@ Install the **read-only** readers on Linux x86-64 with AVX2 and glibc 2.34 or ne
 Use Node.js 22+ or Python 3.10+. Only the separate experimental update preview can write.
 Use it with disposable files and leave recovery to SQLite.
 
+**Known issue in the v0.3.0 and v0.3.1 writer previews.** If the primary key is named `"NULL"`,
+`WHERE NULL=2` can update row 2. SQLite changes no rows. We reproduced the wrong update in both
+downloaded previews. Use the [source preview on main](update.md) and quote unusual identifiers.
+The CLI, SDK, PyPI and npm readers cannot perform these writes.
+
 | Download | Install or try | SHA-256 |
 | --- | --- | --- |
 | [npm](https://www.npmjs.com/package/rattlesql/v/0.3.1) | `npm install rattlesql@0.3.1` | `5807af9fdd39d61a0bb28ecac65558006ec13c52324f8db4c52559e13c381e81` |

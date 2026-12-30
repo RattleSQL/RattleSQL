@@ -70,9 +70,9 @@ SQLite created and relies on SQLite for recovery. The released CLI and bindings 
 | Can each engine undo the other’s writes? | [Kill SQLite](#kill-sqlite-instead) and [interrupt recovery](#a-second-crash-during-recovery) |
 | Can we edit a file that SQLite made? | [Changing the length of a note](#changing-a-file-that-sqlite-made) |
 | Do old and new transactions mix? | [51,200 restarts](#100-seeds) and [alternating commits](#taking-turns-with-sqlite) |
-| Does an error mean rollback? | [928 syscall failures](#failed-system-calls) and [the lost reply](#the-lost-reply) |
+| Does an error mean rollback? | [970 syscall failures](#failed-system-calls) and [the lost reply](#the-lost-reply) |
 | Can a valid file lose data? | [Missing page](#the-missing-page) and [short writes](#short-writes) |
-| What does the proof assume? | [Byte model](#what-the-checker-establishes) and [9,546 simulated power cuts](#power-loss-model) |
+| What does the proof assume? | [Byte model](#what-the-checker-establishes) and [9,626 simulated power cuts](#power-loss-model) |
 | Is the order of writes and syncs right? | [Proof for any commit](#any-commit-any-power-cut) |
 
 The [full check](https://github.com/RattleSQL/RattleSQL/actions/runs/50586103209)
@@ -250,6 +250,8 @@ a different call trips or execution proceeds past the fault.
 | Undo the reuse and truncate | 11 | 11 | 7 | 0 |
 | INSERT appending two pages | 18 | 18 | 13 | 1 |
 | Undo and remove both appended pages | 10 | 10 | 6 | 0 |
+| DELETE the middle job | 16 | 16 | 11 | 1 |
+| Undo the DELETE | 9 | 9 | 5 | 0 |
 | Resume queue recovery after restoring the root | 17 | 17 | 10 | 1 |
 | Confirm a commit after losing the reply | 1 | 1 | 1 | 0 |
 | [Shared reader](#holding-a-read-lock) | 6 | 6 | 0 | 2 |
@@ -264,8 +266,9 @@ move, three-leaf redistribution, append, trunk reuse and merge each
 restored the original in 32 of 34 cases. The collapse restored 30 of 32.
 A separate donor and a free leaf each restored 34 of 36. Rotating five leaves
 and repairing one pair before a distant split each restored 36 of 38.
-All three INSERT layouts restored 30 of 32 each. Only EIO and ENOSPC
-on the final directory sync left the new bytes. All 222 interruptions
+All three INSERT layouts restored 30 of 32 each. Removing the middle job
+restored 26 of 28. Only EIO and ENOSPC
+on the final directory sync left the new bytes. All 236 interruptions
 during explicit undo of these edits recovered the old file,
 including its length when truncation failed. Each published journal
 had the expected old pages and original length. In-memory replay
@@ -313,9 +316,9 @@ during rollback. The model allows any intermediate page-aligned length,
 including six pages. Data on newly exposed pages can persist independently
 of that length. An unwritten extension reads as zeros.
 
-SQLite 3.53.1 recovered the expected bytes in **9,546 cases** across sixteen
+SQLite 3.53.1 recovered the expected bytes in **9,626 cases** across seventeen
 workloads. RattleSQL also recovered files for the first five (898 cases).
-For the eight UPDATE and three INSERT workloads below, only SQLite recovered files on disk.
+Only SQLite recovered files on disk for the eight UPDATE, three INSERT and one DELETE workloads below.
 Counts include rollback. The same disk image can occur at several boundaries.
 
 | Workload | Boundaries | Cases | Distinct images |
@@ -336,13 +339,14 @@ Counts include rollback. The same disk image can occur at several boundaries.
 | [INSERT reusing both children](#adding-job-186) | 24 | 272 | 163 |
 | [INSERT reusing one child](#adding-job-186) | 24 | 224 | 115 |
 | [INSERT appending both children](#adding-job-186) | 23 | 184 | 91 |
+| [DELETE one job](#removing-the-middle-job) | 20 | 80 | 43 |
 
-For each of these eleven edits, SQLite kept the commit in two cases and restored the
+For each of these twelve edits, SQLite kept the commit in two cases and restored the
 original bytes in every other case. We checked both scans, integrity and
 file length each time. With a published journal, RattleSQL independently
-replayed the bytes in memory. All 4,452 replays matched the original,
+replayed the bytes in memory. All 4,488 replays matched the original,
 including the unused bytes at the end of each old freelist page. Of
-those replays, 1,028 came from each eight-write edit and 420 from the three INSERTs.
+those replays, 1,028 came from each eight-write edit, 420 from the three INSERTs and 36 from the DELETE.
 
 In the negative control, deleting the journal without first syncing the
 database allowed only the debit to reach storage. SQLite opened that image
@@ -359,7 +363,7 @@ The checked reader and SQLite 3.53.1 both read 30 and 30. SQLite reports
 [test transcript](../transactions/test_transfer_bytes.py) skips calls.
 
 Run `make crash-verify` for the checked binaries. This experiment adds no cases
-to the 9,546 sector outcomes above. It uses the successful calls in
+to the 9,626 sector outcomes above. It uses the successful calls in
 [issue 4](https://github.com/RattleSQL/RattleSQL/issues/4) and rules A1–A7 of
 [the Linux model](https://github.com/rattle-foundation/rattle/blob/9e57822798fe1ee3dd8db771fc9cd88ac631c053/docs/CRASH.md).
 Start with a synced directory and database, one writer and no journal.
@@ -497,7 +501,7 @@ and deletion decisions for the whole file. The theorem does not verify
 the system calls, storage device or recovery parser.
 
 Run `make proof-wire` to check the model. The [adapter](../transactions/src/model.rt)
-evaluates it for each byte of all sixteen workloads. `make power-test`
+evaluates it for each byte of all seventeen workloads. `make power-test`
 compares its predictions with recovery on each modeled image.
 The model gets a starting file, target file,
 intermediate database and two flags. It never reads either recovery result.
@@ -1126,6 +1130,34 @@ Across the singleton cases SQLite restored the exact input at 280 of
 322 commit stops and kept the new file at 42. It restored the input at
 all 238 explicit undo stops. Each reopen checks both scans and integrity.
 Run `make crash-verify` for these cases and the INSERTs below.
+
+### Removing the middle job
+
+A three-row queue contains priorities 3, 3 and 7 for jobs 1, 2 and 3.
+`DELETE FROM tasks WHERE id=2` must remove exactly the second job, including
+the right member of the tie. On main, the [preview](update.md#finish-a-job-on-main)
+accepts a single two-column table and a single ordinary index. Each root
+must be a leaf with at least one entry left after deletion. The planner
+checks ownership and every (priority, id) pair. It removes the row and
+index entry by signed rowid, packs both pages and checks the rebuilt
+trees before publishing a journal. The header and both roots change.
+No page is freed and the file stays at 12,288 bytes.
+
+[Native tests](../transactions/test_index_delete.py) stop a separate
+process 12 times on the commit path and at eight more points during
+explicit undo, for both ascending and descending indexes. A further
+[12 process stops](../bindings/test_experimental_update.py) exercise
+the Python call with its expected change counter. Compare both scans
+with SQLite, run integrity checks and require the expected file bytes
+after recovery. A peer commit before the writer obtains its lock must
+also stop the delete. Run `make crash-test bindings-test`.
+
+[The sector model](#power-loss-model) covers 80 cases including undo.
+SQLite restored the original bytes in 78 and kept the deletion in two.
+All 36 in-memory journal replays restored the original bytes.
+[Fault injection](#failed-system-calls) adds 28 commit and 14 undo cases.
+These checks reuse the existing commit protocol. They do not prove
+that the SQL planner chooses the right row on arbitrary inputs.
 
 ### Adding job 186
 

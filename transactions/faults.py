@@ -16,6 +16,7 @@ import sequence
 import sql_crash
 import priority
 import test_index_cross
+import test_index_delete
 import test_index_insert
 import test_index_reuse
 import test_index_update
@@ -287,6 +288,8 @@ def index_scans(path):
 def update_case(path, label):
     # Each edit starts with a closed SQLite file. Moving to a full leaf
     # changes the root and can involve a third child besides the endpoints.
+    if label in ("delete", "undelete"):
+        return test_index_delete.build_delete(path), index_scans, test_index_delete.DELETE_PAGES
     if label == "update":
         update_demo.build(path)
         pages = 1, 2, 3
@@ -369,7 +372,7 @@ def update_faults(label):
         calls = ["openat dir", "openat db", "fcntl db", f"pread64 db {len(original)}@0",
                  "openat journal", f"pwrite64 journal {log_size - 1}@1", *WRITE[4:],
                  *(f"pwrite64 db 4096@{4096*(page-1)}" for page in writes), *FINISH]
-        operation = "insert" if sql.startswith("INSERT") else "update"
+        operation = sql.split()[0].lower()
         args = [operation, str(update_demo.counter(path)), sql]
         clean = crash.fork(root, "clean")
         attempt(clean, "commit", args, calls, None)
@@ -529,7 +532,7 @@ def main():
     for label in ("update", "cross", "adjacent", "distant", "remote", "triple", "outside", "restore",
                   "split", "undo", "reuse", "free", "leaf", "unleaf", "merge", "unmerge", "collapse",
                   "expand", "eight", "restore8", "far", "unfar", "root", "unroot", "mixed",
-                  "unmixed", "grow2", "ungrow2"):
+                  "unmixed", "grow2", "ungrow2", "delete", "undelete"):
         update_faults(label)
     lost_reply_faults()
     shared_faults()

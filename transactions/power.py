@@ -13,6 +13,7 @@ import batches
 import crash
 import shrink
 import sql_crash
+import test_index_delete
 import test_index_insert
 import test_index_reuse
 import test_index_update
@@ -244,6 +245,7 @@ def resize(shrinking, split=False):
 
 # Fixture, written pages, original size in pages, final freelist head and length.
 EDITS = {
+    "middle job": (test_index_delete.build_delete, test_index_delete.DELETE_PAGES, 3, 0, 0),
     "split": (test_index_update.build_split, (1, 4, 7, 8, 9, 10), 9, 0, 0),
     "three leaves": (test_split_chain.build_spare, test_split_chain.WRITES, 14, 0, 0),
     "reuse": (test_index_reuse.build_reuse, test_index_reuse.PAGES, 10, 0, 0),
@@ -263,7 +265,7 @@ def update_frames(root, kind="split"):
     build, writes, pages, head, free = EDITS[kind]
     sql = build(path)
     saved = tuple(n for n in writes if n <= pages)
-    args = ["insert" if sql.startswith("INSERT") else "update", sql]
+    args = [sql.split()[0].lower(), sql]
     steps = ["ready", "locked", "draft", "records", "published", "armed",
              *(f"write-{n}" for n in writes), "synced"]
     restore = ["recover-locked", "verified", *(f"undo-{n}" for n in saved)]
@@ -335,13 +337,13 @@ def update_index(kind):
             seen.add(image)
         # With a fixed length the counts depend on the number of
         # distinct changed pages. An append adds a separate size choice.
-        fixed = {5: (272, 24, 163, 132), 6: (528, 26, 323, 260),
+        fixed = {3: (80, 20, 43, 36), 5: (272, 24, 163, 132), 6: (528, 26, 323, 260),
                  7: (1040, 28, 643, 516), 8: (2064, 30, 1283, 1028)}
         growth = {"split": (432, 26, 227, 292), "one free": (224, 24, 115, 148), "no free": (184, 23, 91, 140)}
         totals = growth.get(kind, fixed[len(EDITS[kind][1])])
         crash.require((sum(counts.values()), len(counts), len(seen), replays) == totals,
                       (counts, len(seen), replays))
-        return counts, len(seen), replays
+        return sql.split()[0], counts, len(seen), replays
 
 
 def broken_split(checked, broken):
@@ -426,8 +428,7 @@ if __name__ == "__main__":
     print("Typed batches and receipts also recovered every SQL index split and collapse image.")
     print("Both engines matched the byte model. Every transfer kept 100 credits.")
     for kind in EDITS:
-        cases, states, replays = update_index(kind)
-        operation = "INSERT" if kind.endswith(" free") else "UPDATE"
+        operation, cases, states, replays = update_index(kind)
         print(f"{operation} {kind}: {sum(cases.values())} cases at {len(cases)} boundaries · {states} distinct disk images")
         print(f"SQLite recovery matched the byte model. RattleSQL replayed {replays} published journals in memory.")
     print("Control: omit the database sync before unlink and just 60 credits survive.")

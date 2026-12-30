@@ -102,6 +102,66 @@ def check(path, reference, reads=READS):
             raise AssertionError("SDK disagrees with SQLite")
 
 
+def lifecycle(folder):
+    """Alternate writers on one file, checking both orderings after every commit."""
+    path, reference = folder / "transfer.db", folder / "sqlite.db"
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+            PRAGMA page_size=4096;
+            PRAGMA auto_vacuum=NONE;
+            CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INTEGER NOT NULL);
+            CREATE INDEX queue ON tasks(priority);
+            INSERT INTO tasks VALUES (1,3),(3,7);
+        """)
+    reference.write_bytes(path.read_bytes())
+    inode = path.stat().st_ino
+    # The index predicate covers every job because priority is NOT NULL.
+    reads = [("SELECT id,priority FROM tasks NOT INDEXED ORDER BY id", ()),
+             ("SELECT priority,id FROM tasks INDEXED BY queue WHERE priority IS NOT NULL ORDER BY priority,id", ())]
+    check(path, reference, reads)
+    for edit, sql in [
+        (experimental.insert, "INSERT INTO tasks VALUES(2,7)"),
+        (None, "UPDATE tasks SET priority=8 WHERE id=3"),
+        (experimental.update, "UPDATE tasks SET priority=3 WHERE id=2"),
+        (None, "INSERT INTO tasks VALUES(4,7)"),
+        (experimental.delete, "DELETE FROM tasks WHERE id=2"),
+        (None, "DELETE FROM tasks WHERE id=4"),
+    ]:
+        before = path.read_bytes()
+        token = counter(path)
+        if edit:
+            # Never open another descriptor in this process under SQLite's lock.
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("BEGIN IMMEDIATE")
+                try:
+                    edit(path, sql, expected_counter=token, experimental=True)
+                except experimental.Busy:
+                    pass
+                else:
+                    raise AssertionError("writer ignored a reserved lock")
+                db.rollback()
+            if path.read_bytes() != before:
+                raise AssertionError("busy writer changed the queue")
+            if not edit(path, sql, expected_counter=token, experimental=True):
+                raise AssertionError("lost a queue edit")
+        else:
+            with closing(sqlite3.connect(path)) as db:
+                db.execute(sql)
+                db.commit()
+        with closing(sqlite3.connect(reference)) as db:
+            if db.execute(sql).rowcount != 1:
+                raise AssertionError("reference edit missed the job")
+            db.commit()
+        if counter(path) != token + 1 or path.stat().st_ino != inode:
+            raise AssertionError("unexpected change counter or file replacement")
+        check(path, reference, reads)
+    with closing(sqlite3.connect(path)) as db:
+        final = db.execute(reads[1][0]).fetchall()
+    if final != [(3, 1), (8, 3)]:
+        raise AssertionError("unexpected queue")
+    print(f"Alternating writers · 6 commits, 3 busy retries, 14 SDK reads · final (priority, id) {final}")
+
+
 def memory(folder, path, reference):
     # Python's fork can include the parent's RSS. Run an identical request
     # through the same small launcher as the release measurements instead.
@@ -181,6 +241,8 @@ def full_leaf(folder, jobs):
 
 
 if __name__ == "__main__":
+    with TemporaryDirectory(prefix="rattlesql-queue-") as tmp:
+        lifecycle(Path(tmp))
     with TemporaryDirectory(prefix="rattlesql-update-demo-") as tmp:
         run(Path(tmp))
     for jobs in (1100, 1400, 1699, 1700):
