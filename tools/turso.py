@@ -147,6 +147,12 @@ if __name__ == "__main__":
     setup = comma.split("setup comma_tables {\n", 1)[1].split("\n}", 1)[0] + "\n"
     check(setup == (DEST / "join-comma.sql").read_text(), "comma_tables")
     queries = (ROOT / "tests/test_join.py").read_text()
+    names = upstream("sqlite/conformance/sqlite-sqltests/parenthesized-column-reference-name.sqltest")
+    original = "SELECT x FROM (SELECT ((t.x)) FROM t)"
+    check(original + ";" in names and
+          original.replace("x", "title").replace("t.", "a.").replace("FROM t)", "FROM a)") in queries,
+          "parenthesized column name")
+
     for prefix in ("join-on", "join-using", "natural-join"):
         name = f"{prefix}-after-a-comma-reads-a-table-before-the-comma"
         query = comma.split(f"test {name} {{\n", 1)[1].split("\n}", 1)[0].strip()

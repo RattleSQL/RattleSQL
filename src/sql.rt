@@ -4909,6 +4909,20 @@ fn literal_item(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize) -> Pr
     Ok(Some((item, None, Some(Calculation::Key(Key::Literal(value))), None)))
 }
 
+// Turso's ResultSetColumn::name looks through parentheses in its AST.
+// Here probe just one reference before binding. Keep AS outside every
+// pair and leave arithmetic and comparisons to their existing parsers.
+fn parenthesized_column(t: &mut Tokens<'_>) -> Option<Reference> {
+    let mut probe = Tokens { rest: t.rest };
+    if !probe.eat("(") { return None; }
+    let mut depth = 1usize;
+    while probe.eat("(") { depth += 1; }
+    let field = reference(&mut probe, false).ok()?;
+    for _ in 0..depth { probe.expect(")").ok()?; }
+    t.rest = probe.rest;
+    Some(field)
+}
+
 // FROM names a table or a query result. Plain outer columns still use
 // the narrower streaming evaluator and its own alias rules.
 pub(crate) fn projections(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, outer: bool)
@@ -4919,6 +4933,13 @@ pub(crate) fn projections(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut us
         let start = t.rest.trim_start();
         if let Some(item) = literal_item(t, params, next)? {
             projected.push(item);
+            if !t.eat(",") { break; }
+            continue;
+        }
+        if let Some(field) = parenthesized_column(t) {
+            let expression = start[..start.len()-t.rest.len()].to_string();
+            let item = Item::key(field, expression, alias(t, false)?);
+            projected.push((item, None, None, None));
             if !t.eat(",") { break; }
             continue;
         }

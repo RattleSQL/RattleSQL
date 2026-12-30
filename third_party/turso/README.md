@@ -8,6 +8,12 @@ The [runtime comparison](../../docs/dialect.md#three-engines) runs a separately 
 inputs. The [runner](../../tools/turso_compare.py) verifies both downloads and keeps the wheel
 outside RattleSQL packages.
 
+* Turso's [result column naming](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/plan.rs#L155-L162)
+  looks through parentheses after resolving aliases. RattleSQL checks tokens for one reference
+  before binding it. [The regression](../../tests/test_join.py) adapts the
+  [nested name lookup](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/parenthesized-column-reference-name.sqltest#L13-L21)
+  to the existing title fixture. Django's [prefetch test](../../tools/article_report.py)
+  checks the explicit alias and ordered many-to-many links.
 * SQLAlchemy's [DB-API switch](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/bindings/python/turso/sqlalchemy/dialect.py#L102-L106)
   and [import check](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/bindings/python/tests/test_sqlalchemy.py#L57-L63)
   illustrate where to substitute a driver. The [read-only dialect](../../bindings/rattlesql/dialect.py)

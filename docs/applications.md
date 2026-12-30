@@ -579,10 +579,12 @@ including timezone-aware datetimes, and unchanged backup bytes and directory.
 
 Yes for authors, articles and tags. After the first 18 reads, Django groups
 by author, including authors with no articles. Two more queries follow
-the tag links in both directions. The last seven feed Django's own
+the tag links in both directions. On main, two more prefetch the articles
+for every tag. The last seven feed Django's own
 `dumpdata lookup.Author lookup.Article lookup.Tag`.
 
-All **28 SELECTs** use native cursors in the candidate. The two exports
+All **30 SELECTs** on main use native cursors in the candidate.
+The v0.3.2 export takes 28 reads without the prefetch test. The two exports
 match byte for byte. Each has three authors, seven articles and four tags.
 A fresh SQLite process runs `loaddata` on the reopened native export,
 checks every foreign key and all eight tag links and repeats the summary below.
@@ -602,9 +604,34 @@ module. An audit hook blocks SQLite connections and the runner checks
 each native cursor. No migration, atomic block, row lock, schema editor
 or test database management is supported. [Refusal tests](../tools/django_check.py)
 exercise these limits. Use a separate process with the original backend for
-normal operation. The v0.3.1 wheel lacks this backend. For these links use
-`values_list()` or `dumpdata`. The parenthesized column in Django's
-`prefetch_related("articles")` query is still refused.
+normal operation. The v0.3.1 wheel lacks this backend. For these links
+on v0.3.2 use `values_list()` or `dumpdata`.
+
+### Fetch a page of tags in two queries
+
+With the [wheel built on main](../bindings/README.md#local-wheel) and the
+`[django]` extra, Django can fetch all the articles for four tags at once.
+
+```python
+tags = list(Tag.objects.order_by("pk").prefetch_related("articles"))
+groups = [(tag.name, [article.pk for article in tag.articles.all()]) for tag in tags]
+```
+
+| Tag | Article IDs in model order |
+| --- | --- |
+| Science | 3, 7, 1 |
+| Arts | 5, 3, 7 |
+| Weather | 5, 4 |
+| Archive | none |
+
+Without prefetching, SQLite used five SELECTs for the first traversal and
+four more for a second. With prefetching, both drivers used **two in total**.
+Django gets the tags first. The second query joins the articles to their
+tag IDs. The v0.3.2 reader refuses the parenthesized key in that query.
+On main, [the parser](../src/sql.rt) recognizes a column in balanced
+parentheses and keeps Django's alias `_prefetch_related_val_tag_id`.
+The installed test checks both sets of column names and traverses the
+cached results twice, including the empty group. Run `make article-report`.
 
 ### How the date filter works
 

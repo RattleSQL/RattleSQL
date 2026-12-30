@@ -11,6 +11,8 @@ DATABASE = Path("articles.db")
 DATES = tuple(datetime(2005, month, day, hour, tzinfo=timezone.utc)
               for month, day, hour in ((7, 26, 0), (7, 27, 0), (7, 27, 0), (7, 28, 0),
                                        (8, 1, 9), (8, 1, 8), (7, 27, 0)))
+# Tags in primary key order, articles in Django's model order (newest, then headline).
+TAG_GROUPS = [("Science", [3, 7, 1]), ("Arts", [5, 3, 7]), ("Weather", [5, 4]), ("Archive", [])]
 
 
 def install(root):
@@ -103,9 +105,8 @@ def dump():
         ("lookup.author", i) for i in range(1, 4)
     ] + [("lookup.article", i) for i in range(1, 8)] + [("lookup.tag", i) for i in range(1, 5)]
     # The automatic join table is serialized as article IDs in model order.
-    assert [row["fields"]["articles"] for row in rows if row["model"] == "lookup.tag"] == [
-        [3, 7, 1], [5, 3, 7], [5, 4], [],
-    ]
+    tags = [row["fields"] for row in rows if row["model"] == "lookup.tag"]
+    assert [(tag["name"], tag["articles"]) for tag in tags] == TAG_GROUPS
     return fixture
 
 
@@ -166,19 +167,19 @@ def read(driver):
     setup(driver)
     from django.db import connection
     from django.db.models import Exists, OuterRef
-    from lookup.models import Article, Author
+    from lookup.models import Article, Author, Tag
 
-    count = 0
+    columns = []
 
     def observe(execute, sql, params, many, context):
-        nonlocal count
         assert sql.split()[0] == "SELECT" and not many
         if driver == "sqlite+rattlesql":
             import rattlesql
             assert isinstance(context["connection"].connection, rattlesql.Connection)
             assert isinstance(context["cursor"].cursor, rattlesql.Cursor)
-        count += 1
-        return execute(sql, params, many, context)
+        result = execute(sql, params, many, context)
+        columns.append(tuple(field[0] for field in context["cursor"].description))
+        return result
 
     def check(article):
         i = article.pk
@@ -188,6 +189,9 @@ def read(driver):
         assert article.headline == f"Article {i}" and article.slug == f"a{i}"
         assert type(article.author_id) is int and article.author_id == (1 if i <= 4 else 2)
         return i
+
+    def groups(tags):
+        return [(tag.name, [check(a) for a in tag.articles.all()]) for tag in tags]
 
     def adjacent(method):
         try:
@@ -211,10 +215,23 @@ def read(driver):
         assert unpublished == [3]
         check_publications()
         check_tags()
+
+        # Fetch the four tags and all eight links in two SELECTs. Traversing
+        # even the empty relation twice must use the prefetched objects.
+        before = len(columns)
+        tags = list(Tag.objects.order_by("pk").prefetch_related("articles"))
+        assert columns[before:] == [
+            ("id", "name"),
+            ("_prefetch_related_val_tag_id", "id", "headline", "pub_date", "author_id", "slug"),
+        ]
+        prefetched = groups(tags)
+        assert prefetched == TAG_GROUPS
+        assert groups(tags) == prefetched
+        assert len(columns) == before + 2
         fixture = dump()
-    assert count == 28
+    assert len(columns) == 30
     if driver == "sqlite+rattlesql":
         check_read_only()
     connection.close()
-    return dict(reads=count, forward=forward, reverse=reverse, filtered=filtered,
-                unpublished=unpublished, fixture=fixture)
+    return dict(reads=len(columns), forward=forward, reverse=reverse, filtered=filtered,
+                unpublished=unpublished, prefetched=prefetched, fixture=fixture)

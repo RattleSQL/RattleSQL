@@ -96,6 +96,9 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   Require native cursors, no SQLite connections or backup changes and explicit write refusals.
   [Restore the export](applications.md#can-django-restore-the-export) with SQLite.
   Verify all eight tag links in both directions, empty groups, authors and an identical second dump.
+  [Prefetch every tag](applications.md#fetch-a-page-of-tags-in-two-queries) in two SELECTs even with a second traversal.
+  Check the parenthesized join key, alias, ambiguous names and syntax with test_django_prefetch_key
+  and test_parenthesized_columns in test_join.py. Check file and image headers in test_columns.py.
 - [Python shadow mode](../bindings/README.md#shadow-mode) compares typed rows on private copies.
   Run `make bindings-test bindings-wheel` for live WAL, rollback, cursor failures and value-free reports.
 - [Django dates](applications.md#next-and-previous-articles) use BINARY scans for nonnumeric text.

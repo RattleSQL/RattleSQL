@@ -31,6 +31,39 @@ class JoinTests(DatabaseCase):
                     for row, reference in zip(rows, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, reference)))
 
+    def test_django_prefetch_key(self):
+        # Django's many-to-many prefetch groups by this extra output.
+        # A shared article must survive once for each matching tag.
+        self.create("""
+            CREATE TABLE article(id INTEGER PRIMARY KEY, headline TEXT, pub_date TEXT);
+            CREATE TABLE tag_articles(id INTEGER PRIMARY KEY, tag_id INTEGER, article_id INTEGER);
+            INSERT INTO article VALUES(1,'Late','2026-06-02'),(3,'Bravo','2026-06-01'),
+                (4,'Alpha','2026-06-01'),(5,'Untagged','2026-06-03');
+            INSERT INTO tag_articles VALUES(1,1,3),(2,1,4),(3,2,1),(4,2,3),(5,5,1);
+        """)
+        sql = """SELECT ("tag_articles"."tag_id") AS "_prefetch_related_val_tag_id",
+                        "article"."id", "article"."headline", "article"."pub_date"
+                 FROM "article" INNER JOIN "tag_articles" ON ("article"."id" = "tag_articles"."article_id")
+                 WHERE "tag_articles"."tag_id" IN (?, ?, ?, ?)"""
+        self.compare(sql + ' ORDER BY "article"."pub_date" DESC, "article"."headline" ASC, 1',
+                     sql + ' ORDER BY "_prefetch_related_val_tag_id" DESC, "article"."id"', params=(1, 2, 3, 4))
+
+    def test_parenthesized_columns(self):
+        # First query adapted from Turso's parenthesized-column-reference-name.sqltest.
+        # Copyright 2024 the Turso authors. MIT, see third_party/turso/LICENSE.md.
+        self.compare("SELECT title FROM (SELECT ((a.title)) FROM a) ORDER BY title",
+                     'SELECT ("t.x"."title") AS "label""x", (b.name), (([t.x].num))'
+                     ' FROM a AS "t.x" LEFT JOIN b ON "t.x".id=b.k ORDER BY "label""x", b.id',
+                     "SELECT (a.id) AS title, (a.title), (a.num+1) FROM a ORDER BY title DESC",
+                     "SELECT (a.id) AS title, (a.title) FROM a ORDER BY a.title DESC")
+        for item in ("(id)", "(a.id AS k)", "(a.id k)", "((a.id) AS k)", "(a.id) AS k AS x",
+                     "(a.id) AS", "(a.id", "(a.id))", "(a.*)", "(*)", "(a.id,b.id)", "(c.id)"):
+            with self.subTest(item=item):
+                sql = f"SELECT {item} FROM a JOIN b ON a.id=b.k LIMIT 0"
+                with closing(sqlite3.connect(self.file)) as db, self.assertRaises(sqlite3.OperationalError):
+                    db.execute(sql)
+                self.cli(sql, error=True)
+
     def test_best_trial(self):
         # Optuna 5.1.0 through SQLAlchemy 2.1.10. Neither ordering field
         # is projected. Both infinities have a NULL score on disk.

@@ -28,6 +28,9 @@ class Columns(unittest.TestCase):
         for sql in (
             "SELECT * FROM t", "SELECT foobar,FooBar FROM t WHERE MoonID=0",
             'SELECT "MOON NAME",moonid,oid,rowid,_rowid_ FROM t',
+            'SELECT ("MOON NAME"), ((t.moonid)), (rowid), (t.FooBar) AS "sort key" FROM t',
+            'SELECT ("b"."FooBar") AS "_prefetch_related_val_tag_id", (a.MoonID)'
+            ' FROM t a JOIN t b ON a.MoonID=b.MoonID WHERE a.MoonID=0',
             "SELECT rowid, foobar,oid FROM t INDEXED BY by_key WHERE foobar=2",
             "SELECT   CoUNT ( * )  FROM t LIMIT 0", "SELECT count(*) FROM t WHERE MoonID=3",
             "SELECT * FROM (SELECT rowid, t.fOObAr FROM t)",
