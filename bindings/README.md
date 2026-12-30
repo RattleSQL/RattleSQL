@@ -524,10 +524,12 @@ Compatibility beyond these reads remains untested.
 
 ## Can Python save a row?
 
-The installed package is read-only. The [v0.3 update preview](../docs/update.md)
-runs a separate writer on a private, throwaway SQLite file. On main, it
-can [add, reprioritize and remove a job](../docs/update.md#finish-a-job-on-main)
-on two nonempty root leaves. It checks both scans after each step. See [the limits and crash results](../docs/transactions.md#moving-an-indexed-key).
+The installed package is read-only. On main, `make update-preview` runs
+a separate writer on a private, throwaway SQLite file. Try the
+[queue demo](../docs/update.md#finish-a-job-on-main) with one table leaf
+and one index leaf. Both pages can be reused after the last job finishes.
+Keep the change counter with each read. After a [lost reply](../docs/transactions.md#draining-and-refilling-a-queue),
+a different job can have the same ID and priority.
 
 ## Shadow mode
 

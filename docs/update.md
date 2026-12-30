@@ -56,26 +56,37 @@ All test files live in fresh temporary directories.
 
 ## Finish a job on main
 
-The local preview also runs a six-commit example. In a new temporary
-directory SQLite creates an indexed queue with jobs 1 and 3. RattleSQL
-adds job 2, changes its priority from 7 to 3 and removes it. Between
-these calls SQLite changes job 3 and adds job 4, then removes job 4
-at the end. The final (priority, id) pairs are `[(3, 1), (8, 3)]`.
+Can a worker finish the last job and reuse the same queue? Run
+`make update-demo` or the local archive's `transactions/update_demo.py`.
+The first example on main starts empty. SQLite and RattleSQL alternate
+15 commits on a single 12,288-byte file. The queue empties three times.
 
-Before each RattleSQL edit a held SQLite lock causes a busy refusal.
-The demo retries after releasing the lock and checks the change counter,
-file identity, table scan, complete priority index scan and SQLite
-integrity after each commit. That adds 14 SDK reads on one file.
-Run `make update-demo` or use the local archive's `transactions/update_demo.py`.
+| Commit | What happened |
+| ---: | --- |
+| 1–10 | Add jobs 1, 3 and 2. Change priorities, add job 4, cancel job 2 and remove the rest. SQLite deletes the last job. |
+| 11–13 | RattleSQL adds job 1 again. SQLite changes its priority from 10 to 3. RattleSQL removes it. |
+| 14–15 | SQLite reuses ID 1 at priority 11. RattleSQL removes it again. |
+
+On each closed snapshot, `next_job` returns `(counter, (priority, id))`
+for the lowest priority number, breaking ties by the lowest ID.
+An empty queue returns `(counter, None)`. Keep that counter with the
+decision so the writer can refuse the request if the job is replaced.
+
+A held SQLite lock blocks all eight RattleSQL edits on the first attempt.
+Each succeeds after the lock is released. Before the first edit and
+after every commit, the SDK checks a table scan, the complete priority
+index and the next job against SQLite. That makes 48 reads. The demo
+also checks file identity, size, the counter and SQLite integrity.
 
 Call `experimental.delete(path, "DELETE FROM tasks WHERE id=2", expected_counter=token, experimental=True)`
 only on the disposable fixture. Use one table with an INTEGER PRIMARY KEY
 and an indexed integer priority, and no other schema objects beyond that
-one ordinary index. Both trees must fit on one page each and remain
-nonempty. A missing key is refused, even on retry. Quote identifiers
+one ordinary index. Keep auto-vacuum off. Each tree must fit on one
+page. Deleting the last row keeps both roots available for the next
+INSERT. A missing key is refused, even on retry. Quote identifiers
 such as `"NULL"`. An unquoted SQL constant in the predicate is refused
 even if the table has a column by that name. See the
-[recovery checks](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#removing-the-middle-job).
+[recovery checks and lost replies](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#draining-and-refilling-a-queue).
 
 ## One change
 
