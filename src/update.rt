@@ -9,7 +9,7 @@ use crate::format::{be16, be32};
 // File offset and either an in-place edit or complete cells in key order.
 pub enum Patch {
     Bytes(usize, Vec<u8>, Vec<(usize, Vec<u8>)>), // changed index pages and any freelist header
-    Leaf(usize, Vec<Vec<u8>>),
+    Leaf(usize, Vec<Vec<u8>>, Changes),
 }
 
 struct Request { table: String, column: String, value: Value, key: String, id: i64 }
@@ -300,32 +300,41 @@ impl IndexPlan<'_> {
 
     // Port Turso's ReuseFreelistLeaf to a locked snapshot. Shift the
     // remaining pointers left. An empty trunk is itself the next page.
-    fn allocate(&self, database: &Database, changed: &mut Changes) -> Check<u32> {
+    fn allocate(&self, database: &Database, changed: &mut Changes, need: usize) -> Check<Vec<u32>> {
         let db = &database.db;
         let mut header = self.header(database)?;
-        let head = be32(&header, 32);
+        let mut head = be32(&header, 32);
         let count = be32(&header, 36);
-        if count == 0 && head == 0 {
-            if db.header.pages >= u32::MAX as usize { return Err("invalid index page number"); }
-            return Ok((db.header.pages + 1) as u32);
+        let mut pages = Vec::new();
+        if count != 0 || head != 0 {
+            self.ownership(database, &header)?;
+            // A root split takes two pages from one snapshot. The same
+            // trunk can supply one leaf, then become a child itself.
+            while head != 0 && pages.len() < need {
+                let mut trunk = db.page(head)?;
+                let n = be32(&trunk, 4) as usize;
+                let take = n.min(need - pages.len());
+                for i in 0..take { pages.push(be32(&trunk, 8 + i*4)); }
+                if pages.len() < need {
+                    pages.push(head);
+                    head = be32(&trunk, 0);
+                } else {
+                    trunk.copy_within(8 + take*4..wire::freelist_end(n), 8);
+                    trunk[4..8].copy_from_slice(&((n-take) as u32).to_be_bytes());
+                    changed.push((offset(head), trunk));
+                }
+            }
+            header[32..36].copy_from_slice(&head.to_be_bytes());
+            header[36..40].copy_from_slice(&(count - pages.len() as u32).to_be_bytes());
+            changed.push((0, header));
         }
-        self.ownership(database, &header)?;
-        let mut trunk = db.page(head)?;
-        let n = be32(&trunk, 4);
-        let added = if n == 0 {
-            header[32..36].copy_from_slice(&trunk[..4]);
-            head
-        } else {
-            let leaf = be32(&trunk, 8);
-            let end = wire::freelist_end(n as usize);
-            trunk.copy_within(12..end, 8);
-            trunk[4..8].copy_from_slice(&(n-1).to_be_bytes());
-            changed.push((offset(head), trunk));
-            leaf
-        };
-        header[36..40].copy_from_slice(&(count-1).to_be_bytes());
-        changed.push((0, header));
-        Ok(added)
+        let mut end = db.header.pages;
+        while pages.len() < need {
+            if end >= u32::MAX as usize { return Err("invalid index page number"); }
+            end += 1;
+            pages.push(end as u32);
+        }
+        Ok(pages)
     }
 
     // Return unused siblings as in Turso free_page. Reserve the final
@@ -384,6 +393,48 @@ impl IndexPlan<'_> {
         ])
     }
 
+    // Adapt Turso balance_root and balance_non_root in one in-memory
+    // step. The old root becomes an interior page. Its middle record
+    // resides only there. Both children are new to this tree.
+    fn grow_root(&self, database: &Database, cells: &[Vec<u8>]) -> Check<Changes> {
+        let pivot = partition(cells, 0, cells.len()/2).ok_or("cannot divide the index root")?;
+        let mut changed = Vec::new();
+        let pages = self.allocate(database, &mut changed, 2)?;
+        let mut divider = pages[0].to_be_bytes().to_vec();
+        divider.extend_from_slice(&cells[pivot]);
+        changed.push((offset(self.root), (self.pack)(&[divider], Some(pages[1]))?));
+        changed.push((offset(pages[0]), (self.pack)(&cells[..pivot], None)?));
+        changed.push((offset(pages[1]), (self.pack)(&cells[pivot+1..], None)?));
+        Ok(changed)
+    }
+
+    fn insert(&self, database: &Database, new: Key) -> Check<Changes> {
+        let less = |d: &Key| compare(&new, d, self.descending) == Ordering::Less;
+        let dest = self.dividers.iter().position(less).unwrap_or(self.dividers.len());
+        let leaf = &self.leaves[dest];
+        let mut keys = self.keys[leaf.start..leaf.end].to_vec();
+        let at = keys.iter().position(less).unwrap_or(keys.len());
+        keys.insert(at, new);
+        let cells = encode(&keys, self.entry)?;
+        if cost(&cells) <= 4088 {
+            return Ok(vec![(offset(leaf.page), (self.pack)(&cells, None)?)]);
+        }
+        let last = self.dividers.len();
+        if last == 0 { return self.grow_root(database, &cells); }
+        // No donor record to remove on INSERT.
+        for j in dest.saturating_sub(1)..=(last-1).min(dest) {
+            if let Some(changed) = self.balance(j, 2, self.keys.len(), new)? { return Ok(changed); }
+        }
+        if last >= 2 {
+            let j = first_divider(dest, last);
+            if let Some(changed) = self.balance(j, 3, self.keys.len(), new)? { return Ok(changed); }
+        }
+        let mut changed = Vec::new();
+        let added = self.allocate(database, &mut changed, 1)?[0];
+        changed.extend(self.split(self.parent()?, self.leaves[last].page, dest, &cells, added)?);
+        Ok(changed)
+    }
+
     // Removing a singleton can leave a gap even when the receiving leaf
     // has space. Fold its separator into the sibling toward the destination.
     // Balance the pair if one page is too small. Otherwise its right page
@@ -436,7 +487,7 @@ impl IndexPlan<'_> {
                 let added = if merge {
                     self.ownership(database, &self.header(database)?)?;
                     right.page
-                } else { self.allocate(database, &mut changed)? };
+                } else { self.allocate(database, &mut changed, 1)?[0] };
                 let slot = if merge && dest > j { dest-1 } else { dest };
                 changed.extend(self.split(parent, last, slot, receiving, added)?);
                 return Ok(changed);
@@ -457,10 +508,17 @@ fn cost(cells: &[Vec<u8>]) -> usize {
 
 // An interior key is a real row between its two children. Count it once
 // and check it against the table, even if the edit touches neither child.
-fn move_key(
-    database: &Database, root: u32, slot: usize, index: (u32, bool),
-    id: i64, value: i64, entry: Entry, pack: Pack,
-) -> Check<Changes> {
+// Validate the stored index against the table before either operation.
+// The root leaf can be empty before the first INSERT.
+struct CheckedIndex {
+    raw: Vec<u8>,
+    leaves: Vec<Leaf>,
+    keys: Vec<Key>,
+    dividers: Vec<Key>,
+}
+
+fn checked_index(database: &Database, root: u32, slot: usize, index: (u32, bool),
+                 entry: Entry) -> Check<CheckedIndex> {
     let db = &database.db;
     let (page, descending) = index;
     if db.header.usable != 4096 { return Err("need 4096-byte index pages"); }
@@ -468,7 +526,7 @@ fn move_key(
     let raw = db.page(page)?;
     let parent = Page::parse(&raw, page)?;
     let mismatch = "index disagrees with table";
-    if parent.cells == 0 { return Err(mismatch); }
+    if parent.inner && parent.cells == 0 { return Err(mismatch); }
     let mut leaves = Vec::new();
     let mut count = 0;
     if parent.inner {
@@ -512,6 +570,16 @@ fn move_key(
     }
     if parent.inner { check_keys(&parent, &mut dividers, entry)?; }
 
+    Ok(CheckedIndex { raw, leaves, keys, dividers })
+}
+
+fn move_key(
+    database: &Database, root: u32, slot: usize, index: (u32, bool),
+    id: i64, value: i64, entry: Entry, pack: Pack,
+) -> Check<Changes> {
+    let (page, descending) = index;
+    let CheckedIndex { raw, leaves, mut keys, mut dividers } = checked_index(database, root, slot, index, entry)?;
+    let mismatch = "index disagrees with table";
     let i = keys.iter().position(|k| k.1 == id).ok_or(mismatch)?;
     let new = (value, id, keys[i].2);
     let dest = dividers.iter().position(|d| compare(&new, d, descending) == Ordering::Less).unwrap_or(dividers.len());
@@ -548,7 +616,7 @@ fn move_key(
     if source == dest {
         // Only the original bytes and slot order change. Preserve every freeblock.
         let leaf = &leaves[source];
-        let mut p = db.page(leaf.page)?;
+        let mut p = database.db.page(leaf.page)?;
         p[new.2..new.2 + bytes.len()].copy_from_slice(&bytes);
         keys[i] = new;
         let part = &mut keys[leaf.start..leaf.end];
@@ -597,7 +665,7 @@ fn move_key(
         }
     }
     let mut changed = vec![removed];
-    let added = plan.allocate(database, &mut changed)?;
+    let added = plan.allocate(database, &mut changed, 1)?[0];
     changed.extend(plan.split(plan.parent()?, leaves[dividers.len()].page, dest, &cells, added)?);
     Ok(changed)
 }
@@ -627,10 +695,65 @@ fn resize<F: Fn(&mut Vec<u8>, u64) -> Check<()>>(
     cell.extend_from_slice(&old[place.body + place.width..]);
     let mut cells = place.cells()?;
     cells[place.index] = cell;
-    Ok(Patch::Leaf(place.base, cells))
+    Ok(Patch::Leaf(place.base, cells, Vec::new()))
 }
 
 impl Database {
+    // One explicit rowid and one indexed integer. Check the complete
+    // schema because even an index on an unmentioned column needs an
+    // entry. Never treat a repeated INSERT as an idempotent UPDATE.
+    pub fn insert(&self, query: &str, row: Entry, entry: Entry, pack: Pack,
+                  verify: bool) -> Check<Option<Patch>> {
+        let bad = "need two integer columns and one ordinary index";
+        let mut t = Tokens { rest: query };
+        t.expect("insert")?;
+        t.expect("into")?;
+        let table = t.name()?;
+        if table.to_ascii_lowercase().starts_with("sqlite_") { return Err("cannot change a system table"); }
+        let (root, ddl) = find_table(&self.schema, &table)?;
+        let layout = schema::columns(ddl)?;
+        let [key, col] = &layout.cols[..] else { return Err(bad); };
+        if layout.leading.is_some() || !key.alias || !col.integer || !col.binary() { return Err(bad); }
+        let lower = ddl.to_ascii_lowercase();
+        if lower.contains("check") || lower.contains("references") || lower.contains("autoincrement") {
+            return Err("unsupported INSERT constraint");
+        }
+        if t.eat("(") {
+            if !t.name()?.eq_ignore_ascii_case(&key.name) { return Err(bad); }
+            t.expect(",")?;
+            if !t.name()?.eq_ignore_ascii_case(&col.name) { return Err(bad); }
+            t.expect(")")?;
+        }
+        t.expect("values")?;
+        t.expect("(")?;
+        let id = integer(&mut t)?;
+        t.expect(",")?;
+        let value = integer(&mut t)?;
+        t.expect(")")?;
+        t.end()?;
+        let index = dependents(&self.schema, &table, &col.name)?.ok_or(bad)?;
+        for record in &self.schema {
+            if let [Value::Text(kind), _, Value::Text(owner), target, _] = &record.fields[..] {
+                if owner.eq_ignore_ascii_case(&table) && kind == "index"
+                    && !matches!(target, Value::Integer(n) if *n == index.0 as i64) { return Err(bad); }
+            }
+        }
+        let CheckedIndex { leaves, keys, dividers, .. } = checked_index(self, root, col.stored, index, entry)?;
+        let plan = IndexPlan { root: index.0, descending: index.1, leaves: &leaves, keys: &keys,
+                               dividers: &dividers, entry, pack };
+        let found = keys.iter().find(|k| k.1 == id);
+        if verify {
+            if found.map(|k| k.0) != Some(value) { return Err("the inserted row does not read back"); }
+            plan.ownership(self, &plan.header(self)?)?;
+            return Ok(None);
+        }
+        if found.is_some() { return Err("duplicate rowid"); }
+        plan.ownership(self, &plan.header(self)?)?;
+        let (at, cells) = tree::insert_cell(&self.db, root, id, row(id, value)?)?;
+        let changed = plan.insert(self, (value, id, 0))?;
+        Ok(Some(Patch::Leaf(at, cells, changed)))
+    }
+
     // UPDATE table SET column = value WHERE key = integer
     pub fn update<F: Fn(&mut Vec<u8>, u64) -> Check<()>>(
         &self, query: &str, put: F, entry: Entry, pack: Pack,

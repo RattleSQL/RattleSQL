@@ -62,6 +62,12 @@ outside RattleSQL packages.
   and [promotion](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4477-L4530) across up to five children. We keep
   the old counts and links and check the [final page budgets](../../wire/src/lib.rt).
   [test_chain_parent](../../transactions/test_singleton.py) grows four separators by one byte each.
+* [balance_root](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L5585-L5655) pushes the contents of a full root down one level.
+  Our [INSERT planner](../../src/update.rt) combines that step with balancing the children.
+  It reserves both pages from one snapshot without a pager, moving the middle key into the original root.
+  [test_index_insert.py](../../transactions/test_index_insert.py) adapts Turso's
+  [padded index and integrity checks](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L15204-L15324) to 185 full-width integer pairs,
+  then checks each promoted key against a SQLite table scan.
 * To split a leaf, Turso [allocates through the pager](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4618-L4639),
   [fixes the right link](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4710-L4734)
   and [attaches the left page to the new divider](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4819-L4849).

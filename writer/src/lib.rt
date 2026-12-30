@@ -104,6 +104,15 @@ impl Page {
     }
 }
 
+// A two-column table record stores NULL for its INTEGER PRIMARY KEY.
+// The signed rowid lives in the cell prefix. Both tags fit in one byte.
+pub fn integer_row(id: i64, value: i64) -> Check<Vec<u8>> {
+    let mut record = vec![3u8, 0, 0];
+    let tag = integer::append(&mut record, value);
+    record[2] = tag;
+    cell(&mut Vec::new(), id, &record)
+}
+
 // Build a fresh non-root or root table leaf from complete cells. Starting
 // from zero clears both the old freeblock chain and the fragment count.
 pub fn packed_leaf(cells: &[Vec<u8>]) -> Check<Vec<u8>> {

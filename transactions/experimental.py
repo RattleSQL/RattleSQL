@@ -1,4 +1,4 @@
-"""Opt-in update experiment for a private, disposable transfer.db on Linux.
+"""Opt-in single-row experiment for a private, disposable transfer.db on Linux.
 
 Use only trusted, local files. Keep directory entries stable throughout the
 call. The caller owns the directory and leaves any recovery to SQLite.
@@ -35,6 +35,15 @@ def update(path, sql, *, expected_counter, experimental=False):
     snapshot on which the decision was made. Never open another descriptor
     just to read this value while holding SQLite locks in this process.
     """
+    return _edit("update", path, sql, expected_counter, experimental)
+
+
+def insert(path, sql, *, expected_counter, experimental=False):
+    """Commit one indexed INSERT. A duplicate key is a refusal, including on retry."""
+    return _edit("insert", path, sql, expected_counter, experimental)
+
+
+def _edit(operation, path, sql, expected_counter, experimental):
     if experimental is not True:
         raise Refused("requires experimental=True on a disposable file")
     path = Path(path)
@@ -55,11 +64,10 @@ def update(path, sql, *, expected_counter, experimental=False):
     except UnicodeEncodeError as exc:
         raise Refused("expected valid UTF-8") from exc
     # Only the native child opens the database. Six stops precede the writes
-    # and three follow them. A move can write the header, one table leaf,
-    # the index root, three neighboring leaves and a separate donor.
-    # Repairing a singleton and splitting elsewhere can also edit a trunk.
+    # and three follow them. A five-leaf rotation writes those five
+    # pages plus the root, a table leaf and the header.
     try:
-        result = subprocess.run([WRITER, "commit", "update", str(expected_counter), statement],
+        result = subprocess.run([WRITER, "commit", operation, str(expected_counter), statement],
                                 cwd=path.parent, input=b"+" * 17, capture_output=True, timeout=30)
     except subprocess.TimeoutExpired as exc:
         raise OutcomeUnknown("writer timed out") from exc
@@ -69,7 +77,7 @@ def update(path, sql, *, expected_counter, experimental=False):
         raise OutcomeUnknown("writer communication failed") from exc
     steps = result.stdout.splitlines()
     if result.returncode == 0:
-        if steps == [b"ready", b"unchanged"]:
+        if operation == "update" and steps == [b"ready", b"unchanged"]:
             return False
         if steps[:2] == [b"ready", b"locked"] and steps[-3:] == [b"synced", b"commit", b"durable"]:
             return True

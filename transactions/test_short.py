@@ -8,6 +8,9 @@ import unittest
 import batches
 import crash
 import sql_crash
+from test_index_insert import build_insert, INSERT_PAGES, PAGE
+from test_index_reuse import journal
+from test_update import batches_copy, typed
 
 
 class ShortWrites(unittest.TestCase):
@@ -24,9 +27,13 @@ class ShortWrites(unittest.TestCase):
         if mode == "recover":
             crash.stop_at(folder, "synced")
             events = crash.UNDO
+        prior = self.limit_after(folder, events, pause, limit, message, mode, advances=advances)
+        return folder, prior
+
+    def limit_after(self, folder, events, pause, limit, message, mode, *args, advances=b""):
         # Inherit CPython's ignored SIGXFSZ so the child sees the EFBIG result.
         # Lower the limit for this child only after setup and previous writes.
-        with crash.child(folder, mode, restore_signals=False) as p:
+        with crash.child(folder, mode, *args, restore_signals=False) as p:
             for event in events:
                 crash.step(p, event)
                 if event == pause:
@@ -36,11 +43,11 @@ class ShortWrites(unittest.TestCase):
                 self.fail(f"missing checkpoint {pause}")
             prior = (folder / "transfer.db").read_bytes()
             resource.prlimit(p.pid, resource.RLIMIT_FSIZE, (limit, limit))
-            out, err = p.communicate(b"+" * 12, timeout=10)
+            out, err = p.communicate(b"+" * 32, timeout=10)
             self.assertEqual(p.returncode, 1)
             self.assertEqual(out, advances)
             self.assertIn(message, err)
-        return folder, prior
+        return prior
 
     def test_partial_draft(self):
         for size in (0, 2, 7, 8, 11, 12, 13, 14, 15, 16, 27, 4096, 8200, 16407):
@@ -97,22 +104,49 @@ class ShortWrites(unittest.TestCase):
                         limit = (page - 1) * 4096 + length
                         folder = base / str(limit)
                         folder.mkdir()
-                        with crash.child(folder, "rollback", *args, restore_signals=False) as p:
-                            for event in events:
-                                crash.step(p, event)
-                                if event == f"{target}-{page - 1}":
-                                    break
-                                crash.resume(p)
-                            else:
-                                self.fail("missing resize checkpoint")
-                            resource.prlimit(p.pid, resource.RLIMIT_FSIZE, (limit, limit))
-                            out, err = p.communicate(b"+" * 32, timeout=10)
-                            self.assertEqual(p.returncode, 1)
-                            self.assertEqual(out, b"")
-                            self.assertIn(b"cannot write page" if grow else b"cannot restore", err)
+                        message = b"cannot write page" if grow else b"cannot restore"
+                        self.limit_after(folder, events, f"{target}-{page - 1}", limit, message, "rollback", *args)
                         self.assertEqual((folder / "transfer.db").stat().st_size, limit)
                         self.assertTrue((folder / "transfer.db-journal").exists())
                         self.assertEqual(batches.restored(folder, args, rows), original)
+
+    def test_partial_root_split(self):
+        # Stop within either appended child, or within the only append
+        # after reusing a trunk. The journal saves existing pages only.
+        for free in (0, 1):
+            base = self.root / str(free)
+            base.mkdir()
+            original = base / "transfer.db"
+            args = ["insert", build_insert(original, free)]
+            before = original.read_bytes()
+            expected = typed(original, ("tasks",))
+            saved = tuple(n for n in INSERT_PAGES if n*PAGE <= len(before))
+            clean = batches_copy(base, "clean")
+            events = batches.complete(clean, "commit", args)
+            after = (clean / "transfer.db").read_bytes()
+            for page in range(6+free, 8):
+                start = (page-1)*PAGE
+                pause = f"write-{page-1}"
+                for length in (1, 2048, 4095):
+                    with self.subTest(free=free, page=page, length=length):
+                        limit = start + length
+                        folder = batches_copy(base, str(limit))
+                        prior = self.limit_after(folder, events, pause, limit, b"cannot write page", "commit", *args)
+                        self.assertEqual(prior, after[:start])
+                        path = folder / "transfer.db"
+                        log = folder / "transfer.db-journal"
+                        image, records = path.read_bytes(), log.read_bytes()
+                        self.assertEqual(image, after[:limit])
+                        # The offline reader requires whole pages. Replay a
+                        # copy without the torn tail. SQLite gets the real pair.
+                        replay = crash.replay(crash.journal_frame(image, records))
+                        self.assertEqual(replay.returncode, 1)
+                        self.assertIn(b"partial SQLite database page", replay.stderr)
+                        self.assertEqual(replay.stdout, b"")
+                        journal(self, records, image[:start], before, pause, saved)
+                        self.assertEqual(typed(path, ("tasks",)), expected)  # includes integrity_check
+                        self.assertEqual(path.read_bytes(), before)
+                        self.assertFalse(log.exists())
 
     def test_interrupted_queue_leaf_restore(self):
         queue = sql_crash.InterruptedQueue(self.root)

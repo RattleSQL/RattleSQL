@@ -467,18 +467,22 @@ impl Place {
         &self.page.bytes[offset..offset + self.len]
     }
 
+    pub fn cells(&self) -> Check<Vec<Vec<u8>>> { self.page.leaf_cells() }
+}
+
+impl TablePage {
     // Return exact cell spans in key order. Keep an overflow neighbor's
     // four-byte link in its cell without reading or moving the linked page.
-    pub fn cells(&self) -> Check<Vec<Vec<u8>>> {
-        let p = &self.page.bytes;
-        if self.page.slots != 8 { return Err("cannot repack the schema page"); }
+    fn leaf_cells(&self) -> Check<Vec<Vec<u8>>> {
+        let p = &self.bytes;
+        if self.slots != 8 { return Err("cannot repack the schema page"); }
         let top = be16(p, 5) as usize;
-        if top < 8 + 2 * self.page.cells || top > p.len() { return Err("invalid leaf content area"); }
+        if top < 8 + 2 * self.cells || top > p.len() { return Err("invalid leaf content area"); }
         let mut used = vec![false; p.len()];
         let mut cells = Vec::new();
         let mut previous = None;
-        for i in 0..self.page.cells {
-            let cell = cell_at(p, 8, self.page.cells, i)?;
+        for i in 0..self.cells {
+            let cell = cell_at(p, 8, self.cells, i)?;
             let mut pos = 0;
             let len = varint(cell, &mut pos)? as usize;
             let id = varint(cell, &mut pos)? as i64;
@@ -494,6 +498,25 @@ impl Place {
         check_space(p, &mut used, top)?;
         Ok(cells)
     }
+}
+
+// A new key belongs to the first child whose upper bound includes it.
+// Keep the interior bounds and the leaf number when the new cell fits.
+pub(crate) fn insert_cell(db: &Snapshot, root: u32, id: i64, cell: Vec<u8>)
+                          -> Check<(usize, Vec<Vec<u8>>)> {
+    let mut n = root;
+    for _ in 0..33 {
+        let page = TablePage::parse(db.page(n)?, n)?;
+        let i = lower_bound(&page.bytes, page.slots, page.cells, page.inner, id)?;
+        if page.inner {
+            n = page.child(i)?;
+            continue;
+        }
+        let mut cells = page.leaf_cells()?;
+        cells.insert(i, cell);
+        return Ok(((n as usize - 1) * db.header.size, cells));
+    }
+    Err("table too deep")
 }
 
 // Descend to a rowid and walk its record header to a physical slot. Only a

@@ -102,7 +102,8 @@ fn run() -> Check<()> {
         checkpoint(&format!("receipt {} {}", receipt::sum(&plan.before)?, receipt::sum(&plan.after)?))?;
         return persist(&dir, &db, &plan, mode == "rollback");
     }
-    if (args.len() == 4 || args.len() == 5) && args[2] == "update" && (mode == "commit" || mode == "rollback") {
+    if (args.len() == 4 || args.len() == 5) && (args[2] == "update" || args[2] == "insert")
+        && (mode == "commit" || mode == "rollback") {
         let dir = File::open(".").map_err(|_| "cannot open directory")?;
         let (db, _) = recovery::open(DB, true, 16384 * PAGE)?;
         let version = if args.len() == 5 {
@@ -126,7 +127,7 @@ fn run() -> Check<()> {
         let actual = recovery::read_database(&db, 16384 * PAGE)?;
         if actual.len() < PAGE || journal::word(&actual, 24) != version { return Err("change counter changed"); }
         let sql = &args[args.len() - 1];
-        let Some(plan) = update::plan(&actual, sql)? else { return checkpoint("unchanged"); };
+        let Some(plan) = update::plan(&actual, sql, args[2] == "insert")? else { return checkpoint("unchanged"); };
         checkpoint("locked")?;
         return persist(&dir, &db, &plan, mode == "rollback");
     }

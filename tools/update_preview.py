@@ -55,11 +55,14 @@ def verify(folder, archive, files):
         env.pop(key, None)
     subprocess.run([sys.executable, "-B", "-S", "transactions/update_demo.py"], cwd=app, env=env,
                    check=True, timeout=180)
-    example = (app / "README.md").read_text().split("```python\n")[1].split("```")[0]
-    output = subprocess.check_output([sys.executable, "-B", "-S", "-c", example], cwd=app, text=True,
-                                     env=dict(env, TMPDIR=str(folder)), timeout=30)
-    if output.splitlines()[-1:] != ["[(3, 1), (3, 2), (3, 3)]"]:
-        raise ValueError("the queue in the README changed")
+    examples = (app / "README.md").read_text().split("```python\n")[1:]
+    results = ("[(3, 1), (3, 2), (3, 3)]", "28672 28672 [(186,)]")
+    for example, expected_line in zip(examples, results, strict=True):
+        code = example.split("```")[0]
+        output = subprocess.check_output([sys.executable, "-B", "-S", "-c", code], cwd=app, text=True,
+                                         env=dict(env, TMPDIR=str(folder)), timeout=30)
+        if output.splitlines()[-1:] != [expected_line]:
+            raise ValueError("the queue in the README changed")
     subprocess.run(["sha256sum", "--quiet", "-c", "SHA256SUMS"], cwd=app, check=True)
 
 

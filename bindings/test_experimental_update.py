@@ -11,6 +11,7 @@ import batches
 import experimental
 import sequence
 import test_index_cross
+import test_index_insert
 import test_singleton
 import rattlesql
 from update_demo import BACK, MOVE, READS, build, build_queue, check, counter
@@ -134,6 +135,39 @@ class ExperimentalUpdate(unittest.TestCase):
             db.commit()
         check(self.path, self.reference, reads)
 
+    def test_insert_and_split(self):
+        self.path.unlink()
+        sql = test_index_insert.build_insert(self.path, free=1, direction="DESC")
+        self.old = self.path.read_bytes()
+        self.reference.write_bytes(self.old)
+        self.token = counter(self.path)
+        reads = [("SELECT id,priority FROM tasks WHERE id=?", (test_index_insert.BASE+185,)),
+                 ('SELECT priority,id FROM tasks INDEXED BY "by priority" WHERE priority=? ORDER BY priority,id',
+                  (test_index_insert.BASE-91,)),
+                 ("SELECT id,priority FROM tasks NOT INDEXED ORDER BY id", ())]
+        self.check_stops(14, sql, reads, operation="insert")
+        self.path.write_bytes(self.old)
+        with self.assertRaises(experimental.Refused):
+            experimental.insert(self.path, sql, expected_counter=self.token)
+        with self.assertRaises(experimental.Refused):
+            self.change(sql)
+        with closing(rattlesql.connect(self.path)) as db:
+            with self.assertRaises(rattlesql.OperationalError):
+                db.execute(sql)
+        self.assertEqual(self.path.read_bytes(), self.old)
+        self.assertTrue(experimental.insert(self.path, sql, expected_counter=self.token, experimental=True))
+        with closing(sqlite3.connect(self.reference)) as db:
+            db.execute(sql)
+            db.commit()
+        check(self.path, self.reference, reads)
+        after = self.path.read_bytes()
+        with self.assertRaises(experimental.Stale):
+            experimental.insert(self.path, sql, expected_counter=self.token, experimental=True)
+        with self.assertRaisesRegex(experimental.Refused, "duplicate rowid"):
+            experimental.insert(self.path, sql, expected_counter=self.token+1, experimental=True)
+        self.assertEqual(self.path.read_bytes(), after)
+        self.assertFalse(self.log.exists())
+
     def test_split(self):
         self.check_window(1700)
 
@@ -179,9 +213,9 @@ class ExperimentalUpdate(unittest.TestCase):
             self.assertFalse(self.change(sql))
             self.assertFalse(self.log.exists())
 
-    def check_stops(self, count, sql=MOVE, reads=READS):
+    def check_stops(self, count, sql=MOVE, reads=READS, operation="update"):
         # The same command, token, schema, reads and parameters as the call.
-        args = ["update", str(self.token), sql]
+        args = [operation, str(self.token), sql]
         folder = self.path.parent
         steps = batches.complete(folder, "commit", args)
         self.assertEqual(len(steps), count)

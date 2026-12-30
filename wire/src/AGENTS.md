@@ -18,7 +18,7 @@ Read the [parent guide](../AGENTS.md) and search for `wire::` in the reader befo
 - `freelist_end` returns the exclusive pointer end on 4 KiB trunks. Reject zero before slicing.
   Read all 1,022 slots but leave the last six unused on insert for SQLite compatibility.
 - `index_append` checks the exact EOF offset in a nonempty 4 KiB image with room for one page.
-  The caller checks page size, freelist and auto-vacuum separately. Run test_update_limit at 64 MiB.
+  Recheck after each append with the updated length and freelist. Run test_last_two_pages at 64 MiB.
 - `parameter_bytes` distinguishes an empty value at the buffer end from a bad range. Keep the exact
   contents in its contract. Returning the same number of bytes from the wrong offset must fail
   `parameter_bytes.selected` in `make mutation`. Foreign memory validity remains a caller duty.

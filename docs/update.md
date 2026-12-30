@@ -1,4 +1,4 @@
-# Move a job in a SQLite queue
+# Add or move a job in a SQLite queue
 
 **Experimental write support for throwaway files only.** The CLI, SDK and
 Python wheel are read-only. The update preview adds a separate writer process.
@@ -84,6 +84,53 @@ the outcome. Use a closed, trusted snapshot to get the token.
 Never open and close a second handle while this Python process holds SQLite
 locks. Closing it can release the locks.
 
+## Add a job on main
+
+For this example use the archive built with `make update-preview`
+on main. The v0.3.1 archive only supports UPDATE. Job 186 fills
+the first index past its limit. [Watch page 5 split](https://rattlesql.dev/coverage.html#root-split).
+Drop two temporary tables first to give the writer two free pages.
+The index gains two children and the file stays at 28 KiB.
+
+```python
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+from tempfile import TemporaryDirectory
+
+import rattlesql
+from transactions.experimental import insert
+
+base = 2**60
+with TemporaryDirectory() as folder:
+    path = Path(folder) / "transfer.db"
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("PRAGMA page_size=4096")
+        db.execute("PRAGMA auto_vacuum=NONE")
+        db.execute("CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INTEGER)")
+        db.executemany("INSERT INTO tasks VALUES(?,?)",
+                       ((base+i, base+3*i) for i in range(185)))
+        db.executescript("""
+            CREATE INDEX queue ON tasks(priority);
+            CREATE TABLE a(x); CREATE TABLE b(x);
+            DROP TABLE a; DROP TABLE b;
+        """)
+        db.commit()
+    before = path.read_bytes()
+    insert(path, f"INSERT INTO tasks VALUES({base+185},{base+91})",
+           expected_counter=int.from_bytes(before[24:28], "big"), experimental=True)
+    print(len(before), path.stat().st_size, rattlesql.query(path, "SELECT count(*) FROM tasks"))
+```
+
+Expect `28672 28672 [(186,)]`. The preview accepts one explicit signed
+integer rowid and one integer value in that order, with an optional
+column list in the same order. Use a two-column table with an INTEGER
+PRIMARY KEY and one ordinary BINARY index on the other column, which
+must have integer affinity. Existing keys must be integers. The new
+row must fit its table leaf. Leave auto-vacuum off. Triggers, CHECK,
+REFERENCES, AUTOINCREMENT, additional indexes, unique indexes and
+partial indexes can prevent an insert. A repeated rowid is an error.
+
 ## What can change
 
 Only a private, owner-only directory with an existing, single-link
@@ -94,7 +141,7 @@ sidecars and change counter. The counter detects ordinary intervening commits.
 It cannot establish file identity across calls, protect against replacement
 or authenticate an image.
 
-Set one field by rowid or its INTEGER PRIMARY KEY alias. Use a literal
+For UPDATE, set one field by rowid or its INTEGER PRIMARY KEY alias. Use a literal
 integer of the same encoded width, or text that fits the existing table leaf.
 For an indexed field use one ordinary, non-unique, single-column BINARY
 index, schema format 4, integer affinity and all integer keys. The v0.3.1
@@ -105,16 +152,18 @@ or cross other separators. For a distant move the last key of the
 left child takes its place. A full destination can share entries with
 up to two neighboring leaves. A root entry moving to its full left
 child can also take its replacement from the right child.
-Moving the last key out of a leaf can now merge two leaves or reduce
-the index to its root. [Follow page 14](https://rattlesql.dev/coverage.html#page-reuse)
+Moving the last key out of a leaf can merge two leaves, reduce the
+index to its root or pass the vacancy across as many as five leaves. [Follow page 14](https://rattlesql.dev/coverage.html#page-reuse)
 as one edit frees it and the next puts it back.
 
-A split needs room in the root. With no free pages the writer can append
+Splitting a child needs room in the root. With no free pages the writer can append
 one 4,096-byte leaf within the 64 MiB limit. Otherwise it can
 [reuse a free page](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#reusing-a-free-page).
 Allocation and release require auto-vacuum off. Before using the freelist the writer
 checks page ownership across all trees, including unrelated indexes and overflow.
-Table splits, root splits and deeper indexes remain outside the preview.
+On INSERT a full single-page index can [grow two children](https://rattlesql.dev/coverage.html#root-split)
+by reusing or appending pages. Table splits and indexes deeper than
+two levels remain outside the preview.
 SQLite may pack the same rows more tightly.
 
 The writer scans the table to verify the entire index. Constraints,
@@ -125,13 +174,13 @@ the child process arguments. Use synthetic data only.
 ## If the call stops
 
 - `True` means the child reported a durable commit and exited successfully.
-  `False` means the requested value was already there.
+  Only UPDATE can return `False`, when the value was already there.
 - `Busy` and `Stale` are subclasses of `Refused`. This attempt made no
   database or journal changes. Let a live transaction finish. Reopen a
   closed snapshot and decide again before trying another edit.
 - `OutcomeUnknown` means the reply cannot tell you whether the change stuck.
   Preserve the database and any journal together. Open with SQLite, check
-  the rows and run `PRAGMA integrity_check`. Never blindly replay the update.
+  the rows and run `PRAGMA integrity_check`. Never blindly replay the edit.
   A reader may leave a cold journal in place. Use a SQLite backup to inspect
   a clean copy. The SDK refuses a path with a sidecar.
 

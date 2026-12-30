@@ -66,9 +66,13 @@ def journal(case, log, image, before, cut, pages):
 
 def check_cuts(case, label, args, before, after, original, updated, pages, scans):
     writes = {f"write-{n}": slice((n-1)*PAGE, n*PAGE) for n in pages}
-    restores = {f"undo-{n}": slice((n-1)*PAGE, n*PAGE) for n in pages}
+    saved = tuple(n for n in pages if n*PAGE <= len(before))
+    restores = {f"undo-{n}": slice((n-1)*PAGE, n*PAGE) for n in saved}
     common = ["ready", "locked", "draft", "records", "published", "armed", *writes, "synced"]
-    undo = ["recover-locked", "verified", *restores, "undo-synced", "undo-delete", "recovered"]
+    undo = ["recover-locked", "verified", *restores]
+    if len(after) > len(before):
+        undo.append("undo-size")
+    undo.extend(["undo-synced", "undo-delete", "recovered"])
     for mode, suffix, changes in (("commit", ["commit", "durable"], writes), ("rollback", undo, restores)):
         folder = update.batches_copy(case.root, label + "-clean-" + mode)
         db = folder / "transfer.db"
@@ -86,6 +90,8 @@ def check_cuts(case, label, args, before, after, original, updated, pages, scans
                 if cut in changes:
                     page = changes[cut]
                     image[page] = target[page]
+                if cut == "undo-size":
+                    del image[len(before):]
                 folder = update.batches_copy(case.root, label + "-" + cut)
                 batches.interrupt(folder, mode, args, steps, cut)
                 db, log = folder / "transfer.db", folder / "transfer.db-journal"
@@ -93,7 +99,7 @@ def check_cuts(case, label, args, before, after, original, updated, pages, scans
                 if cut in ("ready", "locked", "commit", "durable", "undo-delete", "recovered"):
                     case.assertFalse(log.exists())
                 else:
-                    journal(case, log.read_bytes(), image, before, cut, pages)
+                    journal(case, log.read_bytes(), image, before, cut, saved)
                 committed = cut in ("commit", "durable")
                 case.assertEqual(scans(db), updated if committed else original)
                 case.assertEqual(db.read_bytes(), after if committed else before)

@@ -25,8 +25,9 @@ database path. Keep it out of the CLI and bindings. It runs in a private tempora
   edits byte for byte with SQLite. For index moves check both scans, integrity and untouched pages. Journal
   changed old pages only. Check growth with wire::index_append. On reuse save the full preimage of every
   changed trunk and leaf, even for pages cleared in the same edit. Verify offsets and counts in faults.py.
-  Keep test_singleton.py, test_index_cross.py and the Python stop budget in sync. Compare each recovered
-  file with the original or the exact clean commit.
+  For INSERT apply freelist changes first. Validate both rebuilt trees and the new row before journaling.
+  Repeating the statement is an error. Test mixed growth in test_index_insert.py and keep the Python
+  stop budget in sync with test_singleton.py.
 - The [shared reader](shared.rt) must acquire the pending byte before the shared range and
   release only the pending byte before reading. Check sidecars under lock, never recover.
   Both reads use the one read-only descriptor. Keep this mode out of the CLI and drivers.
