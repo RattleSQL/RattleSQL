@@ -26,8 +26,11 @@ Test new syntax beyond those cases with small fixtures. Retain the [91 corpus ch
   to reject a missing slot. Run `make update-preview` for the 1,699 and 1,700 job comparison.
 - [Freelist reuse](transactions.md#reusing-a-free-page) covers 62 commit and 46 rollback stops.
   Test four consecutive splits. Require freelist_end.bounded to reject a 1,023rd pointer in `make mutation`.
-- [Merges and root collapse](transactions.md#when-a-page-comes-back) cover 239 commit and 175 rollback stops.
-  Check site/reuse.json with test_merge_and_split and the 17 acknowledgements with `make bindings-test`.
+- [Merges](transactions.md#when-a-page-comes-back) and [rotations](transactions.md#rotating-five-leaves)
+  cover 322 commit and 238 rollback stops. Keep site/reuse.json and 17 acknowledgements in sync.
+  Run test_chain_parent for the last byte of the root and `make mutation` for index_rotation.child.
+- [Indexed INSERT](transactions.md#adding-job-186) covers 114 commit and 80 rollback stops.
+  Check site/root.json with test_insert_replay, both ends of the size limit and `make update-preview`.
 - [Six edits](transactions.md#six-edits-with-free-pages-or-empty-leaves) compare checked writers with
   `transactions/compare_updates.py --reuse`. Keep the same input, inode, both scans and per-edit page counts.
 - [Ownership](transactions.md#accounting-for-every-page) covers 16 commit and 12 rollback stops.
@@ -39,7 +42,7 @@ Test new syntax beyond those cases with small fixtures. Retain the [91 corpus ch
 - `make counterexample` checks the [standalone decoder](../examples/varint/README.md) and
   replays both errors in the full reader. Use `make varint-case` to check only the small package.
 - `make fault-test disk-proof` checks [page coverage and call order](transactions.md#any-commit-any-power-cut).
-  Match Linux call traces, including the [582 indexed update faults](transactions.md#failed-system-calls).
+  Match Linux call traces, including the [644 UPDATE and 148 INSERT faults](transactions.md#failed-system-calls).
 - `make crash-test crash-verify` replays [24 SQLite journals](transactions.md#replay-a-captured-journal)
   over stdin. Compare restored bytes, integrity and typed reads. Require empty output on malformed input.
 
@@ -63,6 +66,8 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   exercises both types. `make bindings-node` checks foreign `Uint8Array` snapshots and BLOB slices in both APIs.
 - [Python shadow mode](../bindings/README.md#shadow-mode) compares typed rows on private copies.
   Run `make bindings-test bindings-wheel` for live WAL, rollback, cursor failures and value-free reports.
+- [Django dates](applications.md#next-and-previous-articles) use BINARY scans for nonnumeric text.
+  Check both OR arms in test_django_get_next_previous_by and complete numbers in test_numeric_affinity_text.
 - Run `make application-shadow` before each release. Compare [three upstream suites](applications.md) with
   ordinary sqlite3. Rank native refusals separately from Python functions and investigate every difference.
 - [Node.js and TypeScript](../bindings/node/README.md) use synchronous callbacks. Keep V8 on the Node thread.
@@ -80,7 +85,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
 The [fresh writer](../writer/README.md#create-a-unique-index) builds ordinary and unique indexes with user-chosen names.
 At 4,096 full-width keys both readers agree before and after SQLite deletes and reuses a promoted rank.
 [SQL recovery](transactions.md#when-the-index-outgrows-its-root) matches across 47 process stops.
-[Power model](transactions.md#power-loss-model) checks 6,802 cases, including 5,904 for indexed UPDATEs.
+[Power model](transactions.md#power-loss-model) checks 9,546 cases, including 7,968 indexed UPDATEs and 680 INSERTs.
 [Fresh typed batches](transactions.md#indexed-batches) match both SQL images and all 520 resize cases.
 [Supplied rows](transactions.md#reusing-a-database) also cross both boundaries on one disposable inode.
 [Receipt recovery](transactions.md#restart-without-the-original-rows) checks 90 stops and the 520 cases.

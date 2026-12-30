@@ -5,7 +5,7 @@ Applications should be able to switch engines through a stable API and idiomatic
 The long-term test is a round trip. Write a transaction in either engine, reopen it in the other, compare
 the results, then repeat with a crash at every persistence boundary. Prove the invariants behind those tests.
 
-**Where we can lead.** An application can now update one indexed row in a throwaway SQLite file.
+**Where we can lead.** An application can now insert or update one indexed row in a throwaway SQLite file.
 The [proof](docs/transactions.md#any-commit-any-power-cut) covers the order of persistence calls on a disk model.
 Keep that order as edits touch more pages. Compare the file and the rows after every interrupted commit.
 
@@ -16,7 +16,7 @@ what it refused or got wrong. Users risk nothing, and "drop-in" becomes a number
 
 ## Now
 
-**M25 is active.** Move a priority across five leaves without consuming a free page.
+**M29 is active.** Insert a job when its table leaf and the index root are both full.
 Spend roughly 70% on that write path, 20% on proofs and [the Rattle Foundation](docs/foundation.md) and 10% on
 wrong answers. Add SQL syntax only when an application, an issue or the shadow list needs it, and name which.
 [v0.3.1](docs/release.md) keeps the CLI and SDK read-only. Use the separate [update preview](docs/update.md)
@@ -24,25 +24,24 @@ only on disposable files. Leave recovery to SQLite. Only canonical items batches
 Keep the writer out of the Python wheel. Before each release repeat `make application-shadow` and follow
 the [staging guide](CONTRIBUTING.md#stage-a-linux-release). The owner publishes the stable GitHub release.
 
-**Next action.** In transactions/test_singleton.py, start with build_eight. In that 745-job file
-SQLite keeps both free pages. RattleSQL consumes page 16. Before splitting, move the vacant slot
-across the four full leaves. In src/update.rt look for a chain of legal separator replacements
-using the original child links. Compare Turso's balance_non_root, keeping the byte checks for the
-parent and each leaf. Try both directions and an outside donor. Preserve a separate eight-write
-fixture where the index really must split. Run `make crash-test power-test fault-test update-preview`.
+**Next action.** In transactions/test_index_insert.py turn the refusal in test_full_table_leaf
+into a commit. The 23-byte cell needs six more bytes on page 3. SQLite redistributes the two
+table leaves to 93 rows each and reuses pages 6 and 7 for the index. In src/tree.rt and src/update.rt,
+adapt Turso's balance_non_root for table leaves. Keep the left maximum in the table when copying
+its rowid into the parent. Check the parent's final byte cost and journal every changed page.
+Test both directions and a longer divider. Run `make crash-test power-test fault-test update-preview`.
 
 **Queue.** When the next action is done, move the top item up and make it concrete. Split anything too big for
 one run. Add a discovery where it belongs in the order. Skip an item only if it is blocked, and say by what.
 
-1. Check the chain's page budgets in wire/src/lib.rt. Test a one-byte miss with `make mutation`.
-   Require both free pages after the repair in `transactions/compare_updates.py --reuse` as well as both scans.
-2. Reduce Django's [two leading shapes](docs/applications.md#most-frequent-native-refusals), seven lower-bound
-   and six upper-bound reads. Test the tied key and OR arms separately with both sort directions and LIMIT.
-   Use the pinned Django tests to identify the actual refusals. Rerun `make application-shadow`.
-3. Split a full index root while keeping its page number. Allocate both children from the same snapshot.
-   Exercise a trunk with one leaf, then one free page plus an append. Check the journal and original length.
-4. Use that root split for an indexed INSERT into a table with a free slot. Check unique and partial index
-   refusals before the first write. Alternate writers on one inode and compare every row after each commit.
+1. Split a full table leaf when its neighbor has no room. Share the allocator with the index and
+   preserve the original file length for undo. Check a mixed reuse and append at the 64 MiB limit.
+2. Identify Django's [most frequent native refusals](docs/applications.md#most-frequent-native-refusals)
+   with NOT EXISTS in the pinned tests. Check NULL, duplicates and LIMIT. Rerun `make application-shadow`.
+3. Delete one row from the same indexed queue. Start with nonempty leaves, then repair an emptied child.
+   Keep both scans and the ownership check after every interruption and alternate writers on one inode.
+4. Grow a two-level index when another divider would overflow the root. Start with the one-byte miss
+   in test_chain_parent. Bound the write count and compare SQLite recovery with the model.
 
 ## SQLite replacement gates
 
@@ -139,7 +138,11 @@ Keep the [checks that already pass](docs/checks.md) green. No SQLite fallback in
 - [x] M22. [Reuse freelist leaves and trunks](docs/transactions.md#reusing-a-free-page) over consecutive splits.
 - [x] M23. [Merge leaves and collapse an index](docs/transactions.md#when-a-page-comes-back) during UPDATE.
 - [x] M24. [Check ownership](docs/transactions.md#accounting-for-every-page) across unrelated trees and overflow.
-- [ ] M25. Redistribute across a longer run of leaves before allocating another page.
+- [x] M25. [Rotate across five leaves](docs/transactions.md#rotating-five-leaves) without consuming a free page.
+- [x] M26. [Read adjacent Django articles](docs/applications.md#next-and-previous-articles) with tied dates.
+- [x] M27. [Grow an index root](docs/transactions.md#adding-job-186) with zero, one or two free pages.
+- [x] M28. [Insert one indexed job](docs/update.md#add-a-job-on-main) through the opt-in Python preview.
+- [ ] M29. Redistribute table leaves during an indexed INSERT.
 
 ## How to iterate
 

@@ -252,8 +252,20 @@ class IndexedInsert(update.UpdateCase):
 
     def test_full_table_leaf(self):
         build_insert(self.path)
-        # The first table leaf is full even though the last one is not.
-        self.refuse(statement(BASE-1, BASE), "split the leaf")
+        # Page 3 has 17 free bytes. This row needs 23 including its slot.
+        # SQLite balances the two table leaves and grows the index root
+        # in one edit. Keep the successful comparison next to our refusal.
+        before = self.path.read_bytes()
+        self.assertEqual(unpack_from(">HHH", before, 2*PAGE+1), (0, 177, 8+177*2+17))
+        self.assertEqual(unpack_from(">H", before, 3*PAGE+3), (8,))
+        full = statement(BASE-1, BASE)
+        expected = self.sqlite_does(full)
+        self.assertEqual(len(expected), len(before))
+        self.assertEqual(unpack_from(">II", expected, 32), (0, 0))
+        self.assertEqual(unpack_from(">B2xH", expected, 4*PAGE), (2, 1))
+        for i in (2, 3):
+            self.assertEqual(unpack_from(">B2xH", expected, i*PAGE), (13, 93))
+        self.refuse(full, "split the leaf")
         # Deleting an interior row gives the table and the index exactly
         # one reusable slot each, without freeing a whole page.
         with closing(sqlite3.connect(self.path)) as db:
