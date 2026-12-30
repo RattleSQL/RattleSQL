@@ -1,7 +1,7 @@
 """Report every feasible winner of an Optuna study on a private, closed backup."""
 import argparse
 import json
-from math import isnan
+from math import isfinite, isnan
 from pathlib import Path
 
 
@@ -55,7 +55,7 @@ def winners(study):
     # best_trial omits a final tie-breaker. Compare every completed trial
     # before printing any settings. Never silently drop an equally good run.
     if len(study.directions) != 1:
-        raise ValueError("this report requires one objective")
+        raise ValueError("this report requires one objective, use --pareto for two")
     completed = study.get_trials(deepcopy=False, states=(optuna.trial.TrialState.COMPLETE,))
     feasible = feasible_trials(completed)
     best = study.best_trial
@@ -67,6 +67,51 @@ def winners(study):
     if not any(trial.number == best.number and trial.params == best.params for trial in tied):
         raise ValueError("trial listing and best_trial disagree")
     return tied
+
+
+def pareto(study):
+    """Return all feasible, nondominated trials in a two-objective study."""
+    import optuna
+
+    directions = [d.name.lower() for d in study.directions]
+    if len(directions) != 2 or any(d not in ("maximize", "minimize") for d in directions):
+        raise ValueError("--pareto requires exactly two objectives")
+    completed = study.get_trials(deepcopy=False, states=(optuna.trial.TrialState.COMPLETE,))
+    feasible = feasible_trials(completed)
+    if not feasible:
+        raise ValueError("No feasible trials are completed yet.")
+
+    # Orient both objectives toward lower scores. Sorting by the pair puts
+    # every possible dominator before its target. A new frontier point must
+    # beat the best second score, or tie both coordinates of that point.
+    points = []
+    for trial in feasible:
+        values = trial.values
+        if values is None or len(values) != 2 or not all(type(v) in (int, float) and isfinite(v) for v in values):
+            raise ValueError("JSON requires finite numbers for both objectives")
+        pair = tuple(-v if d == "maximize" else v for d, v in zip(directions, values))
+        points.append((pair, trial.number))
+    expected = []
+    best = None
+    points.sort()
+    for pair, number in points:
+        if best is None or pair[1] < best[1] or pair == best:
+            expected.append(number)
+            best = pair
+
+    selected = sorted(study.best_trials, key=lambda t: t.number)
+    if [t.number for t in selected] != sorted(expected):
+        raise ValueError("trial listing and best_trials disagree")
+    for trial in selected:
+        metadata = (*trial.params.values(), *trial.constraints.values())
+        if any(type(v) is float and not isfinite(v) for v in metadata):
+            raise ValueError("JSON requires finite numbers for parameters and constraints")
+    return {
+        "study": study.study_name,
+        "directions": directions,
+        "frontier": [dict(number=t.number, values=t.values, params=t.params, constraints=t.constraints)
+                     for t in selected],
+    }
 
 
 def report(study, selected):
@@ -84,8 +129,11 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--study", help="exact name, required if the backup contains several studies")
     mode.add_argument("--list", action="store_true", help="list the study names as a JSON array")
+    parser.add_argument("--pareto", action="store_true", help="export the two-objective Pareto frontier as JSON")
     parser.add_argument("--json", action="store_true", help="export the winning settings, scores and constraints")
     args = parser.parse_args()
+    if args.pareto and args.list:
+        parser.error("--pareto cannot be used with --list")
     path = str(args.backup.absolute())
     if any(c in path for c in "?{}"):
         parser.error("use a backup path without URL options or Optuna template braces")
@@ -101,18 +149,22 @@ def main():
             print(json.dumps(sorted(optuna.study.get_all_study_names(storage=url))))
             return
         study = load(url, args.study)
-        selected = winners(study)
+        if args.pareto:
+            result = pareto(study)
+        else:
+            selected = winners(study)
     except ValueError as error:
         parser.error(str(error))
     except (SQLAlchemyError, optuna.exceptions.StorageInternalError, OSError):
         parser.error("cannot read this backup, check the schema and use a closed copy without sidecars")
-    if args.json:
+    if args.pareto or args.json:
         # Build the entire document before writing. Never emit partial
         # settings or nonstandard JSON constants for infinite scores.
         try:
-            document = json.dumps(report(study, selected), allow_nan=False)
+            document = json.dumps(result if args.pareto else report(study, selected), allow_nan=False)
         except ValueError:
-            parser.error("JSON requires finite numbers, omit --json for the text report")
+            hint = "" if args.pareto else ", omit --json for the text report"
+            parser.error("JSON requires finite numbers" + hint)
         print(document)
     else:
         for trial in selected:
