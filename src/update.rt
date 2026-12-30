@@ -193,6 +193,41 @@ impl IndexPlan<'_> {
         Ok(cells)
     }
 
+    fn without_key(&self, leaf: &Leaf, remove: usize) -> Check<Vec<Vec<u8>>> {
+        let mut keys = self.keys[leaf.start..leaf.end].to_vec();
+        keys.remove(remove - leaf.start);
+        encode(&keys, self.entry)
+    }
+
+    fn delete(&self, remove: usize, root_leaf: Pack) -> Check<Changes> {
+        if let Some(leaf) = self.leaves.iter().find(|l| l.start <= remove && remove < l.end) {
+            let cells = self.without_key(leaf, remove)?;
+            if cells.is_empty() && leaf.page != self.root { return Err("DELETE would empty an index child"); }
+            let pack = if leaf.page == self.root { root_leaf } else { self.pack };
+            return Ok(vec![(offset(leaf.page), pack(&cells, None)?)]);
+        }
+        // Adapt Turso InteriorNodeReplacement (MIT, see third_party/turso).
+        // Keep the original child link and promote the predecessor. Try
+        // the successor if this empties the donor or overfills the root.
+        let j = self.leaves.iter().position(|l| l.end == remove).ok_or("missing index divider")?;
+        let mut parent = self.parent()?;
+        let last = self.leaves[parent.len()].page;
+        for (child, at) in [(j, remove-1), (j+1, remove+1)] {
+            let donor = &self.leaves[child];
+            let cells = self.without_key(donor, at)?;
+            if cells.is_empty() { continue; }
+            let key = self.keys[at];
+            let mut cell = self.leaves[j].page.to_be_bytes().to_vec();
+            cell.extend_from_slice(&(self.entry)(key.0, key.1)?);
+            parent[j] = cell;
+            if wire::index_rotation(cost(&cells), cost(&parent)) {
+                return Ok(vec![(offset(self.root), (self.pack)(&parent, Some(last))?),
+                               (offset(donor.page), (self.pack)(&cells, None)?)]);
+            }
+        }
+        Err("DELETE needs an index rebalance")
+    }
+
     // Collect consecutive children and the intervening records in
     // index order. Child pointers belong to parent slots, not leaf records.
     fn balance(&self, j: usize, count: usize, remove: usize, new: Key) -> Check<Option<Changes>> {
@@ -823,7 +858,8 @@ impl Database {
     // Reject every other schema object, including tables that could
     // reference this one. The exact table declaration excludes outgoing
     // references, generated fields and constraints with side effects.
-    pub fn delete(&self, query: &str, entry: Entry, pack: Pack, verify: bool) -> Check<Option<Patch>> {
+    pub fn delete(&self, query: &str, entry: Entry, pack: Pack, root_leaf: Pack,
+                  verify: bool) -> Check<Option<Patch>> {
         let bad = "DELETE requires one integer pair table and one ordinary index";
         let mut t = Tokens { rest: query };
         t.expect("delete")?;
@@ -861,25 +897,24 @@ impl Database {
         let id = integer(&mut t)?;
         t.end()?;
         let index = dependents(&self.schema, &table, &col)?.ok_or(bad)?;
-        let (mut cells, row) = tree::integer_leaf(&self.db, root, id)?;
-        let CheckedIndex { leaves, mut keys, dividers, .. } = checked_index(self, root, 1, index, entry)?;
-        if !dividers.is_empty() { return Err("DELETE requires an index root leaf"); }
+        let target = tree::delete_leaf(&self.db, root, id)?;
+        let CheckedIndex { leaves, keys, dividers, .. } = checked_index(self, root, 1, index, entry)?;
         let plan = IndexPlan { root: index.0, descending: index.1, leaves: &leaves, keys: &keys,
                                dividers: &dividers, entry, pack };
         plan.ownership(self, &plan.header(self)?)?;
-        if keys.len() != cells.len() { return Err(bad); }
         let item = keys.iter().position(|k| k.1 == id);
         if verify {
-            if row.is_some() || item.is_some() { return Err("the deleted row still exists"); }
+            if target.is_some() || item.is_some() { return Err("the deleted row still exists"); }
             return Ok(None);
         }
         // Adapt Turso drop_cell (MIT, see third_party/turso/README.md).
-        // Remove by signed rowid in each ordering. Packing both leaves
-        // from scratch also discards the original gaps and freeblocks.
-        cells.remove(row.ok_or("no such row")?);
-        keys.remove(item.ok_or("index disagrees with table")?);
-        let changed = vec![(offset(index.0), pack(&encode(&keys, entry)?, None)?)];
-        Ok(Some(Patch::Leaf(offset(root), cells, changed)))
+        // Remove by signed rowid in each ordering. Repack just the pages
+        // losing or replacing a record. Only a root can become empty.
+        let (page, mut cells, row) = target.ok_or("no such row")?;
+        if page != root && cells.len() == 1 { return Err("DELETE would empty a table child"); }
+        cells.remove(row);
+        let changed = plan.delete(item.ok_or("index disagrees with table")?, root_leaf)?;
+        Ok(Some(Patch::Leaf(offset(page), cells, changed)))
     }
 
     // UPDATE table SET column = value WHERE key = integer

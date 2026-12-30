@@ -45,7 +45,7 @@ def build_refill(path, direction="ASC"):
     return "INSERT INTO tasks VALUES(1,11)"
 
 
-class IndexedDelete(update.UpdateCase):
+class DeleteCase(update.UpdateCase):
     def scans(self, path):
         with closing(sqlite3.connect(path)) as db:
             rows = index.ordered(db, "NOT INDEXED")
@@ -63,6 +63,8 @@ class IndexedDelete(update.UpdateCase):
         self.assertEqual(self.path.read_bytes(), before)
         self.assertFalse(self.log.exists())
 
+
+class IndexedDelete(DeleteCase):
     def test_middle(self):
         for direction in ("ASC", "DESC"):
             with self.subTest(direction=direction):
@@ -219,7 +221,7 @@ class IndexedDelete(update.UpdateCase):
             db.commit()
         data = self.path.read_bytes()
         self.assertEqual((data[4096], data[8192]), (5, 10))
-        self.refuse(reason="table root leaf")
+        self.check_one_split()
 
     def test_index_children(self):
         # Trimming a rowid suffix empties the second table leaf. The two
@@ -231,7 +233,15 @@ class IndexedDelete(update.UpdateCase):
             db.commit()
         data = self.path.read_bytes()
         self.assertEqual((data[4096], data[8192]), (13, 2))
-        self.refuse(reason="index root leaf")
+        self.check_one_split()
+
+    def check_one_split(self):
+        reference = self.root / "control.db"
+        reference.write_bytes(self.sqlite_does(DELETE))
+        steps = batches.complete(self.root, "commit", ["delete", DELETE])
+        self.assertEqual(len(steps), 12)
+        self.assertEqual(self.scans(self.path), self.scans(reference))
+        self.refuse(reason="no such row")
 
     def test_check_both_leaves(self):
         build_delete(self.path)

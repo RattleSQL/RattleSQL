@@ -500,26 +500,73 @@ impl TablePage {
     }
 }
 
-// A DELETE repacks the complete root. Inspect even the unprojected
-// primary key placeholder. Each local record has exactly two tags,
-// NULL for the rowid alias and an integer for the indexed value.
-pub(crate) fn integer_leaf(db: &Snapshot, root: u32, id: i64) -> Check<(Vec<Vec<u8>>, Option<usize>)> {
-    let page = TablePage::parse(db.page(root)?, root)?;
-    if page.inner { return Err("DELETE requires a table root leaf"); }
+// Require a canonical rowid in each leaf and table divider. The ninth
+// byte contributes eight bits and must be needed for this value.
+fn integer_id(cell: &[u8], at: &mut usize) -> Check<i64> {
+    let start = *at;
+    let rowid = varint(cell, at)?;
+    let n = *at - start;
+    if (n == 9 && rowid < 1 << 56) || (n < 9 && n > 1 && cell[start] == 128) {
+        return Err("invalid integer rowid");
+    }
+    Ok(rowid as i64)
+}
+
+// Inspect even the unprojected primary key placeholder. Each local record
+// has two tags, NULL for the rowid alias and an integer for the indexed value.
+fn integer_leaf(page: &TablePage, id: i64) -> Check<(Vec<Vec<u8>>, Option<usize>)> {
     let cells = page.leaf_cells()?;
     let mut found = None;
     for (i, cell) in cells.iter().enumerate() {
         let bad = "expected a local integer pair";
         let mut at = 1; // payload length is 3 to 11 bytes, always a single byte
-        let rowid = varint(cell, &mut at)?;
-        // Reject overlong rowids. The ninth byte contributes eight bits.
-        if (at == 10 && rowid < 1 << 56) || (at < 10 && at > 2 && cell[1] == 128) { return Err(bad); }
+        let rowid = integer_id(cell, &mut at)?;
         let [3, 0, tag, body @ ..] = &cell[at..] else { return Err(bad); };
         if !matches!(*tag, 1..=6 | 8 | 9) || width(*tag as u64)? != body.len()
             || cell[0] as usize != 3 + body.len() { return Err(bad); }
-        if rowid as i64 == id { found = Some(i); }
+        if rowid == id { found = Some(i); }
     }
     Ok((cells, found))
+}
+
+// A table divider is an inclusive upper bound. As in Turso, deleting
+// that row leaves the bound in place. Check both sides of every divider
+// and retain cells only from the leaf containing the requested row.
+pub(crate) fn delete_leaf(db: &Snapshot, root: u32, id: i64)
+                          -> Check<Option<(u32, Vec<Vec<u8>>, usize)>> {
+    let parent = TablePage::parse(db.page(root)?, root)?;
+    if !parent.inner {
+        let (cells, row) = integer_leaf(&parent, id)?;
+        return Ok(row.map(|i| (root, cells, i)));
+    }
+    let p = &parent.bytes;
+    let top = be16(p, 5) as usize;
+    if parent.cells == 0 || top < 12 + 2 * parent.cells || top > p.len() {
+        return Err("invalid table root");
+    }
+    let mut used = vec![false; p.len()];
+    let mut found = None;
+    let mut low = None;
+    for i in 0..=parent.cells {
+        let n = parent.child(i)?;
+        let child = TablePage::parse(db.page(n)?, n)?;
+        if n < 2 || child.inner || child.cells == 0 { return Err("need nonempty table leaves under the root"); }
+        let (cells, row) = integer_leaf(&child, id)?;
+        if let Some(bound) = low {
+            if leaf_id(&cells[0])? <= bound { return Err("invalid table divider"); }
+        }
+        if i < parent.cells {
+            let divider = cell_at(p, 12, parent.cells, i)?;
+            let mut end = 4;
+            let high = integer_id(divider, &mut end)?;
+            claim(&mut used, top, p.len() - divider.len(), end)?;
+            if leaf_id(&cells[cells.len()-1])? > high { return Err("invalid table divider"); }
+            low = Some(high);
+        }
+        if let Some(at) = row { found = Some((n, cells, at)); }
+    }
+    check_space(p, &mut used, top)?;
+    Ok(found)
 }
 
 // A new key belongs to the first child whose upper bound includes it.

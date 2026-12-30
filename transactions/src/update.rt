@@ -21,7 +21,8 @@ pub fn plan(image: &[u8], query: &str, operation: Operation) -> Check<Option<Cha
         match operation {
             Operation::Update => db.update(query, images::put, images::integer_entry, images::packed_index).map(Some),
             Operation::Insert => db.insert(query, images::integer_row, images::integer_entry, images::packed_index, verify),
-            Operation::Delete => db.delete(query, images::integer_entry, images::packed_index_root_leaf, verify),
+            Operation::Delete => db.delete(query, images::integer_entry, images::packed_index,
+                                           images::packed_index_root_leaf, verify),
         }
     };
     let patch = edit(Database::from_image(image.to_vec())?, false)?.ok_or("missing edit")?;
@@ -41,6 +42,8 @@ pub fn plan(image: &[u8], query: &str, operation: Operation) -> Check<Option<Cha
             ((root as usize - 1) * PAGE, images::packed_table_root(&links)?, index)
         }
     };
+    // One table leaf, the database header and each listed index page.
+    let delete_writes = 2 + pages.len();
     // Apply the new freelist head first. One edit can consume the last
     // trunk and append, or append up to four children in successive EOF slots.
     pages.sort_unstable_by_key(|patch| patch.0);
@@ -80,8 +83,9 @@ pub fn plan(image: &[u8], query: &str, operation: Operation) -> Check<Option<Cha
     if operation != Operation::Update {
         if check.is_some() { return Err("unexpected second edit"); }
         let plan = Changes::plan(image.to_vec(), after, false)?;
-        // DELETE changes only the header and two existing root leaves.
-        if operation == Operation::Delete && (plan.writes.len() != 3 || plan.after.len() != image.len()) {
+        // Removing an index divider also rewrites the root. Never resize.
+        if operation == Operation::Delete && (!(3..=4).contains(&delete_writes)
+            || plan.writes.len() != delete_writes || plan.after.len() != image.len()) {
             return Err("invalid DELETE page set");
         }
         return Ok(Some(plan));
