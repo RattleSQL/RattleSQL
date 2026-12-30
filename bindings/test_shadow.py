@@ -44,6 +44,63 @@ class Shadow(unittest.TestCase):
         report[0]["reasons"].clear()
         self.assertEqual(counts(self.db), (0, 1, 0))
 
+    def test_task_redaction_and_exception_cleanup(self):
+        sql = "SELECT v AS private FROM t WHERE v=:secret"
+        with self.assertRaises(sqlite3.OperationalError):
+            with shadow.task() as checkout:
+                with self.assertRaisesRegex(ValueError, "^unknown shadow operation$"):
+                    with checkout.operation("/private/customer-123"):
+                        self.fail("accepted arbitrary label")
+                self.db.execute(sql, {"secret": 9876}).fetchall()
+                with checkout.operation("load"):
+                    self.db.execute("SELECT v FROM missing")
+        # Neither the failed SQLite statement nor reads outside this task count.
+        self.db.execute(sql, {"secret": 123}).fetchall()
+        expected = [dict(operation="other", same=0, different=0, refused=1, reasons={"parameters": 1})]
+        self.assertEqual(json.loads(json.dumps(checkout.report())), expected)
+        self.assertEqual(self.db.shadow_report(), [
+            dict(shape="SELECT ? AS ? FROM ? WHERE ? = ?", python=False,
+                 same=0, different=0, refused=2, reasons={"parameters": 2}),
+        ])
+
+    def test_task_across_connections(self):
+        with shadow.task() as customer, customer.operation("lookup"):
+            with patch.object(shadow.Connection, "serialize", create=True,
+                              side_effect=OSError("/private/path")):
+                with closing(shadow.connect(":memory:")) as second:
+                    for db in (self.db, second):
+                        self.assertEqual(db.execute("SELECT ?", ("secret",)).fetchall(), [("secret",)])
+        self.assertEqual(customer.report(), [
+            dict(operation="lookup", same=0, different=0, refused=2, reasons={"snapshot": 2}),
+        ])
+
+    @unittest.skipUnless(hasattr(sqlite3.Connection, "serialize"), "requires sqlite3.serialize")
+    def test_task_scopes_and_deferred_fetch(self):
+        self.db.create_function("private_rank", 1, lambda v: v)
+        with shadow.task() as best_trial:
+            with best_trial.operation("lookup"):
+                cursor = self.db.execute("SELECT v FROM t")
+            with best_trial.operation("rank"):
+                with shadow.task() as independent, fake([(9,)]):
+                    self.assertEqual(self.db.execute("SELECT v FROM t").fetchall(), [(1,), (2,), (1,)])
+                result = self.db.execute("SELECT private_rank(v) FROM t WHERE v=?", (2,)).fetchall()
+                self.assertEqual(result, [(2,)])
+        self.assertEqual(independent.report(), [
+            dict(operation="other", same=0, different=1, refused=0, reasons={}),
+        ])
+        before = best_trial.report()
+        self.assertEqual(before[0]["reasons"], {"incomplete": 1})
+        before[1]["reasons"].clear()
+        # A fetch outside the original scope resolves the original operation only.
+        with shadow.task() as later:
+            self.assertEqual(cursor.fetchall(), [(1,), (2,), (1,)])
+        self.assertEqual(later.report(), [])
+        self.assertEqual(best_trial.report(), [
+            dict(operation="lookup", same=1, different=0, refused=0, reasons={}),
+            dict(operation="rank", same=0, different=0, refused=1, reasons={"RSQL_SQL": 1}),
+        ])
+        self.assertEqual(counts(self.db), (1, 1, 1))
+
     def test_execute_once_and_no_early_fetch(self):
         calls = []
         def tap(x):

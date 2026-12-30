@@ -1,6 +1,7 @@
 """Opt-in comparison on private copies. The application always talks to sqlite3."""
 from collections import Counter, defaultdict, deque
-from contextlib import closing
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from operator import index
 from pathlib import Path
 import re
@@ -93,6 +94,58 @@ def _typed(row):
     return tuple((type(value), value) for value in row)
 
 
+_operation = ContextVar("rattlesql_shadow_operation", default=None)
+
+
+def _summary(counts):
+    reasons = {k: n for k, n in counts.items() if n and k not in ("same", "different")}
+    return dict(same=counts["same"], refused=sum(reasons.values()),
+                different=counts["different"], reasons=reasons)
+
+
+class _Task:
+    def __init__(self):
+        self._counts = defaultdict(Counter)
+
+    @contextmanager
+    def operation(self, name):
+        """Group reads as setup, lookup, load, rank, aggregate or other."""
+        if type(name) is not str or name not in ("setup", "lookup", "load", "rank", "aggregate", "other"):
+            raise ValueError("unknown shadow operation")
+        token = _operation.set(self._counts[name])
+        try:
+            yield
+        finally:
+            _operation.reset(token)
+
+    def report(self):
+        """Return detached counts with fixed categories and no query shapes."""
+        return [dict(operation=name, **_summary(c)) for name, c in self._counts.items() if c]
+
+
+@contextmanager
+def task():
+    """Track SELECT comparisons across shadow connections in the current context.
+
+    Name the task locally. Only the innermost operation counts each read.
+
+        with shadow.task() as best_trial:
+            with best_trial.operation("rank"):
+                winner = study.best_trial
+        print(best_trial.report())
+
+    Unlabelled reads count as "other". Drain cursors before interpreting results.
+    """
+    current = _Task()
+    with current.operation("other"):
+        yield current
+
+
+def _record(counters, outcome, delta=1):
+    for counter in counters:
+        counter[outcome] += delta
+
+
 class _Comparison:
     def __init__(self, cursor, image, sql, params, ordered, counts):
         self.counts = counts
@@ -132,8 +185,8 @@ class _Comparison:
             else:
                 self.matches = False
         if done:
-            self.counts["same" if self.matches and not self.rows else "different"] += 1
-            self.counts["incomplete"] -= 1
+            _record(self.counts, "same" if self.matches and not self.rows else "different")
+            _record(self.counts, "incomplete", -1)
 
 
 _DEFAULT = object()
@@ -151,7 +204,12 @@ class Cursor(sqlite3.Cursor):
             shape = _shape(sql, self.connection._functions)
             if shape is not None:
                 text, ordered, python = shape
-                counts = self.connection._counts[text, python]
+                # Capture the task at execute time. A later fetch in another
+                # scope must still resolve the original incomplete read.
+                counts = (self.connection._counts[text, python],)
+                operation = _operation.get()
+                if operation is not None:
+                    counts += (operation,)
                 self._compare(sql, parameters, ordered, counts)
         except Exception:
             # Even a failure classifying the SQL cannot change SQLite's answer.
@@ -160,24 +218,25 @@ class Cursor(sqlite3.Cursor):
 
     def _compare(self, sql, params, ordered, counts):
         if type(params) not in (tuple, list) or any(type(v) not in (int, str, bytes, type(None)) for v in params):
-            counts["parameters"] += 1
+            _record(counts, "parameters")
             return
         try:
             image = self.connection._snapshot()
         except Exception:
-            counts["snapshot"] += 1
+            _record(counts, "snapshot")
             return
         try:
             self._pending = _Comparison(self, image, sql, params, ordered, counts)
         except rattlesql.OperationalError as error:
             code = error.code
-            counts[code if code in ("RSQL_OPEN", "RSQL_BIND", "RSQL_READ", "RSQL_SQL") else "other"] += 1
+            known = type(code) is str and code in ("RSQL_OPEN", "RSQL_BIND", "RSQL_READ", "RSQL_SQL")
+            _record(counts, code if known else "other")
         except _Conversion:
-            counts["conversion"] += 1
+            _record(counts, "conversion")
         except Exception:
-            counts["other"] += 1
+            _record(counts, "other")
         else:
-            counts["incomplete"] += 1
+            _record(counts, "incomplete")
 
     def executemany(self, *args, **kwargs):
         self._pending = None
@@ -197,8 +256,8 @@ class Cursor(sqlite3.Cursor):
                 self._pending.cursor_types(self)
                 self._pending.observe(rows, done)
             except _Conversion:
-                self._pending.counts["incomplete"] -= 1
-                self._pending.counts["conversion"] += 1
+                _record(self._pending.counts, "incomplete", -1)
+                _record(self._pending.counts, "conversion")
                 self._pending = None
             except Exception:
                 self._pending = None
@@ -256,12 +315,8 @@ class Connection(sqlite3.Connection):
 
     def shadow_report(self):
         """Return a detached, JSON-ready list. No file or network output."""
-        report = []
-        for (shape, python), c in sorted(self._counts.items()):
-            reasons = {k: n for k, n in c.items() if n and k not in ("same", "different")}
-            report.append(dict(shape=shape, python=python, same=c["same"], refused=sum(reasons.values()),
-                               different=c["different"], reasons=reasons))
-        return report
+        return [dict(shape=shape, python=python, **_summary(c))
+                for (shape, python), c in sorted(self._counts.items())]
 
     def cursor(self, factory=Cursor):
         return super().cursor(factory)
