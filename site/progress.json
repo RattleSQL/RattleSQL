@@ -1,7 +1,7 @@
 {
   "release": "v0.3.1",
   "updated": "2026-12-30",
-  "today": "The CLI and drivers read closed SQLite files. A separate experimental writer can insert or update one indexed row in a throwaway database. SQLite handles recovery.",
+  "today": "The CLI and drivers read closed SQLite files. On main a separate experimental writer can add, reprioritize and remove jobs in a small throwaway queue. SQLite handles recovery.",
   "rows": [
     {
       "name": "Open SQLite files",
@@ -56,7 +56,7 @@
       "name": "Use it from your code",
       "detail": "C, Python and Node.js",
       "works": [1, "PyPI and npm"],
-      "tested": [1, "Three Python test suites"],
+      "tested": [1, "Optuna and order reports"],
       "proved": [0, "Not yet"]
     },
     {

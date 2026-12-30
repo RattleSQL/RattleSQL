@@ -16,47 +16,37 @@ wrong results and unconfirmed results. Tie proofs to a concrete failure and stat
 
 ## Now
 
-**M29 is active.** Read [Optuna's best trial](docs/applications.md#can-optuna-find-the-best-trial-on-a-backup)
-from a closed study through an installed RattleSQL wheel. Change only the database URL in the Python program.
-On the five-trial study, main matched 49 of 50 statements in replay. The query that picks the winner failed.
-Neither v0.3.1 nor main registers a SQLAlchemy dialect. [Shadow mode](docs/applications.md#same-tests-two-drivers)
-serves SQLite's answers. Only a direct run counts.
+**M33 is active.** Which settings won within my memory budget? In the [Optuna report](examples/best_trial.py),
+a fast but infeasible run must never displace a feasible one. The helper currently refuses constrained
+studies. Start with one objective and the [existing named studies](docs/applications.md#which-settings-should-i-keep).
+Independent demand is still unconfirmed. Prioritize an actual user's blocker if one is reported.
 
-**Next action.** Turn the five-trial example into a regression in a new `tools/optuna_report.py`.
-Pin Optuna 5.1.0 and reuse `tools/sqlalchemy-shadow.lock`. Add `make optuna-report` for a SQLite control and
-a candidate in separate processes outside the checkout. Reproduce both blockers.
+**Next action.** Extend the `limits` study in tools/optuna_report.py. Keep the infeasible tie, add a
+strictly better infeasible trial and a second feasible winner right at the limit. Reproduce the refusal
+with `make optuna-report`. Compare Optuna 5.1.0's own `best_trial` on both drivers, then use
+`FrozenTrial.constraints` to select every feasible winner in examples/best_trial.py.
 
-- Capture Optuna's `ORDER BY CASE` on the join in `tests/test_join.py`. Reduce the `unknown join column`
-  error in src/sql.rt and src/join.rt. Compare the original query and bindings with SQLite, including
-  finite scores and infinities. Keep the ordering rule Optuna uses.
-- Use [Turso's driver switch](third_party/turso/README.md) to guide a read-only dialect in bindings/rattlesql.
-  Register it in tools/python_wheel.py. Keep SQLAlchemy optional. First check a simple score report and
-  session cleanup. Then run Optuna's own initialization, study lookup and `best_trial` unchanged.
-  Run `make bindings-test bindings-wheel optuna-report`. Surface any required write or migration as a blocker.
-
-**Acceptance.** With `sqlite+rattlesql:///study.db`, return trial 2, score 0.1 and settings `{"x": 0.1}`.
-Match SQLite on Python types, minimizing and maximizing, incomplete trials and an empty study's error.
-Reopen and repeat. Verify every database read used RattleSQL with no SQLite connection or shadow fallback.
-Reject writes and unsafe snapshots. Compare file bytes and sidecars before and after. State the exact
-Optuna version and supported operations. Keep untested workflows out of compatibility claims.
+**Acceptance.** For minimize and maximize, check scores, exact parameter types and all tied trial numbers.
+Include a study with no feasible trials. Refuse incomplete or inconsistent constraint sets before printing
+settings. Keep the separate unconstrained fixtures, exact study names and errors. Test the installed wheel
+on a private backup and after reopen. Block SQLite connections in the candidate and verify bytes and sidecars.
+Keep [shadow diagnostics](bindings/README.md#which-operation-failed) separate. Run `make optuna-report optuna-bench`.
 
 **Queue.** Move the first item up when the current task passes. If blocked, record why and take the next.
 
-1. Let a user repeat the check on their own study. Try the install from a clean environment, document
-   the safe [backup step](examples/snapshot.py), snapshot lifetime, supported studies and return to SQLite.
-   Compare time to first result, warm p95 and peak memory with SQLite on identical small and large studies.
-   Publish the steps, cost and limits on rattlesql.dev. Record whether anyone independently repeated
-   the check and what decision it helped them make. Give their blockers priority over the next example.
-2. Try a second application with the same driver. Prefer a reported blocker. Otherwise use the read half
-   of SQLAlchemy 2.1.10's examples/association/basic_association.py on an existing order database. Verify
-   the complete order, related items, timestamps, discounted purchases and an empty result.
-3. Help developers assess their own app locally. Extend [shadow reports](bindings/README.md#shadow-mode)
-   to show which operation blocked a named task and why, without recording SQL or values. Verify the fix
-   by running the task directly. Try Django's [NOT EXISTS reads](docs/applications.md#most-frequent-native-refusals)
-   if they stop the chosen task.
-4. Complete a disposable job queue from Python. Enqueue, change priority, remove and reopen jobs
-   on one file. Alternate with SQLite and compare both scans, busy handling and recovery at every step.
-   Let the first failing operation determine the storage change.
+1. Make the [backup report](docs/applications.md#check-your-own-settings) useful on a real study.
+   Prefer a reproducible blocker from an independent run. Otherwise try categorical and integer parameters
+   alongside floats, missing conditional parameters and a pruned trial. Compare typed settings and the
+   time and peak memory of the whole command, including tie checks. Keep backups private.
+2. Profile the [higher warm p95](docs/applications.md#cost-of-a-report) on repeated best-trial lookups.
+   Separate driver setup, file reads and ranking. Optimize the largest measured cost. Repeat with both
+   driver orders on the same backups. Count changes in refusals and wrong answers before claiming a gain.
+3. Let a disposable queue finish its last job and start again. Begin with test_signed_ids in
+   transactions/test_index_delete.py. Delete the last row, reopen both empty trees in SQLite and enqueue
+   on the same file from each engine. Keep both scans, ownership checks, busy retries and crash recovery.
+4. Try the next [blocked application task](docs/applications.md#most-frequent-native-refusals) end to end.
+   Prefer reported failures. Start with Django's NOT EXISTS reads only if they block the selected task.
+   Require the application's own result through the candidate before counting it.
 
 ## What stays on hold
 
@@ -170,7 +160,11 @@ Keep the [checks that already pass](docs/checks.md) green. No SQLite fallback in
 - [x] M26. [Read adjacent Django articles](docs/applications.md#next-and-previous-articles) with tied dates.
 - [x] M27. [Grow an index root](docs/transactions.md#adding-job-186) with zero, one or two free pages.
 - [x] M28. [Insert one indexed job](docs/update.md#add-a-job-on-main) through the opt-in Python preview.
-- [ ] M29. Read the best trial with Optuna's own API by changing only the database URL.
+- [x] M29. [Run Optuna directly](docs/applications.md#can-optuna-find-the-best-trial-on-a-backup) with one URL change.
+- [x] M30. [Remove a job](docs/transactions.md#removing-the-middle-job) after enqueue and reprioritization.
+- [x] M31. [List every winning setting](docs/applications.md#which-settings-should-i-keep) when trials tie.
+- [x] M32. [Select one study by name](examples/best_trial.py) on a backup shared by several experiments.
+- [ ] M33. Find all winning settings within a resource limit.
 
 ## How to iterate
 

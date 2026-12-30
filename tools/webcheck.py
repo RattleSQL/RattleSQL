@@ -255,6 +255,20 @@ def still(browser, url):
         page.close()
 
 
+def trial_replay(page, url):
+    visit(page, url + "coverage.html#optuna", "#trial-replay")
+    for index, (trial, value) in enumerate(((2, 0.1), (0, 0.8), (1, 0.4))):
+        if index:
+            press(page, "#trial-rule input:checked", "ArrowRight")
+        assert page.inner_text("#trial-answer") == f"Both engines chose trial {trial} with x = {value}."
+        assert page.locator("#trial-bars .won").inner_text().startswith(f"Trial {trial}")
+        assert page.locator("#trial-bars .pruned").count() == int(index == 2)
+    press(page, "#optuna summary")
+    assert page.locator("#optuna pre").is_visible()
+    assert page.locator("#optuna tbody tr").count() == 4
+    assert page.locator("#optuna table").evaluate("table => table.getBoundingClientRect().right <= innerWidth")
+
+
 def release_replay(page, url):
     visit(page, url + "coverage.html#releases", "#query-choice:enabled")
     report = json.loads((SITE / "versions.json").read_text())
@@ -1490,6 +1504,7 @@ def main():
                 moons(page, url)
                 middle(page, url)
             progress(page, url)
+            trial_replay(page, url)
             release_replay(page, url)
             full_leaf(page, url)
             index_split(page, url)

@@ -1568,10 +1568,34 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
   document.getElementById(score).textContent = count + ' / ' + total;
 }
 
+function showTrials({scores, winners}) {
+  const rule = document.getElementById('trial-rule');
+  const list = document.getElementById('trial-bars');
+  function render() {
+    const mode = rule.querySelector(':checked').value;
+    const winner = winners[mode];
+    list.replaceChildren();
+    scores.forEach((score, index) => {
+      const pruned = mode === 'incomplete' && index === 2;
+      const row = append(list, 'li', 'Trial ' + index);
+      if (pruned) row.className = 'pruned';
+      if (index === winner) row.className = 'won';
+      append(row, 'i').style.width = score * 100 + '%';
+      append(row, 'span', pruned ? 'Pruned' : String(score));
+    });
+    document.getElementById('trial-answer').textContent =
+      `Both engines chose trial ${winner} with x = ${scores[winner]}.`;
+  }
+  rule.addEventListener('change', render);
+  render();
+  document.getElementById('trial-replay').hidden = false;
+}
+
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, imports, filters, elements, totals, spelling, counts, search, rates, radio, parentheses, queues, comparisons, states, bands, intervals, priority, split, reuse, roots] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, imports, filters, elements, totals, spelling, counts, search, rates, radio, parentheses, queues, comparisons, states, bands, intervals, priority, split, reuse, roots, trials] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('imports'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses'), read('queues'), read('comparisons'), read('states'), read('bands'), read('intervals'), read('priority'), read('split'), read('reuse'), read('root')]);
+     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('imports'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses'), read('queues'), read('comparisons'), read('states'), read('bands'), read('intervals'), read('priority'), read('split'), read('reuse'), read('root'), read('optuna')]);
+  showTrials(trials);
   showPriority(priority);
   showSplit(split);
   showReuse(reuse);

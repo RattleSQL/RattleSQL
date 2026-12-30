@@ -26,6 +26,24 @@
     th, td { padding: .48rem .45rem; border-bottom: 1px solid var(--line); text-align: left; overflow-wrap: anywhere; }
     th { color: var(--orange); font: 500 .78rem var(--mono); }
     td:first-child { font-variant-numeric: tabular-nums; }
+    #optuna { max-width: 52rem; margin-block: 3rem; border-block: 1px solid var(--line); padding-block: 2rem; }
+    #optuna h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); }
+    #optuna fieldset { padding: .4rem; }
+    #optuna label { padding: .5rem .8rem; }
+    #trial-bars { padding: 0; margin: 1.3rem 0; font: .9rem var(--mono); }
+    #trial-bars li { display: grid; grid-template-columns: 4.5rem 1fr 4rem; align-items: center; gap: .55rem; margin: .65rem 0; }
+    #trial-bars i { height: .6rem; background: #7887ae; border-radius: 2px; }
+    #trial-bars .won { color: var(--orange); font-weight: bold; }
+    #trial-bars .won i { background: var(--orange); }
+    #trial-bars .pruned i { height: 0; border-top: 2px dashed #7887ae; background: none; }
+    #trial-answer { font-size: 1.35rem; }
+    #optuna code { overflow-wrap: anywhere; }
+    #optuna td { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    #optuna th { overflow-wrap: normal; }
+    #optuna :is(th, td):nth-child(n+3) { text-align: right; }
+    @media (max-width: 420px) {
+      #optuna :is(th, td) { padding: .45rem .12rem; font-size: .76rem; }
+    }
     .page-replay { max-width: 52rem; }
     #root-split { border-bottom: 1px solid var(--line); }
     #root-length { color: var(--cream); margin: 1.25rem 0 .65rem; font: 600 1.25rem Space, sans-serif; }
@@ -502,11 +520,61 @@
     <p class="lead">A match means SQLite and RattleSQL returned the same rows, types and duplicates.
       A refusal returns an error before the first row. A wrong answer fails the check.
       The three applications run through the CLI, Python and Node.js.</p>
+    <section id="optuna" aria-labelledby="optuna-title">
+      <p class="label">Optuna 5.1.0 · Read-only Python preview</p>
+      <h2 id="optuna-title">Which trial won?</h2>
+      <p>Five trials tested five settings for <code>x</code>. The score equals the setting.
+        Optuna’s own <code>best_trial</code> read the same backup through SQLite and RattleSQL.
+        Replay three recorded runs. In the last one, Optuna stopped trial 2 early.</p>
+      <div id="trial-replay" hidden>
+        <fieldset id="trial-rule">
+          <legend>Choose a recorded study</legend>
+          <input type="radio" name="study" id="trial-min" value="minimum" checked><label for="trial-min">Minimize</label>
+          <input type="radio" name="study" id="trial-max" value="maximum"><label for="trial-max">Maximize</label>
+          <input type="radio" name="study" id="trial-skip" value="incomplete"><label for="trial-skip">Minimize after pruning</label>
+        </fieldset>
+        <ol id="trial-bars" start="0" aria-label="First five trials"></ol>
+        <output id="trial-answer" aria-live="polite"></output>
+      </div>
+      <p>On main, switch the URL to <code>sqlite+rattlesql:///study.db</code> on a private, closed backup.
+        The v0.3.1 wheel lacks this driver. If scores tie, the engines can return different settings.</p>
+      <details>
+        <summary>Try it on your study and compare costs</summary>
+        <p>Choose an unconstrained study with one objective. The sample script lists every tied winner
+          in trial order. From the checkout on Linux x86-64
+          with AVX2 and Python 3.12, run <code>make optuna-report</code> for the sample.
+          For your own file, build the wheel, then let SQLite take a backup.</p>
+        <pre>make bindings-wheel
+python3 -m venv .local/report
+.local/report/bin/python -m pip install .local/wheels/rattlesql-0.0.dev2-*.whl optuna==5.1.0 SQLAlchemy==2.1.10
+copy=$(python3 examples/snapshot.py study.db) &amp;&amp;
+.local/report/bin/python -I examples/best_trial.py "$copy"</pre>
+        <p>For multiple studies, add <code>--study "model-A"</code> with the exact study name.
+          Keep the backup private and unchanged until the report exits. Use SQLite for training and migrations.
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md#can-optuna-find-the-best-trial-on-a-backup">Method and limits</a></p>
+        <p>With 5 or 1,000 trials, both drivers returned trial 2. Repeated lookups took longer with RattleSQL at the 95th percentile.
+          These timings cover <code>best_trial</code> alone. Listing every tie also loads the completed trials.</p>
+        <table>
+          <caption>One Linux run of <code>make optuna-bench</code></caption>
+          <thead><tr><th>Trials</th><th>Driver</th><th>First (ms)</th><th>Warm p95 (ms)</th><th>Peak (MiB)</th></tr></thead>
+          <tbody>
+            <tr><td>5</td><td>SQLite</td><td>404.49</td><td>4.26</td><td>67.9</td></tr>
+            <tr><td>5</td><td>RattleSQL</td><td>401.83</td><td>7.53</td><td>67.7</td></tr>
+            <tr><td>1,000</td><td>SQLite</td><td>335.24</td><td>5.60</td><td>67.0</td></tr>
+            <tr><td>1,000</td><td>RattleSQL</td><td>291.33</td><td>7.30</td><td>70.2</td></tr>
+          </tbody>
+        </table>
+        <p>First result includes opening the study after imports. Warm p95 covers 40 calls on the same study.
+          Peak memory includes Python. <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md#cost-of-a-report">Measurement details</a></p>
+      </details>
+    </section>
     <section id="releases" aria-labelledby="releases-title">
       <h2 id="releases-title">Release by release</h2>
       <p>Each release runs the same 24 queries on one sample database. A filled square means the values, types and row order matched SQLite. An empty square means the reader refused the query.</p>
-      <p>v0.3.1 also has a separate <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.3.1/docs/update.md">queue demo</a>.
-        Move one job in a throwaway SQLite file, then check both the table and its index.</p>
+      <p><strong>Writer preview warning.</strong> The separate v0.3.0 and v0.3.1 queue demos can update the wrong
+        row if the primary key is named <code>"NULL"</code>. Use the
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/update.md">corrected preview on main</a>
+        on disposable files only. The released readers cannot write.</p>
       <details id="full-leaf" class="page-replay">
         <summary>How did 1,100 jobs become 1,101 index entries?</summary>
         <p>On main, the experimental writer moves job 1 from priority 7 to 3.
