@@ -165,6 +165,27 @@ mapping to avoid binding its keys as values.
 exercise the driver with SQLite connections blocked in the candidate process.
 Use the original SQLite URL to resume normal work.
 
+The development wheel includes `rattlesql-snapshot app.db` to take a
+private backup with SQLite in a separate process. Use the printed path
+with the native driver. Install the optional `[optuna]` extra to get
+the pinned dependencies for [rattlesql-study](../docs/applications.md#check-your-own-settings).
+Use `--list` to discover study names and `--study NAME --json` to export
+all feasible winners of one single-objective study. Use `--pareto` to
+[compare two objectives](../docs/applications.md#when-is-a-larger-model-worth-it).
+
+## Django on a backup
+
+On main, install the wheel with `[django]` for Django 6.0.11 and use
+`ENGINE = "rattlesql.django"` in a separate report process. Set `NAME`
+to an absolute path to a private, unchanging backup. Keep autocommit on.
+[Try the article example](../docs/applications.md#next-and-previous-articles)
+with `make article-report`. The backend uses Django's SQLite compiler
+and field converters over native read-only cursors. It imports SQLite
+without opening a SQLite connection. The ORM converts publication dates
+to datetimes. A raw cursor returns the stored text. With parameters, use
+plain `%s` slots and a list or tuple. No migrations, writes, row locks,
+atomic blocks or database management. Keep the original backend for those.
+
 ## Upgrading the preview
 
 Run `make preview-upgrade` on Linux x86-64. The test downloads the

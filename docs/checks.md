@@ -77,9 +77,20 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   on closed backups. Block SQLite connections in the installed candidate and compare again after reopening.
   Keep test_best_trial and test_case_sort_key for bound CASE ranks, infinities and outer joins.
   Check [tied winners and exact study names](applications.md#which-settings-should-i-keep)
-  in the installed report. Omitted or mismatched names on a shared file and constrained ties must
-  print no settings. Keep test_long_in_parameters for 500 keys, 501 keys and mixed lists.
-  Use `make optuna-bench` for latency and peak RSS on the same five and 1,000 trials.
+  in the installed report. Check both directions at the resource limit. Ambiguous study names,
+  inconsistent constraints and studies without feasible trials must print no settings.
+  Keep test_long_in_parameters for 500 keys, 501 keys and mixed lists. Use `make optuna-bench`
+  for whole export costs, repeated lookups and native statement timings on five and 1,000 trials.
+- `make optuna-report` takes [two installed backups](applications.md#can-training-continue-during-the-report)
+  while a WAL study is open. Require trial 0, then 1, then 0 again on the original backup.
+- `make digits-report` trains 24 classifiers and [rebuilds the winner](applications.md#which-model-fits-in-64-kib)
+  from the command's JSON. Compare tree bytes and validation scores before using the test split.
+  Check [two objectives](applications.md#when-is-a-larger-model-worth-it) against all pairs and Optuna's
+  `best_trials`. Preserve duplicate trade-offs and refuse missing constraints before any output.
+- `make article-report` checks [Django's own model methods](applications.md#next-and-previous-articles)
+  on the installed wheel, including both ends of the list, UTC values and escaped wildcards.
+  Require native cursors, no SQLite connections or backup changes and explicit write refusals.
+  [Restore the export](applications.md#can-django-restore-the-export) with SQLite and verify the links and a second dump.
 - [Python shadow mode](../bindings/README.md#shadow-mode) compares typed rows on private copies.
   Run `make bindings-test bindings-wheel` for live WAL, rollback, cursor failures and value-free reports.
 - [Django dates](applications.md#next-and-previous-articles) use BINARY scans for nonnumeric text.

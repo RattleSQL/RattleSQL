@@ -37,8 +37,8 @@
 - `python_wheel.py` shares the pinned notice inventory. Keep wheels under .local/wheels/ and
   stage only after installation and removal in an isolated venv. Check `make bindings-wheel`.
   Preserve the platform tag and document CPU and glibc restrictions the tag cannot express.
-  Keep the SQLAlchemy entry point with its dialect through SDK assembly and PyPI repacking.
-  Check older releases without either file and run `make optuna-report` for actual driver discovery.
+  Preserve optional ORM modules, extras and entry points through SDK assembly and PyPI repacking.
+  Check older wheels without them. Run `make optuna-report article-report` for installed driver discovery.
 - [npm_package.py](npm_package.py) repacks the Node tarball from a [pinned SDK](release_compare.py).
   Change only its manifest and [registry README](../bindings/node/npm.md). Check the installed bytes,
   linked libraries and examples with `PYTHONPATH=examples python3 tools/npm_package.py v0.3.1 .local/npm`.

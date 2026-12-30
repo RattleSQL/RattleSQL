@@ -16,6 +16,10 @@ and its standard SQLite module.
 python3 examples/snapshot.py app.db
 ```
 
+The development Python wheel on main also installs this helper as
+`rattlesql-snapshot app.db`. It runs SQLite in its own process. The
+released v0.3.1 wheel predates this command.
+
 The helper opens the source with SQLite’s `mode=ro`, takes one read
 transaction and prints the path of a new file in a private directory
 under the current directory. It sets rollback mode on the copy, checks

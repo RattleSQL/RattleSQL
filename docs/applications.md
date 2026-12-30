@@ -1,14 +1,11 @@
 # What did Python applications ask SQLite to do?
 
-Can a researcher use RattleSQL to check which experiment won?
-[Optuna's best trial](#can-optuna-find-the-best-trial-on-a-backup)
-now runs directly on the development wheel, as does an [order report](#which-customers-got-a-discount).
-
-Which article comes after the last of three published at the same time?
-Django compares the date and uses the article ID to break ties. On main
-RattleSQL now accepts all 14 [next and previous reads](#next-and-previous-articles)
-in the pinned example. Only one of those 14 counts as a confirmed match
-in the application run. The other 13 returned Python objects.
+Which settings should I use to retrain a classifier that fits in
+64 KiB? On main, the [Optuna command](#which-model-fits-in-64-kib)
+exports a three-tree forest's settings from a SQLite backup.
+The same development wheel runs a [discount report](#which-customers-got-a-discount)
+and follows [Django article links](#next-and-previous-articles).
+All three run with SQLite connections blocked during the RattleSQL reads.
 
 SQLite supplied every answer in the separate Django, Wagtail and SQLAlchemy shadow suites.
 On a private copy of each database, [shadow mode](../bindings/README.md#shadow-mode) checked
@@ -107,33 +104,58 @@ The v0.3.1 wheel on PyPI lacks this dialect.
 
 ### Check your own settings
 
-Choose one unconstrained, single-objective study from a trusted database
-created with this Optuna version. The script prints every winning trial.
-On Linux x86-64 with AVX2, glibc 2.34+ and CPython 3.12, run from a
+Use a trusted Optuna 5.1.0 database. Start with one objective.
+For two, [compare the trade-offs](#when-is-a-larger-model-worth-it).
+On Linux x86-64 with AVX2, glibc 2.34+ and CPython 3.12, start in a
 [source checkout](../CONTRIBUTING.md#development-loop) in a private directory.
+The optional extra installs Optuna and SQLAlchemy. The base wheel needs neither.
 
 ```sh
 make bindings-wheel
 python3 -m venv .local/report
-.local/report/bin/python -m pip install .local/wheels/rattlesql-0.0.dev2-*.whl optuna==5.1.0 SQLAlchemy==2.1.10
-copy=$(python3 examples/snapshot.py study.db) &&
-.local/report/bin/python -I examples/best_trial.py "$copy"
+.local/report/bin/python -m pip install '.local/wheels/rattlesql-0.0.dev2-py3-none-linux_x86_64.whl[optuna]'
+copy=$(.local/report/bin/rattlesql-snapshot study.db) &&
+.local/report/bin/rattlesql-study "$copy" --list
 ```
 
-If the backup contains multiple studies, give the exact, case-sensitive name.
+Pick the exact name from the list. Omit `--study` if there is just one.
 
 ```sh
-.local/report/bin/python -I examples/best_trial.py "$copy" --study "model-A"
+.local/report/bin/rattlesql-study "$copy" --study "model-A" --json
 ```
 
-The [backup command](cli.md#make-a-snapshot) uses SQLite to copy committed
+The JSON names the study and direction. Each entry in `winners` includes
+the trial number, score (`value`), parameters and constraints. Conditional
+parameters appear only if the model used them. JSON requires finite numbers.
+Omit `--json` for one line of text per winner, including infinite scores.
+Keep these outputs private. Names and parameter values may identify your work.
+
+The installed [backup command](cli.md#make-a-snapshot) uses SQLite to copy committed
 data, including WAL contents, into a new private directory. Only point
-[the report](../examples/best_trial.py) at the closed backup. Keep the path
+[the report](../bindings/rattlesql/study.py) at the closed backup. Keep the path
 and contents unchanged until exit. The reader takes no lock or transaction.
 Protect the copy like the original and discard it when done. If the report
 refuses a query or needs a schema upgrade, use your original SQLite URL.
 Keep training, migrations and writes on SQLite. No independent user has
 confirmed this workflow yet.
+
+### Can training continue during the report?
+
+Yes for the tested WAL study. The two commands run in separate processes.
+Only `rattlesql-snapshot` opens the source with SQLite. The installed
+`rattlesql-study` reads one private, closed rollback-mode file. No source
+checkout is needed after installing the wheel and the optional dependencies.
+Take a new backup for a more recent result.
+
+In [the live test](../tools/live_report.py), trial 0 finishes with loss
+0.4. Trial 1 reports 0.1 while still running. The first backup picks
+trial 0. After Optuna commits trial 1 at 0.1 the next backup picks it.
+Reopening the first backup still returns trial 0. Run `make optuna-report`
+to check both snapshots and the database and WAL bytes around each copy.
+This checks one training sequence. The reader cannot read a live WAL file
+directly or refresh an existing backup.
+
+### Which settings should I keep?
 
 **Ties matter.** Enqueue the five trials below, start all five and finish
 them in reverse order with the same score of 0.1. Optuna orders by value
@@ -143,8 +165,6 @@ also produced trial 4. The check requires the same winning score and
 parameters belonging to the selected trial. It does not count those
 two parameter sets as a match.
 
-### Which settings should I keep?
-
 The example calls `get_trials` for completed trials, checks the minimum
 or maximum against `best_trial`, then lists every equal winner by trial
 number. Both engines returned all five settings in the tie above. The
@@ -152,20 +172,91 @@ helper loads completed trials into memory. On the 1,000-trial study the
 first fetch of 500 related keys exceeded the old 256-parameter limit.
 [Direct filters](cli.md#tables-and-filters) now accept that batch size.
 
-**Which study?** A backup with two studies used to fail with an unpacking
-error. In `make optuna-report`, interleaved trials start at number 0 in
-each study. For `model-A` both drivers return trials 1 and 2 with score
-0.1 and x values 0.1 and 0.3. For `model-a` they return trial 1 with score
-0.9 and x = 0.9. Omitting the name or using `Model-A` gives a command-line
-error before any settings print. A third study ties a feasible setting
-with one that violates a named constraint. The helper refuses that study.
-Keep constrained and multi-objective reports on Optuna with SQLite.
+**Which study?** In `make optuna-report`, 16 studies share one file.
+Interleaved trials start at number 0 in each study. For `model-A` both
+drivers return trials 1 and 2 with score 0.1 and x values 0.1 and 0.3.
+For `model-a` they return trial 1 with score 0.9 and x = 0.9. Omitting
+the name or using `Model-A` gives an error before any settings print.
+
+**What fits?** The previous helper refused a constrained study. On main,
+`limits` records memory used minus 512 MiB. Every constraint must be
+zero or negative for a completed trial to qualify. The same two settings
+win when minimizing loss and maximizing accuracy in `limits-max`.
+
+| Trial | Model | Rate | Depth | MiB | Loss | Accuracy | Outcome |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 0 | Linear | 0.01 | – | 384 | 0.10 | 0.90 | Wins |
+| 1 | Tree | 0.02 | 6 | 576 | 0.10 | 0.90 | Ties but exceeds budget |
+| 2 | Tree | 0.05 | 10 | 768 | 0.05 | 0.95 | Better but exceeds budget |
+| 3 | Tree | 0.03 | 4 | 512 | 0.10 | 0.90 | Wins at the limit |
+| 4 | Linear | 0.04 | – | – | – | – | Pruned before measurement |
+
+These are [test inputs](../tools/optuna_report.py). The command uses
+Optuna's recorded constraints. It cannot infer a budget from other fields.
+Completed trials must agree on names or use older positional lists of
+equal length. A study without constraints still works. Ten malformed or
+inconsistent cases and a study without feasible trials are refused. The test below uses measurements from trained models.
+
+### Which model fits in 64 KiB?
+
+Run `make digits-report` or [move the budget slider](https://rattlesql.dev/coverage.html#digits).
+Of 24 classifiers, 13 fit. Trial 19 got 345 of 360 validation digits
+right, but used 776,592 bytes. Trial **21** got **304 of 360** right
+with 64,080 bytes. It won under the 65,536-byte cap. A fresh process
+read only the exported settings, repeated the training and reproduced
+both numbers. It then classified **293 of 360** held-out digits correctly
+(81.4%). The first study uses a fixed 64 KiB cap. The site recomputes
+other limits locally from the [recorded trials](../site/digits.json).
+
+The [experiment](../tools/digits_report.py) uses [pinned packages](../tools/optuna-digits.lock)
+and scikit-learn 1.8.0’s bundled digits. Two stratified splits with seeds 17
+and 19 leave 1,077 training examples, 360 validation examples and 360
+for testing. The grid combines a decision tree or a forest of 3, 9 or 27
+trees with depth 4, 6 or 9 and feature fractions 0.25 or 1.0. The models
+use seed 23. Trial 21 uses three trees, depth 9 and all features.
+
+Each trial stores the byte count of the trees' node and value arrays
+minus the cap in `tree_bytes`. The cap excludes Python, temporary memory
+and serialization overhead. It measures one part of the trained model.
+Both drivers read the backup twice, with 55 statements per open, and
+returned identical trials and winners. Only SQLite wrote the study.
+
+### When is a larger model worth it?
+
+A **27,216-byte** tree got 303 validation digits right. Moving from
+that tree to the **64,080-byte** forest bought one more correct answer.
+If you haven't chosen a budget yet, a two-objective study can show
+the alternatives. After the [backup step](#check-your-own-settings),
+choose a study with exactly two objectives.
+
+```sh
+.local/report/bin/rattlesql-study "$copy" --study "digits" --pareto
+```
+
+This emits JSON with `study`, `directions` and `frontier`. Each trial
+has its `number`, both `values` in the original objective order, `params`
+and `constraints`. A trial stays on the frontier if no feasible alternative
+does at least as well on both objectives and strictly better on one.
+Equal pairs keep all tied settings. The output is ordered by trial number.
+The command checks Optuna's `best_trials` against a separate sorted pass
+over feasible, completed trials. It requires finite scores. The default
+single-objective command continues to reject this study.
+
+`make digits-report` copies the validation scores and measured array sizes
+into a second Optuna study with two objectives, maximizing correct answers
+and minimizing bytes. Neither objective uses test accuracy. Both drivers
+found **11 of 24** settings on the frontier. The [comparison](../tools/optuna_report.py)
+checks every pair directly. The six-study backup used 301 statements
+per open on each driver. A second case reverses the directions,
+keeps both copies of a tie and excludes a faster, more accurate setting
+that exceeds a recorded limit. The report refuses incomplete constraints
+even if Optuna alone would select a trial with missing measurements.
 
 ### What ran directly
 
 `make optuna-report` installs the local wheel and [pinned packages](../tools/optuna-report.lock)
 in a new environment outside the checkout. [The runner](../tools/direct_reports.py)
-creates each study with Optuna, closes it and uses the backup helper above.
+creates each fixture with Optuna and uses the backup helper above.
 SQLite and RattleSQL run in separate processes. The candidate blocks
 `sqlite3.connect` before importing Optuna, checks the DB-API and cursor
 for each statement and disallows shadow mode. Both reopen the file in
@@ -189,28 +280,57 @@ serve the candidate's answers. It excludes PRAGMAs.
 
 ### Cost of a report
 
-Run `make optuna-bench`. The [measured wheel source](https://github.com/RattleSQL/RattleSQL/commit/71d5abd595e89308cd90c64b933245ca097d2fb939ca60a6f8c1ad1e30f9a139)
+Run `make optuna-bench digits-report`. The [measured build](https://github.com/RattleSQL/RattleSQL/commit/fe8a552011224ea73af027d90f020e58b6bc21ac5ba1fa5d9331393325a9784d)
 used the unproved foreign interface on Linux x86-64, CPython 3.12.14,
-SQLite 3.53.1 and an Intel Xeon Platinum 8370C. Each driver got the
-same closed backup, with 114,688 or 380,928 bytes. The larger study adds
-995 completed trials whose scores cannot beat 0.1. Both returned trial 2.
+SQLite 3.53.1 and an Intel Xeon Platinum 8370C. These measurements precede
+the two-objective mode. All times are milliseconds, peak memory is KiB.
+Read each pair left to right. The first comparison ran SQLite then
+RattleSQL. The second reversed that order on the same private backup.
 
-| Trials | Driver | First result (ms) | Warm p95 (ms) | Peak RSS (KiB) |
-| ---: | --- | ---: | ---: | ---: |
-| 5 | SQLite | 404.49 | 4.26 | 69,564 |
-| 5 | RattleSQL | 401.83 | 7.53 | 69,328 |
-| 1,000 | SQLite | 335.24 | 5.60 | 68,616 |
-| 1,000 | RattleSQL | 291.33 | 7.30 | 71,920 |
+| Trials | Driver | Full JSON command (ms) | Command peak (KiB) | First lookup (ms) | Warm p95 (ms) |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 5 | SQLite | 873 / 823 | 67,772 / 66,944 | 301 / 330 | 5.31 / 3.31 |
+| 5 | RattleSQL | 869 / 893 | 69,008 / 68,784 | 355 / 326 | 5.63 / 5.59 |
+| 1,000 | SQLite | 946 / 1,464 | 76,896 / 75,104 | 301 / 426 | 3.60 / 9.82 |
+| 1,000 | RattleSQL | 1,094 / 1,326 | 78,228 / 77,524 | 299 / 448 | 7.81 / 12.75 |
+| 24 models | SQLite | 967 / 1,245 | 68,168 / 67,276 | – | – |
+| 24 models | RattleSQL | 899 / 967 | 69,836 / 70,816 | – | – |
 
-The first timer covers name lookup, storage initialization, study load
-and the first checked answer after importing Optuna. It excludes backup,
-installation and Python startup. One warmup on the open study precedes
-40 timed `best_trial` calls. The 38th sorted time is p95. Peak RSS is
-the whole worker's Linux VmHWM. This was one run pinned to one logical
-CPU with SQLite first. First-result times include driver loading and are
-sensitive to caching. RattleSQL had higher warm p95 at both sizes.
-These timings include the ORM and test instrumentation. They exclude
-the example's extra pass over all completed trials to check ties.
+The [timing harness](../tools/report_cost.py) starts a fresh interpreter
+and runs the full report through exit. It includes imports, name lookup,
+storage setup, loading every completed trial to find ties and JSON output.
+The SQLite control changes the URL in a temporary copy of the command.
+Peak is Linux VmHWM sampled before exit. The measurements exclude package
+installation, training, backup and refitting. The process was pinned to
+one logical CPU. Whole-command times varied substantially between runs.
+
+For the separate lookup test the two backups had 114,688 and 380,928
+bytes. The larger study adds 995 completed trials whose scores cannot
+beat 0.1. Both engines returned trial 2 in both orders. First lookup
+starts after imports and includes opening the study and checking the
+answer. After one warmup, the 38th sorted time of 40 `best_trial` calls
+is p95. RattleSQL was slower on this measure in both orders at both sizes.
+
+### Where lookup time went
+
+On the 1,000-trial backup, replaying just the ranking statement through
+the native API took 1.14 / 1.21 ms. Its six follow-up reads together
+took 1.17 / 1.22 ms. An empty schema read took 0.046 / 0.045 ms.
+These are medians of 40 replays after one warmup. Passing an in-memory
+copy instead of the path took 1.13 / 1.22 ms for ranking. The image
+API still copies bytes. Neither measure isolates physical disk time.
+
+The [reader change](../src/join.rt) reserves field space up front
+and checks the last rowid hit and its neighbor before binary search.
+In a separate comparison, swap only the native library under the same
+`direct_reports.py --worker large sqlite+rattlesql 40` worker using
+`RATTLESQL_LIB`. The [earlier build](https://github.com/RattleSQL/RattleSQL/commit/f5c32f0852eb90a3798ca66bbecd5220b5990544bded66a005cb0f5a74a69f29)
+and the measured build each ran four times against one 380,928-byte
+study in order ABBA then BAAB. All eight runs returned trial 2 with
+the same settings and no refusals. The median of the four ranking
+medians fell from **1.333 to 1.226 ms**. The corresponding warm lookup
+median fell from **6.86 to 6.55 ms**. Individual runs overlapped.
+This small comparison gives no general latency guarantee.
 
 ### Before the driver switch
 
@@ -377,6 +497,55 @@ See [Django's earlier results](django.md) for changes across reader builds.
 
 ## Next and previous articles
 
+**On main**, `make article-report` installs the optional Django 6.0.11
+backend and uses Django's own [lookup models](../tools/article_report.py)
+from the verified source archive. SQLite creates the example and takes
+a private backup. Each backend reads that backup in two fresh processes.
+The development wheel supports this read-only configuration for a separate
+report process. Install it with the `[django]` extra in place of `[optuna]`
+in the [setup above](#check-your-own-settings).
+
+```python
+DATABASES = {"default": {"ENGINE": "rattlesql.django", "NAME": "/absolute/path/to/backup.db"}}
+USE_TZ = True
+TIME_ZONE = "UTC"
+```
+
+Keep the backup closed and unchanged. With the application's models loaded,
+use `article.get_next_by_pub_date()` or `article.get_previous_by_pub_date()`.
+Django returned the sequence **1 → 2 → 3 → 7 → 4 → 6 → 5** in date order
+and its reverse. Both endpoints raised `Article.DoesNotExist` as expected.
+The first 18 SELECTs cover these links, the initial list, a headline filter, literal
+percent and underscore in a biography, and a correlated `NOT EXISTS`
+that finds author 3 without articles. The test checks all article fields,
+including timezone-aware datetimes, and unchanged backup bytes and directory.
+
+### Can Django restore the export?
+
+Yes for these two models. The next SELECT groups by author, including
+authors with no articles. Two more feed Django's own `dumpdata lookup.Author lookup.Article`.
+All **21 SELECTs** use native cursors in the candidate. Both exports
+contain the same 10 objects. A fresh SQLite process runs `loaddata`
+on the reopened native export, follows each foreign key, repeats the
+summary below and produces byte-identical JSON. Only the **records**
+round-trip. SQLite creates the destination schema and handles every write.
+
+| Author | Articles | Most recent publication (UTC) |
+| --- | ---: | --- |
+| 1 | 4 | 2005-07-28 00:00 |
+| 2 | 3 | 2005-08-01 09:00 |
+| 3 | 0 | None |
+
+The [backend](../bindings/rattlesql/django/base.py) uses Django's SQLite
+compiler and field converters. Importing them loads the standard SQLite
+module. An audit hook blocks SQLite connections and the runner checks
+each native cursor. No migration, atomic block, row lock, schema editor
+or test database management is supported. [Refusal tests](../tools/django_check.py)
+exercise these limits. Use a separate process with the original backend for
+normal operation. The released wheel has no Django backend.
+
+### How the date filter works
+
 In Django 6.0.11, `tests/lookup/tests.py` calls
 `test_get_next_previous_by` on seven articles. IDs 2, 3 and 7 share
 a publication time. The next article after 3 is 7. The one after 7
@@ -401,7 +570,7 @@ fields with SQLite before Python converts any dates. It runs each
 OR arm alone and both together, reverses the comparisons and sort
 for the previous article, and tries an extra LIKE filter.
 
-In shadow mode the seven forward reads produced one empty match
+In the earlier shadow run the seven forward reads produced one empty match
 and six conversions. All six reverse reads and the one with LIKE
 also reached conversion. SQLite hands Django a Python `datetime`
 where the native reader returns text. The [shadow test](../bindings/test_shadow.py)
