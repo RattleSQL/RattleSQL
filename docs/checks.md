@@ -24,8 +24,14 @@ Test new syntax beyond those cases with small fixtures. Retain the [91 corpus ch
 - [Three leaves](transactions.md#three-leaves) covers 154 commit and 24 rollback stops.
   Test the left, middle and right windows and a donor outside the window. Require index_triple.parent
   to reject a missing slot. Run `make update-preview` for the 1,699 and 1,700 job comparison.
-- [Freelist reuse](transactions.md#reusing-a-free-page) covers 30 commit and 22 rollback stops.
-  Check the old trunk byte for byte and reject a forged pointer to a live overflow page before journaling.
+- [Freelist reuse](transactions.md#reusing-a-free-page) covers 62 commit and 46 rollback stops.
+  Test four consecutive splits. Require freelist_end.bounded to reject a 1,023rd pointer in `make mutation`.
+- [Merges and root collapse](transactions.md#when-a-page-comes-back) cover 239 commit and 175 rollback stops.
+  Check site/reuse.json with test_merge_and_split and the 17 acknowledgements with `make bindings-test`.
+- [Six edits](transactions.md#six-edits-with-free-pages-or-empty-leaves) compare checked writers with
+  `transactions/compare_updates.py --reuse`. Keep the same input, inode, both scans and per-edit page counts.
+- [Ownership](transactions.md#accounting-for-every-page) covers 16 commit and 12 rollback stops.
+  Keep the overflow length checks on index dividers and WITHOUT ROWID tables in test_index_ownership.py.
 - In test_adjacent_fragments, two SQLite replacements leave four adjacent fragment bytes on both pages.
   Count all unclaimed bytes after checking disjoint cells and freeblocks. Refuse a wrong total on either page.
 - [Resizing one note](transactions.md#changing-a-file-that-sqlite-made) covers 33 stops with both journal readers.
@@ -33,7 +39,7 @@ Test new syntax beyond those cases with small fixtures. Retain the [91 corpus ch
 - `make counterexample` checks the [standalone decoder](../examples/varint/README.md) and
   replays both errors in the full reader. Use `make varint-case` to check only the small package.
 - `make fault-test disk-proof` checks [page coverage and call order](transactions.md#any-commit-any-power-cut).
-  Match Linux call traces, including the [358 indexed update faults](transactions.md#failed-system-calls).
+  Match Linux call traces, including the [582 indexed update faults](transactions.md#failed-system-calls).
 - `make crash-test crash-verify` replays [24 SQLite journals](transactions.md#replay-a-captured-journal)
   over stdin. Compare restored bytes, integrity and typed reads. Require empty output on malformed input.
 
@@ -74,7 +80,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
 The [fresh writer](../writer/README.md#create-a-unique-index) builds ordinary and unique indexes with user-chosen names.
 At 4,096 full-width keys both readers agree before and after SQLite deletes and reuses a promoted rank.
 [SQL recovery](transactions.md#when-the-index-outgrows-its-root) matches across 47 process stops.
-[Power model](transactions.md#power-loss-model) checks 2,898 cases, including 2,000 for indexed UPDATEs.
+[Power model](transactions.md#power-loss-model) checks 6,802 cases, including 5,904 for indexed UPDATEs.
 [Fresh typed batches](transactions.md#indexed-batches) match both SQL images and all 520 resize cases.
 [Supplied rows](transactions.md#reusing-a-database) also cross both boundaries on one disposable inode.
 [Receipt recovery](transactions.md#restart-without-the-original-rows) checks 90 stops and the 520 cases.
@@ -121,9 +127,10 @@ Manual runs also install the verified v0.2.0 SDK and check both library versions
   Check duplicates and all four roots in test_relationship_subquery and cancellation in test_join_subquery_progress.
   Keep test_relationship_order_ties for repeated keys, NULLs and explicit CROSS joins. Run
   test_join_prefix_pages for 864 paginated results with both lookup directions.
+- [Wagtail and SQLAlchemy](applications.md) join before filtering on EXISTS. Check test_sqlalchemy_joined_exists,
+  test_wagtail_nested_exists and test_nested_exists_limits_and_nulls. Cancel all four scans in
+  test_nested_exists_join_progress. Keep 164-item lists in test_long_in_parameters. Run `make application-shadow`.
 - [SQLAlchemy table discovery](applications.md) needs a literal underscore in `NOT LIKE`.
-  Run test_wagtail_nested_exists and test_long_in_parameters to isolate correlated predicates and
-  164-item IN lists. Compare both installed drivers and `make application-shadow` on the same library.
   Check test_sqlalchemy_reflection and all 53,040 cases of test_like_escape_matrix against SQLite.
 - [SQLAlchemy relationship loads](applications.md#loading-a-relationship) use `? = column`.
   In tests/test_join.py, keep test_relationship_parameter for duplicate links, missing rows, NULL and slot order.

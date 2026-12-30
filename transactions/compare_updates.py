@@ -57,54 +57,111 @@ class Comparison(CrossIndex):
         return changed
 
 
-def queues(folder, jobs, baseline):
-    path = folder / "transfer.db"
-    _, sql, _, pages = update_demo.build_queue(path, jobs)
+def reuse(baseline):
+    from test_index_ownership import build_mixed, WRITES
+    from test_index_reuse import build_reuse, build_leaf, PAGES, LEAF_PAGES
+    from test_singleton import build_collapse, build_merge, build_eight, COLLAPSE_PAGES, MERGE_PAGES, EIGHT_PAGES
+
+    from test_index_update import ordered
+
+    def by_priority(path):
+        with closing(sqlite3.connect(path)) as db:
+            return [ordered(db, hint) for hint in ('INDEXED BY "by priority"', "NOT INDEXED")]
+
+    no_leaf = "index split needs at most one free page and no auto-vacuum"
+    no_merge = "the index move would empty a leaf"
+    for name, build, writes, refusal in (
+        ("trunk", build_reuse, PAGES, None),
+        ("leaf", build_leaf, LEAF_PAGES, no_leaf),
+        ("merge", build_merge, MERGE_PAGES, no_merge),
+        ("collapse", build_collapse, COLLAPSE_PAGES, no_merge),
+        ("repair and split", build_eight, EIGHT_PAGES, no_merge),
+        ("mixed trees", build_mixed, WRITES, no_leaf),
+    ):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "transfer.db"
+            sql = build(path)
+            measure(path, sql, name, baseline, writes, by_priority, refusal)
+
+
+def measure(path, sql, label, baseline, pages, read=scans, refusal=None):
+    def layout(data):
+        free = int.from_bytes(data[36:40], "big")
+        return f"{len(data)//4096} pages ({free} free)"
+
+    def results():
+        # typed also requires integrity_check to pass.
+        tasks = typed(path, ("tasks",))
+        index, table = read(path)
+        if index != table:
+            raise AssertionError("scans disagree")
+        return tasks, table
+
+    inode = path.stat().st_ino
     before, token = path.read_bytes(), update_demo.counter(path)
     with closing(sqlite3.connect(path)) as db:
         if db.execute(sql).rowcount != 1:
             raise AssertionError(sql)
         db.commit()
-    expected = typed(path, ("tasks",))
-    rows, table = scans(path)
-    if rows != table:
-        raise AssertionError("SQLite scans disagree")
-    print(f"{jobs:,} jobs · {len(before)//4096} pages · SQLite ends with {path.stat().st_size//4096}")
+    expected = results()
+    print(f"{label} · {layout(before)} · SQLite ends with {layout(path.read_bytes())}")
     writers = (("baseline", baseline), ("candidate", experimental.WRITER))
     times = {name: [] for name, _ in writers}
     changes = {}
+    refused = False
     # Alternate who runs first. Neither writer sees the other's layout.
     for i in range(20):
         for name, writer in writers if i % 2 else reversed(writers):
             path.write_bytes(before)
             with patch.object(experimental, "WRITER", writer):
                 start = perf_counter_ns()
-                ok = experimental.update(path, sql, expected_counter=token, experimental=True)
+                try:
+                    ok = experimental.update(path, sql, expected_counter=token, experimental=True)
+                except experimental.Refused as error:
+                    if name != "baseline" or str(error) != refusal:
+                        raise
+                    if path.read_bytes() != before or list(path.parent.iterdir()) != [path]:
+                        raise AssertionError("refused edit left changes")
+                    refused = True
+                    continue
                 times[name].append((perf_counter_ns() - start) / 1e6)
+            if path.stat().st_ino != inode or list(path.parent.iterdir()) != [path]:
+                raise AssertionError("commit replaced the file or left a sidecar")
             after = path.read_bytes()
             writes = [1+j//4096 for j in range(0, len(after), 4096) if before[j:j+4096] != after[j:j+4096]]
-            if not ok or typed(path, ("tasks",)) != expected or scans(path) != [rows, rows]:
+            if not ok or results() != expected:
                 raise AssertionError((name, sql))
-            if name == "candidate" and writes != pages:
+            if name == "candidate" and writes != list(pages):
                 raise AssertionError((writes, pages))
-            change = len(after)//4096, writes
+            change = layout(after), writes
             if changes.setdefault(name, change) != change:
                 raise AssertionError("unstable page counts")
+    if refused:
+        if times.pop("baseline"):
+            raise AssertionError("inconsistent baseline refusal")
+        print(f"  baseline refused · {refusal}")
     for name, ms in times.items():
         size, writes = changes[name]
-        print(f"  {name}: {size} pages · wrote {writes} · {len(ms)} commits · median {median(ms):.2f} ms")
+        print(f"  {name}: {size} · wrote {writes} · {len(ms)} commits · median {median(ms):.2f} ms")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path, help="previous transactions executable")
-    parser.add_argument("--queues", action="store_true", help="compare the three recorded queue sizes")
+    fixtures = parser.add_mutually_exclusive_group()
+    fixtures.add_argument("--queues", action="store_true", help="compare the three recorded queue sizes")
+    fixtures.add_argument("--reuse", action="store_true", help="compare six freelist and merge cases")
     args = parser.parse_args()
     baseline = args.baseline.resolve(strict=True)
+    if args.reuse:
+        reuse(baseline)
+        raise SystemExit(0)
     if args.queues:
         for jobs in (1400, 1699, 1700):
             with TemporaryDirectory() as tmp:
-                queues(Path(tmp), jobs, baseline)
+                path = Path(tmp) / "transfer.db"
+                _, sql, _, pages = update_demo.build_queue(path, jobs)
+                measure(path, sql, f"{jobs:,} jobs", baseline, pages)
         raise SystemExit(0)
     case = Comparison("test_sqlite_between_moves")
     case.baseline = baseline

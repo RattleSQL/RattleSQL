@@ -105,13 +105,16 @@ or cross other separators. For a distant move the last key of the
 left child takes its place. A full destination can share entries with
 up to two neighboring leaves. A root entry moving to its full left
 child can also take its replacement from the right child.
-Every leaf must stay nonempty.
+Moving the last key out of a leaf can now merge two leaves or reduce
+the index to its root. [Follow page 14](https://rattlesql.dev/coverage.html#page-reuse)
+as one edit frees it and the next puts it back.
 
-A split needs room in the root and auto-vacuum off. With no free pages
-the writer can append one 4,096-byte leaf within the 64 MiB limit. With
-exactly one free page, it can [reuse the empty trunk](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#reusing-a-free-page)
-if the schema contains only rowid tables and this one index, with no overflow.
-Other freelists, table splits, deeper indexes and merges are outside the preview.
+A split needs room in the root. With no free pages the writer can append
+one 4,096-byte leaf within the 64 MiB limit. Otherwise it can
+[reuse a free page](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#reusing-a-free-page).
+Allocation and release require auto-vacuum off. Before using the freelist the writer
+checks page ownership across all trees, including unrelated indexes and overflow.
+Table splits, root splits and deeper indexes remain outside the preview.
 SQLite may pack the same rows more tightly.
 
 The writer scans the table to verify the entire index. Constraints,

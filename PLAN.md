@@ -16,7 +16,7 @@ what it refused or got wrong. Users risk nothing, and "drop-in" becomes a number
 
 ## Now
 
-**M22 is active.** Reuse free pages during an index split, including a leaf listed on a trunk.
+**M25 is active.** Move a priority across five leaves without consuming a free page.
 Spend roughly 70% on that write path, 20% on proofs and [the Rattle Foundation](docs/foundation.md) and 10% on
 wrong answers. Add SQL syntax only when an application, an issue or the shadow list needs it, and name which.
 [v0.3.1](docs/release.md) keeps the CLI and SDK read-only. Use the separate [update preview](docs/update.md)
@@ -24,25 +24,25 @@ only on disposable files. Leave recovery to SQLite. Only canonical items batches
 Keep the writer out of the Python wheel. Before each release repeat `make application-shadow` and follow
 the [staging guide](CONTRIBUTING.md#stage-a-linux-release). The owner publishes the stable GitHub release.
 
-**Next action.** In transactions/test_index_update.py split test_split_refusals into two cases. Keep
-auto-vacuum refused. After dropping tables a and b, page 10 is a trunk with one leaf on page 11.
-SQLite puts the new index child on page 11 and keeps page 10 as an empty trunk. Port that case of
-Turso's core/storage/pager.rs lines 6130–6166 and 6199–6258 to IndexPlan::allocate in src/update.rt.
-Claim both pages in tree::check_ownership. Check seven undo records including the header, trunk and
-old leaf. Add process stops in transactions/test_index_reuse.py. Run `make crash-test power-test fault-test`.
+**Next action.** In transactions/test_singleton.py, start with build_eight. In that 745-job file
+SQLite keeps both free pages. RattleSQL consumes page 16. Before splitting, move the vacant slot
+across the four full leaves. In src/update.rt look for a chain of legal separator replacements
+using the original child links. Compare Turso's balance_non_root, keeping the byte checks for the
+parent and each leaf. Try both directions and an outside donor. Preserve a separate eight-write
+fixture where the index really must split. Run `make crash-test power-test fault-test update-preview`.
 
 **Queue.** When the next action is done, move the top item up and make it concrete. Split anything too big for
 one run. Add a discovery where it belongs in the order. Skip an item only if it is blocked, and say by what.
 
-1. Use a second split on the same inode to consume the empty trunk. Include a nonterminal free leaf.
-   Test stale payloads, corrupt links, a leaf claimed twice, overflow aliases and interrupted undo.
-2. Generalize to several leaf pointers on one trunk. Check the slot offsets and count bounds in wire.
-   Reject a one-slot overrun with `make mutation`. Compare allocation order and file sizes with SQLite.
-3. In tests/test_join.py, test_wagtail_nested_exists isolates the [nested refusal](docs/applications.md).
-   Bind a noncorrelated inner IN inside a correlated NOT EXISTS, keeping duplicate and NULL behavior.
-   Check the joined outer shape and both partial predicates. Rerun `make application-shadow`.
-4. Handle a one-key source leaf in src/update.rt. Try to refill it by redistribution before packing
-   the removal separately. Refuse an empty result until a merge can return the page to the freelist.
+1. Check the chain's page budgets in wire/src/lib.rt. Test a one-byte miss with `make mutation`.
+   Require both free pages after the repair in `transactions/compare_updates.py --reuse` as well as both scans.
+2. Reduce Django's [two leading shapes](docs/applications.md#most-frequent-native-refusals), seven lower-bound
+   and six upper-bound reads. Test the tied key and OR arms separately with both sort directions and LIMIT.
+   Use the pinned Django tests to identify the actual refusals. Rerun `make application-shadow`.
+3. Split a full index root while keeping its page number. Allocate both children from the same snapshot.
+   Exercise a trunk with one leaf, then one free page plus an append. Check the journal and original length.
+4. Use that root split for an indexed INSERT into a table with a free slot. Check unique and partial index
+   refusals before the first write. Alternate writers on one inode and compare every row after each commit.
 
 ## SQLite replacement gates
 
@@ -136,7 +136,10 @@ Keep the [checks that already pass](docs/checks.md) green. No SQLite fallback in
 - [x] M19. [Update root keys and redistribute a full leaf](docs/transactions.md#when-a-leaf-is-full) in place.
 - [x] M20. [Move a separator and grow an index](docs/transactions.md#when-the-index-grows) on a disposable file.
 - [x] M21. [Balance three leaves](docs/transactions.md#three-leaves) and journal a separate donor.
-- [ ] M22. Reuse pages during splits. [One empty trunk](docs/transactions.md#reusing-a-free-page) works.
+- [x] M22. [Reuse freelist leaves and trunks](docs/transactions.md#reusing-a-free-page) over consecutive splits.
+- [x] M23. [Merge leaves and collapse an index](docs/transactions.md#when-a-page-comes-back) during UPDATE.
+- [x] M24. [Check ownership](docs/transactions.md#accounting-for-every-page) across unrelated trees and overflow.
+- [ ] M25. Redistribute across a longer run of leaves before allocating another page.
 
 ## How to iterate
 
