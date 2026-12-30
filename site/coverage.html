@@ -27,8 +27,24 @@
     th { color: var(--orange); font: 500 .78rem var(--mono); }
     td:first-child { font-variant-numeric: tabular-nums; }
     .page-replay { max-width: 52rem; }
-    #page-reuse { border-bottom: 1px solid var(--line); }
-    #reuse-steps { grid-template-columns: repeat(3, 1fr); }
+    #root-split { border-bottom: 1px solid var(--line); }
+    #root-length { color: var(--cream); margin: 1.25rem 0 .65rem; font: 600 1.25rem Space, sans-serif; }
+    #root-tree { text-align: center; margin: 1rem 0; }
+    #root-tree p { margin: 0 auto; width: 48%; padding: .7rem 0; border-radius: .55rem;
+      color: var(--ink); background: var(--cream); font: 600 1rem Space, sans-serif; }
+    #root-children { display: grid; grid-template-columns: 1fr 1fr; gap: 4%; }
+    #root-children div { display: flex; flex-direction: column; gap: .15rem; padding: .8rem .3rem;
+      background: #141e40; border-radius: .55rem; font: 500 .9rem/1.5 var(--mono); }
+    #root-children strong { font: 600 1.55rem/1.3 Space, sans-serif; }
+    #root-children .old { color: #80e6c7; }
+    #root-children .new { color: var(--orange); }
+    #root-branch { width: 52%; margin: 0 auto; height: 1.2rem; border: 1px solid #7989b2;
+      border-bottom: 0; border-radius: 6px 6px 0 0; }
+    #root-branch::before { content: ""; display: block; width: 1px; height: .7rem;
+      background: #7989b2; margin: -.7rem auto 0; }
+    #root-tree p { margin-bottom: .7rem; }
+    #root-log { margin: .75rem 0; }
+    #root-steps, #reuse-steps { grid-template-columns: repeat(3, 1fr); }
     #reuse-size { color: #80e6c7; font: 500 .9rem/1.6 var(--mono); }
     #reuse-pages { list-style: none; display: grid; grid-template-columns: repeat(5, 1fr);
       padding: 0; gap: clamp(.23rem, 1.1vw, .75rem); margin: .5rem 0 1rem; }
@@ -551,6 +567,33 @@
           </div>
         </div>
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#when-a-page-comes-back">Reproduce both moves</a>
+        <p>In a different queue, moving a job across five leaves kept 42,181 jobs in 426 pages.
+          SQLite used 429 pages for the same edit.
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#rotating-five-leaves">See where the last byte matters</a>.</p>
+      </details>
+      <details id="root-split" class="page-replay">
+        <summary>Can job 186 fit without growing the file?</summary>
+        <p>The 185 keys on page 5 fill the index. Adding a job turns that page into a root with two children.
+          Choose how many free pages the writer starts with.</p>
+        <div id="root-replay" hidden>
+          <fieldset id="root-steps">
+            <legend>Free pages before the insert</legend>
+            <input type="radio" name="root" id="root-0" value="0"><label for="root-0">None</label>
+            <input type="radio" name="root" id="root-1" value="1"><label for="root-1">One free</label>
+            <input type="radio" name="root" id="root-2" value="2" checked><label for="root-2">Two free</label>
+          </fieldset>
+          <div aria-live="polite" aria-atomic="true">
+            <p id="root-length"></p>
+            <div id="root-tree">
+              <p>Page 5 · 1 key</p>
+              <div id="root-branch" aria-hidden="true"></div>
+              <div id="root-children"></div>
+            </div>
+            <p id="root-log"></p>
+          </div>
+        </div>
+        <p>Reusing a page saves space in the database. The journal grows because it must save the page’s old bytes for rollback.</p>
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/update.md#add-a-job-on-main">Try this INSERT on main</a>
       </details>
       <div class="scores" aria-label="Matches out of 24 reads">
         <div><span>v0.1.0</span><div class="cells" aria-hidden="true"></div><strong>1 / 24</strong></div>
@@ -587,9 +630,9 @@
         v0.1.0 matched SQLite once, v0.2.0 matched 15 times and <a href="#releases">v0.2.1 through v0.3.1 matched all 24</a>.
         The last gap was <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#recursive-integer-series">an integer series</a>.</p>
       <p>What did SQLAlchemy, Django and Wagtail ask SQLite to do?
-        On main, 6,970 of 9,439 SELECTs matched SQLite. Joins with EXISTS added 12 matches,
-        including four Wagtail queries that look for the next active task.
-        No completed comparison differed. The other 2,469 SELECTs could not be compared.
+        On main, 6,974 of 9,439 SELECTs matched SQLite. Django and Wagtail had 21 fewer binding refusals.
+        Four became matches. Python converted 15 results and two cursors stopped early.
+        No completed comparison differed. The other 2,465 SELECTs could not be compared.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md">See which queries stopped where</a>.</p>
       <p>RattleSQL matched SQLite on <strong>450 parameterized queries</strong>.
         Turso 0.8.4 matched 448. The two differences involve

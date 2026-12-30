@@ -133,7 +133,7 @@ and archive digest together with the source commit and compiler digest from `BUI
 With Python Playwright and Chromium installed, run `python3 tools/webcheck.py`.
 It serves only `site/` on a temporary loopback port and checks keyboard
 navigation, layout and shared links at five viewport widths. Use
-`--releases` to check status, releases and both queue replays. The script
+`--releases` to check status, releases and the queue replays. The script
 uses system Chromium when available, otherwise Playwright's installed
 Chromium. The engine build has no browser dependency.
 

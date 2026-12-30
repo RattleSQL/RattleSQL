@@ -1,7 +1,7 @@
 {
   "release": "v0.3.1",
   "updated": "2026-12-30",
-  "today": "The CLI and drivers read closed SQLite files. A separate experimental writer can update one row and its index in a throwaway database. SQLite handles recovery.",
+  "today": "The CLI and drivers read closed SQLite files. A separate experimental writer can insert or update one indexed row in a throwaway database. SQLite handles recovery.",
   "rows": [
     {
       "name": "Open SQLite files",
@@ -27,8 +27,8 @@
     {
       "name": "Save changes",
       "detail": "Create tables, add, edit and delete rows",
-      "works": [1, "One-row update preview"],
-      "tested": [1, "Merge and reuse pages on main"],
+      "works": [1, "One-row writes on main"],
+      "tested": [1, "Index splits, merges and reuse"],
       "proved": [0, "Not yet"]
     },
     {

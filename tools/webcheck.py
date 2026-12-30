@@ -371,6 +371,34 @@ def page_reuse(page, url):
     press(page, "#page-reuse summary")
 
 
+def root_split(page, url):
+    replay = url + "coverage.html"
+    ready = "#root-split[open] #root-replay"
+    visit(page, replay + "#root-split", ready)
+    assert page.is_checked("#root-2")
+    for case in json.loads((SITE / "root.json").read_text()):
+        free = case["free"]
+        press(page, "#root-steps input:checked", "ArrowRight")
+        assert page.url.endswith(f"?free={free}#root-split")
+        assert page.is_checked("#root-" + str(free))
+        before, after = case["before"]*4, case["after"]*4
+        size = f"Stays at {after}" if before == after else f"{before} → {after}"
+        assert f"{case['keys']} keys" in page.inner_text("#root-split")
+        assert page.inner_text("#root-length") == f"{size} KiB · {case['after']} pages after INSERT"
+        records = ", ".join(map(str, case["records"]))
+        assert f"{case['journal']:,} bytes to save pages {records}." in page.inner_text("#root-log")
+        assert page.locator("#root-children .old").count() == free
+        assert page.locator("#root-children .new").count() == 2-free
+        for i, (n, keys) in enumerate(case["leaves"]):
+            node = page.locator("#root-children div").nth(i)
+            assert f"Page {n}" in node.inner_text() and f"{keys} keys" in node.inner_text()
+    press(page, "#root-steps input:checked", "ArrowLeft")
+    page.reload(wait_until="domcontentloaded")
+    page.locator(ready).wait_for(state="visible")
+    assert page.is_checked("#root-1")
+    press(page, "#root-split summary")
+
+
 def check_resume(page, url):
     run = json.loads((SITE / "imports.json").read_text())["resume"]
     visit(page, url + "coverage.html#engines", '#engines[open] a[href="#resume"]')
@@ -1466,6 +1494,7 @@ def main():
             full_leaf(page, url)
             index_split(page, url)
             page_reuse(page, url)
+            root_split(page, url)
             if not args.releases:
                 transfer(page, url)
                 flight(page, url)

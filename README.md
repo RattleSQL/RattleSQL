@@ -9,7 +9,7 @@ Swap the engine for one whose rules are checked by mathematical proof, so they h
 inputs nobody thought to test.
 
 <!-- today -->
-> **In development.** The CLI and drivers read closed SQLite files. A separate experimental writer can update one row and its index in a throwaway database. SQLite handles recovery.
+> **In development.** The CLI and drivers read closed SQLite files. A separate experimental writer can insert or update one indexed row in a throwaway database. SQLite handles recovery.
 <!-- /today -->
 
 **[rattlesql.dev](https://rattlesql.dev)** explains it with demos you can break.

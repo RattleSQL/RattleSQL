@@ -90,6 +90,35 @@ function application(list, score, requests, rows) {
   document.getElementById(score).value = requests.filter(r => r.matched).length + ' / ' + requests.length;
 }
 
+function showRootSplit(cases) {
+  const steps = document.getElementById('root-steps');
+  function show(value) {
+    const {before, after, leaves, journal, records} = cases.find(item => item.free === Number(value));
+    const size = before === after ? 'Stays at ' + after * 4 + ' KiB' : before * 4 + ' → ' + after * 4 + ' KiB';
+    document.getElementById('root-length').textContent = size + ' · ' + after + ' pages after INSERT';
+    const children = document.getElementById('root-children');
+    children.replaceChildren();
+    for (const [page, keys] of leaves) {
+      const node = append(children, 'div', 'Page ' + page);
+      const reused = page <= before;
+      node.className = reused ? 'old' : 'new';
+      append(node, 'strong', keys + ' keys');
+      append(node, 'span', reused ? 'Reused' : 'Added');
+    }
+    document.getElementById('root-log').textContent =
+      'Rollback journal · ' + journal.toLocaleString('en-US') + ' bytes to save pages ' + records.join(', ') + '.';
+  }
+  steps.addEventListener('change', ({target}) => {
+    show(target.value);
+    history.replaceState(null, '', '?free=' + target.value + '#root-split');
+  });
+  const requested = location.hash === '#root-split' && new URLSearchParams(location.search).get('free');
+  const initial = Array.from(steps.querySelectorAll('input')).find(input => input.value === requested);
+  if (initial) initial.checked = true;
+  show(steps.querySelector(':checked').value);
+  document.getElementById('root-replay').hidden = false;
+}
+
 function showReuse(stages) {
   const steps = document.getElementById('reuse-steps');
   const notes = {
@@ -1540,12 +1569,13 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, imports, filters, elements, totals, spelling, counts, search, rates, radio, parentheses, queues, comparisons, states, bands, intervals, priority, split, reuse] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, imports, filters, elements, totals, spelling, counts, search, rates, radio, parentheses, queues, comparisons, states, bands, intervals, priority, split, reuse, roots] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('imports'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses'), read('queues'), read('comparisons'), read('states'), read('bands'), read('intervals'), read('priority'), read('split'), read('reuse')]);
+     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('imports'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses'), read('queues'), read('comparisons'), read('states'), read('bands'), read('intervals'), read('priority'), read('split'), read('reuse'), read('root')]);
   showPriority(priority);
   showSplit(split);
   showReuse(reuse);
+  showRootSplit(roots);
   showParentheses(parentheses);
   showQueue(queues);
   showComparisons(comparisons);
