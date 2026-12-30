@@ -52,6 +52,21 @@ class EditNames(update.UpdateCase):
                 self.build(key)
                 self.compare(f'"{key}"')
 
+    def test_stored_byte_order_mark(self):
+        # SQLite skips the first mark but preserves the quoted one. Mixing
+        # up these slots changes the indexed column without updating queue.
+        mark = "\ufeff"
+        update.build(self.path, f'CREATE TABLE t(id INTEGER PRIMARY KEY, {mark}p INTEGER, "{mark}p" INTEGER);'
+                                'CREATE INDEX queue ON t(p); INSERT INTO t VALUES(1,4,5);')
+        for new in (7, 777):
+            with self.subTest(new=new):
+                sql = f'UPDATE t SET "{mark}p"={new} WHERE id=1'
+                control = self.root / "sqlite.db"
+                control.write_bytes(self.sqlite_does(sql))
+                self.assertEqual(update.rows(control, ("t",)), [[(1, 1, 4, new)]])
+                self.refuse(sql, "quote this identifier")
+        self.assertEqual(update.rows(self.path, ("t",)), [[(1, 1, 4, 5)]])
+
     def test_reserved_names(self):
         for sql in ("DELETE FROM select WHERE id=2", 'UPDATE "select" SET from=5 WHERE id=2',
                     'UPDATE select SET "from"=5 WHERE id=2', 'INSERT INTO select VALUES(4,5)',

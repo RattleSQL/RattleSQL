@@ -69,6 +69,8 @@ Test new syntax beyond those cases with small fixtures. Retain the [91 corpus ch
 - [Quoted keys](../transactions/test_edit_names.py) guard against the [wrong-row update](release.md)
   in both v0.3 writer previews. Match 42 valid edits and refuse 22 without touching the database.
   Run `make crash-verify verify` for these and test_keyword_references on the read path.
+- Keep test_stored_byte_order_mark in the reader and writer. The [two spellings](update.md#byte-order-marks-in-stored-sql)
+  must never resolve to the same physical column. Check the fresh script rejection with `make writer-fast-test`.
 
 ## Interfaces
 

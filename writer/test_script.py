@@ -208,6 +208,7 @@ class RankedScripts(unittest.TestCase):
         script = create + index
         for sql in [create, script + index, script.replace("priority INTEGER", "ID INTEGER"),
                     script.replace("queue", "tasks"), script.replace("queue", "SQLITE_private"),
+                    script.replace("priority", "\ufeffpriority"),
                     script.replace("ON tasks(priority)", "ON tasks(id)"), create + "CREATE UNIQUE INDEX queue ON tasks(priority)",
                     script.replace("priority INTEGER", "priority INTEGER NOT NULL CHECK(priority >= 0)"),
                     script + "INSERT INTO tasks VALUES(1,NULL)", script + "INSERT INTO tasks VALUES(1,2,'extra')",

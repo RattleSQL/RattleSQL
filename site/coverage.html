@@ -656,10 +656,11 @@ copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
     <section id="releases" aria-labelledby="releases-title">
       <h2 id="releases-title">Release by release</h2>
       <p>Each release runs the same 24 queries on one sample database. A filled square means the values, types and row order matched SQLite. An empty square means the reader refused the query.</p>
-      <p><strong>Writer preview warning.</strong> The separate v0.3.0 and v0.3.1 queue demos can update the wrong
-        row if the primary key is named <code>"NULL"</code>. Use the
-        <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/update.md">v0.3.2 preview</a>
-        on disposable files only. The released readers cannot write.</p>
+      <p><strong>Use the writer preview on disposable files only.</strong>
+        If a table declaration contains a
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/update.md#byte-order-marks-in-stored-sql">byte-order mark</a>,
+        use SQLite. The v0.3.2 reader can select the wrong column and the preview can write to it.
+        The v0.3.0 and v0.3.1 previews can also update the wrong row if the key is named <code>"NULL"</code>.</p>
       <details id="full-leaf" class="page-replay">
         <summary>How did 1,100 jobs become 1,101 index entries?</summary>
         <p>In v0.3.2 the experimental writer moves job 1 from priority 7 to 3.

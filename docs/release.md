@@ -6,6 +6,11 @@ The CLI, SDK and registry packages remain read-only. The separate
 [experimental writer](update.md) can add, reprioritize and remove jobs on disposable queues.
 It rejects ambiguous bare identifiers that could select the wrong row in the previous previews.
 
+**Check the schema before using v0.3.2.** If the stored CREATE TABLE contains
+a [byte-order mark](update.md#byte-order-marks-in-stored-sql), use SQLite.
+The CLI can read the wrong column. The separate writer preview can update
+that column and leave a stale index. Main refuses the ambiguous declaration.
+
 **Known reader issue.** Avoid `true` and `false` as column names or aliases inside subqueries.
 `SELECT true FROM (SELECT 42 AS true)` returns 42 in v0.3.2 and 1 in SQLite.
 [Use an explicit name](cli.md#reading-a-query-result) such as `SELECT score FROM (SELECT 42 AS score)`.

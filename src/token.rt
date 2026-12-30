@@ -61,6 +61,10 @@ impl<'a> Tokens<'a> {
         // DEFAULT followed by a nonbreaking space and NULL can name text.
         let s = self.rest.trim_start_matches(|c: char| c.is_ascii_whitespace());
         if s.is_empty() { return Err("unexpected end of statement"); }
+        // SQLite skips a BOM at a token boundary. Treating it as part
+        // of a bare name could alias a different, quoted column in stored
+        // DDL. Refuse before interpreting names, types or constraints.
+        if s.starts_with('\u{feff}') { return Err("quote this identifier"); }
         let bytes = s.as_bytes();
         let mut i = 0;
         let first = bytes[0];
@@ -122,7 +126,7 @@ impl<'a> Tokens<'a> {
     // Keep the original quoting until the identifier position is known.
     // SQLite can reinterpret a keyword as a name in some positions, but
     // WHERE NULL=2 is a comparison with NULL even on a table with a "NULL"
-    // column. A leading byte order mark is whitespace to SQLite.
+    // column.
     pub fn sql_name(&mut self, expression: bool) -> Check<String> {
         let raw = self.rest.trim_start_matches(|c: char| c.is_ascii_whitespace());
         let name = self.name()?;
@@ -130,7 +134,7 @@ impl<'a> Tokens<'a> {
         let word = name.to_ascii_lowercase();
         // Reserved in statement names. Keep valid fallback names
         // such as KEY, INDEXED and END. CAST and RAISE start expressions.
-        if name.starts_with('\u{feff}') || matches!(word.as_str(),
+        if matches!(word.as_str(),
             "add" | "all" | "alter" | "and" | "as" | "autoincrement" | "between" | "case" | "check"
             | "collate" | "commit" | "constraint" | "create" | "default" | "deferrable" | "delete"
             | "distinct" | "drop" | "else" | "escape" | "except" | "exists" | "foreign" | "from"

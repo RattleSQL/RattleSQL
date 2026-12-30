@@ -42,6 +42,18 @@ class QueryTests(DatabaseCase):
                 if word in ("CURRENT_TIME", "CURRENT_DATE", "CURRENT_TIMESTAMP", "CAST", "RAISE"):
                     self.compare(f"SELECT t.{word} FROM t ORDER BY x", order.format(f"t.{word}"))
 
+    def test_stored_byte_order_mark(self):
+        mark = "\ufeff"
+        query = f'SELECT "{mark}p" FROM t'
+        self.create(f'CREATE TABLE t({mark}p INTEGER, "{mark}p" INTEGER); INSERT INTO t VALUES(4,5)')
+        with closing(sqlite3.connect(self.file)) as db:
+            self.assertEqual(db.execute(query).fetchall(), [(5,)])
+        self.cli(query, error=True)
+        self.cli("PRAGMA table_info(t)", error=True)
+        # Inside quotes or an identifier the same character is data.
+        self.create(f'CREATE TABLE t(p{mark}q INTEGER, "{mark}p" INTEGER); INSERT INTO t VALUES(4,5)')
+        self.compare(query, f'SELECT p{mark}q FROM t')
+
     def test_recursive_series(self):
         self.create("CREATE TABLE t(id INTEGER)")
         # Turso recursive-cte.sqltest: optional keyword and large linear count.

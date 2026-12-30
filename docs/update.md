@@ -5,6 +5,9 @@ Python wheel are read-only. The update preview adds a separate writer process.
 It is for Linux x86-64 with AVX2, glibc 2.34+, Python 3.10+ and a C compiler.
 Use a local filesystem with SQLite's usual POSIX locks and reliable syncs.
 
+**Use SQLite for schemas containing a [byte-order mark](#byte-order-marks-in-stored-sql).**
+The v0.3.2 preview can update the wrong column and leave an index inconsistent.
+
 **Use v0.3.2 or newer for the examples below.** The v0.3.0 and v0.3.1 writer
 previews misread `WHERE NULL=2` as a key lookup on a table whose primary key
 is named `"NULL"`. They update row 2 where SQLite updates nothing. The v0.3.2
@@ -192,6 +195,29 @@ RattleSQL creates a named queue. SQLite and RattleSQL take turns. Draining
 372 jobs frees six pages. Putting them back uses all six, keeping the file
 at 36 KiB. After creation, each native call commits one row. See [the checks](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#one-queue-two-writers)
 for the separate long-description example and the two refused inserts.
+
+## Byte-order marks in stored SQL
+
+SQLite skips U+FEFF at the start of a bare token and keeps it inside quotes.
+The v0.3.2 Linux CLI and writer preview treat both spellings as the same name.
+To check a database in SQLite, run the following query. It also finds marks
+inside quoted text, where they may be intentional.
+
+```sql
+SELECT name FROM sqlite_schema WHERE instr(sql, char(65279)) > 0;
+```
+
+The [regression](https://github.com/RattleSQL/RattleSQL/blob/main/transactions/test_edit_names.py)
+uses a table with an indexed column named `p` and a second column whose name
+starts with U+FEFF. Their values are 4 and 5. Asking for the second column
+returns 4 in the released CLI. Setting it to 7 with the preview changes the
+pair to (7, 5). SQLite 3.53.1 reports a missing index entry. SQLite alone
+produces (4, 7) and passes its integrity check.
+
+On main, the reader and writer refuse a mark at a token boundary. Quoted
+names still preserve it. A refusal leaves the original file unchanged.
+If an older preview touched such a file, compare the rows with a known
+good copy. An integrity check alone cannot tell which column was intended.
 
 ## What can change
 
