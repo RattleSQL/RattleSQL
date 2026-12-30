@@ -107,7 +107,11 @@ pub fn record<F: FnMut(usize, usize) -> Check<Vec<u8>>>(
     let spilled = if header > local.len() { fetch(0, header)? } else { Vec::new() };
     let tags = if header > local.len() { &spilled[..] } else { &local[..header] };
     let mut body = header;
-    let mut fields = Vec::new();
+    // Every field needs at least one header byte. Cap the reservation
+    // at the declared width, or eight fields for raw records without a
+    // schema. A longer header can contain multi-byte serial types.
+    let slots = if selected.is_empty() { 8 } else { selected.len() };
+    let mut fields = Vec::with_capacity((header - at).min(slots));
     while at < header {
         let tag = varint(tags, &mut at)?;
         let n = width(tag)?;

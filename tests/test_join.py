@@ -55,6 +55,27 @@ class JoinTests(DatabaseCase):
                 self.compare(sql, params=(1, "COMPLETE", 0, "INF_NEG", -1, "FINITE", 0,
                                           "INF_POS", 1, count, offset))
 
+    def test_rowid_probe_order(self):
+        # Consecutive runs in a relationship can be interrupted by holes,
+        # NULL, unrelated keys or a reference back to an earlier parent.
+        self.create("""
+            CREATE TABLE parent(id INTEGER PRIMARY KEY, name TEXT);
+            CREATE TABLE child(id INTEGER PRIMARY KEY, owner INTEGER, value REAL);
+            INSERT INTO parent VALUES(-3,'one'),(2,'two'),(6,'three'),(9,'four');
+            INSERT INTO child VALUES(1,-3,1),(2,2,2),(3,2,3),(4,NULL,4),(5,3,5),
+                (6,6,6),(7,9,7),(8,10,8),(9,-3,9),(10,9,10),(11,2,11);
+        """)
+        for source in ("parent JOIN child", "child JOIN parent", "child LEFT JOIN parent"):
+            query = f"SELECT child.id,parent.name,child.value FROM {source} ON parent.id=child.owner"
+            self.compare(query + " ORDER BY child.id",
+                         query + " AND child.value>2 ORDER BY CASE WHEN name='two' THEN 0 ELSE 1 END,"
+                                 " child.value DESC LIMIT 5 OFFSET 1")
+        self.compare("SELECT c.id,p.name,a.name FROM child c JOIN parent p ON c.owner=p.id"
+                     " LEFT JOIN parent a ON c.id=a.id ORDER BY c.id")
+        self.create("CREATE TABLE p(id INTEGER PRIMARY KEY); CREATE TABLE c(owner INTEGER);"
+                    "INSERT INTO c VALUES(1),(2),(1),(NULL)")
+        self.compare("SELECT c.owner,p.id FROM c LEFT JOIN p ON c.owner=p.id ORDER BY c.owner")
+
     def test_case_sort_key(self):
         # Adapted from Turso left-join-case-iif-null-masking.sqltest.
         # Copyright 2024 the Turso authors. MIT, see third_party/turso/LICENSE.md.

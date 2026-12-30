@@ -238,7 +238,7 @@ impl Link {
     // Prefixes contain restored, possibly NULL or repeated rowids.
     // Only the new right input still has a physical, unique row.id.
     fn combine<F: FnMut(Row) -> Check<bool>>(&self, left: &Buffer, right: &Buffer, real: &[bool], pairs: &mut usize,
-               room: &mut usize, mut emit: F) -> Check<()> {
+               room: &mut usize, width: usize, mut emit: F) -> Check<()> {
         // Compute each substring once, before emitting any pairs. Both
         // inputs and subsequent steps share the joined payload budget.
         let mut x = Vec::new();
@@ -263,7 +263,7 @@ impl Link {
                 if self.keep_right { seen[i] = true; }
                 *found = true;
             }
-            let mut fields = Vec::new();
+            let mut fields = Vec::with_capacity(width);
             append(&mut fields, a, room)?;
             if let Some(i) = c { append(&mut fields, &right.rows[i], room)?; }
             else {
@@ -381,12 +381,19 @@ impl Link {
                 } else {
                     (&right.rows, &left.rows, foreign)
                 };
+                // Related rows often arrive in parent order. Try the
+                // previous hit or its successor on the physical rowid
+                // side, never assuming the foreign keys are sorted.
+                let mut hint = 0;
                 for (i, source) in many.iter().enumerate() {
                     let target = match &source.fields[slot] {
                         Value::Null => None,
+                        Value::Integer(n) if unique.get(hint).is_some_and(|r| r.id == *n) => Some(hint),
+                        Value::Integer(n) if unique.get(hint + 1).is_some_and(|r| r.id == *n) => Some(hint + 1),
                         Value::Integer(n) => find(unique, *n),
                         _ => return Err("JOIN requires stored integer keys"),
                     };
+                    if let Some(at) = target { hint = at; }
                     let mut found = false;
                     if primary_left {
                         if let Some(a) = target {
@@ -404,7 +411,7 @@ impl Link {
         for (i, matched) in seen.into_iter().enumerate() {
             if matched { continue; }
             charge(pairs)?;
-            let mut fields = Vec::new();
+            let mut fields = Vec::with_capacity(width);
             for _ in 0..self.split { fields.push(Value::Null); }
             append(&mut fields, &right.rows[i], room)?;
             if emit(Row { id: 0, fields })? { break; }
@@ -464,8 +471,10 @@ impl Join {
             // as a sort. Charge failed candidates and payload across all
             // steps. Apply WHERE and the result window only at the end.
             let mut prefix = Buffer::new();
-            step.combine(&left, right, &plan.real, &mut pairs, &mut room, |row| {
-                // The sort can append fields after the last join step.
+            // Only the last step can append hidden sort keys. Reserve
+            // exactly those slots, including the rowid sentinel.
+            let width = if i + 1 < self.links.len() { step.end } else { plan.real.len() };
+            step.combine(&left, right, &plan.real, &mut pairs, &mut room, width, |row| {
                 if i + 1 < self.links.len() {
                     prefix.push(row, step.end)?;
                     return Ok(false);
