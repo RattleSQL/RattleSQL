@@ -418,6 +418,7 @@ pub struct Place {
     pub base: usize,
     pub index: usize,
     pub start: usize,
+    pub overflow: bool,
     len: usize,
     pub tags: usize,
     pub header: usize,
@@ -462,9 +463,11 @@ pub fn check_space(p: &[u8], used: &mut [bool], top: usize) -> Check<()> {
 }
 
 impl Place {
-    pub fn record(&self) -> &[u8] {
+    pub fn record(&self) -> Check<&[u8]> {
+        // Repacking a prefix as a complete row would lose the overflow link.
+        if self.overflow { return Err("cannot resize an overflow record"); }
         let offset = self.start - self.base;
-        &self.page.bytes[offset..offset + self.len]
+        Ok(&self.page.bytes[offset..offset + self.len])
     }
 
     pub fn cells(&self) -> Check<Vec<Vec<u8>>> { self.page.leaf_cells() }
@@ -658,8 +661,8 @@ pub(crate) fn prune_leaf(db: &Snapshot, root: u32, empty: u32)
     Ok((links, cells))
 }
 
-// Descend to a rowid and walk its record header to a physical slot. Only a
-// record that lies whole on its leaf has a place that an update can use.
+// Walk the entire record header and charge each field against the logical
+// length. On a spilled row both the header and edited field must be local.
 pub fn place(db: &Snapshot, root: u32, id: i64, slot: usize) -> Check<Option<Place>> {
     let mut n = root;
     for _ in 0..33 {
@@ -674,14 +677,16 @@ pub fn place(db: &Snapshot, root: u32, id: i64, slot: usize) -> Check<Option<Pla
         let mut at = 0;
         let len = varint(cell, &mut at)? as usize;
         if varint(cell, &mut at)? as i64 != id { return Ok(None); }
-        if wire::local_payload(db.header.usable, len) != len { return Err("the row uses overflow pages"); }
-        if len > cell.len() - at { return Err("truncated local payload"); }
-        let record = &cell[at..at + len];
+        let local = wire::local_payload(db.header.usable, len);
+        let overflow = local != len;
+        if local > cell.len() - at { return Err("truncated local payload"); }
+        let record = &cell[at..at + local];
         let base = (n as usize - 1) * db.header.size;
         let start = base + page.bytes.len() - cell.len() + at;
         let mut pos = 0;
         let header = varint(record, &mut pos)? as usize;
         if header < pos || header > len { return Err("invalid record header"); }
+        if header > local { return Err("the header uses overflow pages"); }
         let tags = pos;
         let mut body = header;
         let mut found = None;
@@ -700,7 +705,11 @@ pub fn place(db: &Snapshot, root: u32, id: i64, slot: usize) -> Check<Option<Pla
         // ADD COLUMN leaves older records short. The default lives in the schema.
         if body != len { return Err("extra bytes in record body"); }
         let (tag_at, tag_end, tag, body, width) = found.ok_or("the row was written before this column existed")?;
-        return Ok(Some(Place { page, base, index: i, start, len, tags, header, tag_at, tag_end, tag, body, width }));
+        if overflow && (body + width > local || tag_end != tag_at + 1 || !matches!(tag, 1..=6 | 8 | 9)) {
+            return Err("need a local integer on a row with overflow pages");
+        }
+        return Ok(Some(Place { page, base, index: i, start, overflow, len, tags, header,
+                               tag_at, tag_end, tag, body, width }));
     }
     Err("table too deep")
 }

@@ -302,12 +302,20 @@ impl IndexPlan<'_> {
     // A free leaf can contain arbitrary stale data. Check all links,
     // even in trunks we won't edit. Count each live and free page once.
     fn ownership(&self, database: &Database, header: &[u8]) -> Check<()> {
+        Self::check_pages(database, header, Some(self))
+    }
+
+    // A local overwrite on a spilled row needs the same exclusive page
+    // ownership as an allocation, even when no index or free page changes.
+    fn check_pages(database: &Database, header: &[u8], checked: Option<&IndexPlan<'_>>) -> Check<()> {
         let db = &database.db;
         let bad = "cannot verify free page";
         let invalid = "invalid freelist trunk";
         let mut seen = std::collections::BTreeSet::new();
-        seen.insert(self.root);
-        for leaf in self.leaves { seen.insert(leaf.page); }
+        if let Some(plan) = checked {
+            seen.insert(plan.root);
+            for leaf in plan.leaves { seen.insert(leaf.page); }
+        }
         let mut next = be32(header, 32);
         let mut left = be32(header, 36) as usize;
         while next != 0 {
@@ -327,14 +335,14 @@ impl IndexPlan<'_> {
         }
         if left != 0 { return Err(invalid); }
         let mut roots = vec![(1, false)];
-        let mut edited = false;
+        let mut edited = checked.map(|plan| plan.root);
         for row in &database.schema {
             let [Value::Text(kind), _, _, Value::Integer(root), _] = &row.fields[..] else { return Err(bad); };
             if *root == 0 && (kind == "trigger" || kind == "view") { continue; }
             if *root < 2 || *root > db.header.pages as i64 { return Err(bad); }
             let n = *root as u32;
-            if kind == "index" && n == self.root && !edited {
-                edited = true;
+            if kind == "index" && edited == Some(n) {
+                edited = None;
             } else if kind == "index" {
                 roots.push((n, true));
             } else if kind == "table" {
@@ -803,7 +811,7 @@ fn resize<F: Fn(&mut Vec<u8>, u64) -> Check<()>>(
 ) -> Check<Patch> {
     if usable != 4096 { return Err("need a 4096-byte leaf"); }
     if value.len() > usable { return Err("the new row needs overflow pages"); }
-    let old = place.record();
+    let old = place.record()?;
     let mut tags = old[place.tags..place.tag_at].to_vec();
     put(&mut tags, tag)?;
     tags.extend_from_slice(&old[place.tag_end..place.header]);
@@ -1007,6 +1015,12 @@ impl Database {
         if col.alias { return Err("changing a rowid would move the row"); }
         if index.is_some() && (!col.integer || !col.binary()) { return Err("an index uses this column"); }
         let place = tree::place(&self.db, root, ask.id, col.stored)?.ok_or("no such row")?;
+        if place.overflow {
+            // Adapt Turso's equal-size overwrite (MIT, see third_party/turso).
+            // Keep the old chain in place and check it through its final zero.
+            if index.is_none() { place.cells()?; }
+            IndexPlan::check_pages(self, &self.db.page(1)?, None)?;
+        }
 
         match (&ask.value, place.tag) {
             (Value::Integer(n), 1..=6 | 8 | 9) => {
