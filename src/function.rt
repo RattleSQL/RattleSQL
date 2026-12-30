@@ -63,6 +63,7 @@ pub enum PairOp {
 #[derive(PartialEq)]
 pub enum Key {
     Literal(Value),
+    Case { arms: Vec<(crate::filter::Test, Value)>, fallback: Value, real: bool },
     Arithmetic(scalar::Calculation, bool), // restore REAL affinity before evaluation
     ModConstant(Value, bool), // true if the constant is the dividend
     PairName(String, crate::sql::Reference), // right operand, before binding FROM
@@ -131,6 +132,7 @@ impl Key {
         match (self, other) {
             (Key::Literal(Value::Real(a)), Key::Literal(Value::Real(b))) => a.to_bits() == b.to_bits(),
             (Key::Literal(a), Key::Literal(b)) => a == b,
+            (Key::Case { .. }, Key::Case { .. }) => self == other,
             (Key::Pair { .. }, Key::Pair { .. }) | (Key::Range(..), Key::Range(..)) => self == other,
             (Key::List { items: a, negated: n, real: x, .. }, Key::List { items: b, negated: m, real: y, .. }) =>
                 n == m && x == y && a == b,
@@ -156,6 +158,19 @@ impl Key {
     pub fn evaluate(&self, cell: &Cell<'_>, room: &mut usize) -> Check<Value> {
         match self {
             Key::Literal(v) => crate::group::copy_value(v, false, room),
+            // Turso translate_case_expr at e716c4d73a63 branches to a shared
+            // return label. Stop even when the chosen sort key is NULL.
+            Key::Case { arms, fallback, real } => {
+                let promoted;
+                let input = match cell {
+                    Cell::Integer(n) if *real => { promoted = Cell::Real(*n as f64); &promoted }
+                    _ => cell,
+                };
+                for (test, rank) in arms {
+                    if test.accepts_cell(input)? { return crate::group::copy_value(rank, false, room); }
+                }
+                crate::group::copy_value(fallback, false, room)
+            }
             Key::Arithmetic(op, real) => match cell {
                 Cell::Integer(n) if *real => op.value(&Cell::Real(*n as f64)),
                 _ => op.value(cell),

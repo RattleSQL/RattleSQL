@@ -3396,6 +3396,34 @@ fn bound_arithmetic(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: 
     Ok(Some((key, Key::Arithmetic(op, numeric_field(table, key)?.real))))
 }
 
+// A searched CASE sort key reads one hidden column after WHERE and
+// outer-join NULL extension. Bind every arm now, including skipped ones,
+// so the following ordering terms and pagination see the right parameters.
+fn case_order(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
+              next: &mut usize, computed: &mut Vec<(usize, Key)>) -> Prepared<usize> {
+    let booleans = visible.booleans && unshadowed(table);
+    let mut arms = Vec::new();
+    let mut source = None;
+    while t.eat("when") {
+        if arms.len() == MAX_TERMS { return Err(PrepareError::Sql("too many CASE conditions")); }
+        let parens = t.eat("(");
+        let slot = key_slot(t, table, visible, KeyUse::Input)?;
+        if source.is_some() && source != Some(slot) {
+            return Err(PrepareError::Sql("CASE ordering requires one source column"));
+        }
+        source = Some(slot);
+        let test = condition(t, &domain(table, slot), params, next, booleans)?;
+        if parens { t.expect(")")?; }
+        t.expect("then")?;
+        arms.push((test, case_value(t, params, next, booleans)?));
+    }
+    let key = source.ok_or("expected WHEN in CASE ordering")?;
+    let fallback = if t.eat("else") { case_value(t, params, next, booleans)? } else { Value::Null };
+    t.expect("end")?;
+    let op = Key::Case { arms, fallback, real: domain(table, key).real };
+    Ok(computed_slot(table, key, op, computed)?)
+}
+
 fn computed_column(t: &mut Tokens<'_>, table: &Table, visible: &Scope, params: &[Cell<'_>],
                    next: &mut usize, computed: &mut Vec<(usize, Key)>) -> Prepared<Option<usize>> {
     if let Some((key, op)) = bound_arithmetic(t, table, visible, params, next)? {
@@ -5517,6 +5545,8 @@ pub(crate) fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Proj
                 if count { cols.len() } else { sort_output(&table, i, &mut slots, &mut calculations, &mut computed)? }
             } else if count {
                 key_slot(&mut t, &table, visible, KeyUse::CountOrder)?
+            } else if t.eat("case") {
+                case_order(&mut t, &table, visible, params, &mut next, &mut computed)?
             } else if let Some(slot) = computed_column(&mut t, &table, visible, params, &mut next, &mut computed)? {
                 slot
             } else {

@@ -26,6 +26,11 @@ outside RattleSQL packages.
   in a smaller prefix for an inner equality on a declared rowid. Sorting preserves duplicate
   keys without Turso's hash table or VM. See test_relationship_order_ties for the observed
   SQLAlchemy order, NULLs and the explicit CROSS case.
+* [translate_case_expr](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/expr/translator.rs#L831-L869)
+  skips a NULL guard and returns immediately on a match. Our [sort key](../../src/function.rt)
+  tests one column in a loop instead of emitting VM branches. [test_case_sort_key](../../tests/test_join.py)
+  moves the NULL check from Turso's [outer join](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/left-join-case-iif-null-masking.sqltest#L3-L20)
+  to ORDER BY and assigns constant ranks. The same key orders finite and infinite scores in test_best_trial.
 * [Turso's operand swap test](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/expr/comparison.rs#L379-L417)
   keeps equality symmetric. Its planner resolves collation and affinity before choosing a key.
   [RattleSQL](../../src/sql.rt) applies that rule only to a bare left parameter and a column.

@@ -31,6 +31,58 @@ class JoinTests(DatabaseCase):
                     for row, reference in zip(rows, expected):
                         self.assertEqual(list(map(type, row)), list(map(type, reference)))
 
+    def test_best_trial(self):
+        # Optuna 5.1.0 through SQLAlchemy 2.1.10. Neither ordering field
+        # is projected. Both infinities have a NULL score on disk.
+        self.create("""
+            CREATE TABLE trials(trial_id INTEGER PRIMARY KEY, study_id INTEGER, state VARCHAR(8));
+            CREATE TABLE trial_values(trial_id INTEGER, objective INTEGER, value_type VARCHAR(7), value REAL);
+            INSERT INTO trials VALUES (1,1,'COMPLETE'), (2,1,'COMPLETE'), (3,1,'COMPLETE'),
+                (4,1,'COMPLETE'), (5,1,'COMPLETE'), (6,1,'RUNNING'), (7,2,'COMPLETE');
+            INSERT INTO trial_values VALUES (1,0,'FINITE',0.8), (2,0,'INF_POS',NULL),
+                (3,0,'FINITE',0.1), (4,0,'INF_NEG',NULL), (5,0,'FINITE',0.4),
+                (6,0,'INF_NEG',NULL), (7,0,'INF_POS',NULL), (1,1,'FINITE',-1);
+        """)
+        for direction in ("ASC", "DESC"):
+            sql = f"""SELECT trials.trial_id AS trials_trial_id
+                FROM trials JOIN trial_values ON trials.trial_id = trial_values.trial_id
+                WHERE trials.study_id = ? AND trials.state = ? AND trial_values.objective = ?
+                ORDER BY CASE WHEN (trial_values.value_type = ?) THEN ?
+                              WHEN (trial_values.value_type = ?) THEN ?
+                              WHEN (trial_values.value_type = ?) THEN ? END {direction},
+                         trial_values.value {direction} LIMIT ? OFFSET ?"""
+            for count, offset in ((1, 0), (1, 1), (5, 0), (2, 4), (0, 0)):
+                self.compare(sql, params=(1, "COMPLETE", 0, "INF_NEG", -1, "FINITE", 0,
+                                          "INF_POS", 1, count, offset))
+
+    def test_case_sort_key(self):
+        # Adapted from Turso left-join-case-iif-null-masking.sqltest.
+        # Copyright 2024 the Turso authors. MIT, see third_party/turso/LICENSE.md.
+        self.create("""CREATE TABLE t1(id INT); CREATE TABLE t2(id INT, val INT);
+                       INSERT INTO t1 VALUES (1), (2), (3); INSERT INTO t2 VALUES (1,10), (3,30)""")
+        sort = "SELECT t1.id FROM t1 LEFT JOIN t2 ON t1.id=t2.id ORDER BY CASE "
+        self.compare(sort + "WHEN t2.val IS NULL THEN 1 ELSE 0 END, t1.id",
+                     sort + "WHEN t2.val=10 THEN NULL WHEN t2.val=10 THEN -1 ELSE 2 END NULLS LAST, t1.id",
+                     sort + "WHEN t2.val=30 THEN 1 END DESC, t1.id")
+        self.compare(sort + "WHEN t2.val=? THEN ? WHEN (t2.val=?) THEN ? ELSE ? END, t1.id LIMIT ?",
+                     params=(None, 3, 30, -1, 1, 2))
+        term = "WHEN t2.val=30 THEN 1 "
+        self.compare(sort + term * 64 + "END, t1.id")
+        for invalid in (term * 65 + "END", term + "WHEN t1.id=1 THEN 2 END",
+                        "WHEN id=1 THEN 1 END", "WHEN x.val=10 THEN 1 END",
+                        "WHEN t2.val=10 THEN 'bad' END", term + "ELSE t2.val END", term):
+            with self.subTest(invalid=invalid):
+                self.cli(sort + invalid + " LIMIT 0", error=True)
+
+    def test_case_sort_inputs(self):
+        # A rowid ordering key must still sort by rank first.
+        self.compare("SELECT title FROM a ORDER BY CASE WHEN id=5 THEN -1 ELSE 0 END, id",
+                     "SELECT title FROM a ORDER BY CASE WHEN num=2.0 THEN -1 ELSE 0 END, id",
+                     "SELECT id AS title FROM a ORDER BY CASE WHEN a.title='b' THEN 0 ELSE 1 END, id")
+        self.create("""CREATE TABLE t(kind TEXT, k INT PRIMARY KEY) WITHOUT ROWID;
+                       INSERT INTO t VALUES ('B',1),('A',2),('C',3)""")
+        self.compare("SELECT k FROM t ORDER BY CASE WHEN kind='B' THEN NULL ELSE 0 END NULLS LAST, k")
+
     def test_right_and_full(self):
         for mode in ("RIGHT", "RIGHT OUTER", "FULL", "FULL OUTER"):
             for key in ("a.id=b.k", "a.id=b.k AND b.id<>2", "a.id=b.k AND a.id IS NULL",

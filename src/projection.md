@@ -6,6 +6,8 @@
   Bind SELECT outputs before exposing their labels to filters. For WHERE, GROUP BY and HAVING, source
   names win and an ambiguous source stays ambiguous. ORDER BY prefers the first matching output.
   Check both rules with duplicate labels and hidden rowids in `tests/test_predicates.py`.
+  Bind each ORDER BY CASE guard to the same input slot. Evaluate on the final row, including an
+  outer join's NULL padding. A selected NULL ends the search. Check test_case_sort_key and test_best_trial.
   Parse NULL placement separately from ASC or DESC. Count bare NULL toward the term limit and skip
   it before name resolution. For streamed sorts, show why the key excludes NULL or selects only NULLs.
   Resolve ORDER BY collation on the logical column before remapping to storage. Stream a leading
