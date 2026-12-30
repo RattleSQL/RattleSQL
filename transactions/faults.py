@@ -288,8 +288,10 @@ def index_scans(path):
 def update_case(path, label):
     # Each edit starts with a closed SQLite file. Moving to a full leaf
     # changes the root and can involve a third child besides the endpoints.
-    if label in ("delete", "undelete"):
-        return test_index_delete.build_delete(path), index_scans, test_index_delete.DELETE_PAGES
+    if label in ("delete", "undelete", "drain", "undrain", "refill", "unrefill"):
+        build = {"delete": test_index_delete.build_delete, "drain": test_index_delete.build_drain,
+                 "refill": test_index_delete.build_refill}[label.removeprefix("un")]
+        return build(path), index_scans, test_index_delete.DELETE_PAGES
     if label == "update":
         update_demo.build(path)
         pages = 1, 2, 3
@@ -532,7 +534,8 @@ def main():
     for label in ("update", "cross", "adjacent", "distant", "remote", "triple", "outside", "restore",
                   "split", "undo", "reuse", "free", "leaf", "unleaf", "merge", "unmerge", "collapse",
                   "expand", "eight", "restore8", "far", "unfar", "root", "unroot", "mixed",
-                  "unmixed", "grow2", "ungrow2", "delete", "undelete"):
+                  "unmixed", "grow2", "ungrow2", "delete", "undelete",
+                  "drain", "undrain", "refill", "unrefill"):
         update_faults(label)
     lost_reply_faults()
     shared_faults()

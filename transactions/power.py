@@ -246,6 +246,8 @@ def resize(shrinking, split=False):
 # Fixture, written pages, original size in pages, final freelist head and length.
 EDITS = {
     "middle job": (test_index_delete.build_delete, test_index_delete.DELETE_PAGES, 3, 0, 0),
+    "last job": (test_index_delete.build_drain, test_index_delete.DELETE_PAGES, 3, 0, 0),
+    "first job": (test_index_delete.build_refill, test_index_delete.DELETE_PAGES, 3, 0, 0),
     "split": (test_index_update.build_split, (1, 4, 7, 8, 9, 10), 9, 0, 0),
     "three leaves": (test_split_chain.build_spare, test_split_chain.WRITES, 14, 0, 0),
     "reuse": (test_index_reuse.build_reuse, test_index_reuse.PAGES, 10, 0, 0),

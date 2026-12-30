@@ -26,6 +26,25 @@ def build_delete(path, direction="ASC"):
     return DELETE
 
 
+def build_drain(path, direction="ASC"):
+    # Adapt Turso's table and index seek_after_delete_to_empty cases.
+    update.build(path, f'{TABLE}; CREATE INDEX "by priority" ON tasks(priority {direction});'
+                 'INSERT INTO tasks VALUES(1,10);',
+                 pragmas="PRAGMA page_size=4096; PRAGMA auto_vacuum=NONE;")
+    return "DELETE FROM tasks WHERE id=1"
+
+
+def build_refill(path, direction="ASC"):
+    # SQLite can leave old bytes outside both content areas. They must
+    # disappear on commit and be restored verbatim by rollback.
+    sql = build_drain(path, direction)
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("PRAGMA secure_delete=OFF")
+        db.execute(sql)
+        db.commit()
+    return "INSERT INTO tasks VALUES(1,11)"
+
+
 class IndexedDelete(update.UpdateCase):
     def scans(self, path):
         with closing(sqlite3.connect(path)) as db:
@@ -34,9 +53,9 @@ class IndexedDelete(update.UpdateCase):
             self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
             return rows
 
-    def refuse(self, sql=DELETE, reason=None):
+    def refuse(self, sql=DELETE, reason=None, *, operation="delete"):
         before = self.path.read_bytes()
-        run = batches.execute(self.root, "commit", ["delete", sql])
+        run = batches.execute(self.root, "commit", [operation, sql])
         self.assertEqual(run.returncode, 1, run.stderr)
         self.assertEqual(run.stdout.splitlines(), [b"ready"])
         if reason:
@@ -89,6 +108,53 @@ class IndexedDelete(update.UpdateCase):
         batches.complete(self.root, "commit", ["delete", sql])
         self.assertEqual(self.scans(self.path), [])
         self.refuse(sql, "no such row")
+
+    def test_drain_and_refill(self):
+        for direction in ("ASC", "DESC"):
+            for build, old, new in ((build_drain, [(10, 1)], []), (build_refill, [], [(11, 1)])):
+                with self.subTest(build=build.__name__, direction=direction):
+                    self.path.unlink(missing_ok=True)
+                    sql = build(self.path, direction)
+                    self.assertEqual(self.scans(self.path), old)
+                    before = self.path.read_bytes()
+                    reference = self.root / "control.db"
+                    reference.write_bytes(self.sqlite_does(sql))
+                    self.assertEqual(self.scans(reference), new)
+                    args = [sql.split()[0].lower(), sql]
+                    label = args[0] + direction
+                    folder = update.batches_copy(self.root, label)
+                    path = folder / "transfer.db"
+                    batches.complete(folder, "commit", args)
+                    self.assertEqual(self.scans(path), new)
+                    for query, expected in (
+                        (["SELECT priority,id FROM tasks WHERE id=1"], new),
+                        (['SELECT priority,id FROM tasks INDEXED BY "by priority" WHERE priority=10'], []),
+                        (["--index", "by priority"], new),
+                    ):
+                        output = subprocess.check_output([crash.READER, path, *query], timeout=10)
+                        self.assertEqual([tuple(json.loads(line)) for line in output.splitlines()], expected)
+                    after = path.read_bytes()
+                    self.assertEqual(after[:4096], reference.read_bytes()[:4096])
+                    self.assertEqual(len(after), 3*4096)
+                    if not new:
+                        for offset, kind in ((4096, 13), (8192, 10)):
+                            self.assertEqual(unpack_from(">BHHHB", after, offset), (kind, 0, 0, 4096, 0))
+                            self.assertEqual(after[offset+8:offset+4096], bytes(4088))
+                    reuse.check_cuts(self, label, args, before, after, old, new, DELETE_PAGES, self.scans)
+
+    def test_damaged_roots(self):
+        for build in (build_drain, build_refill):
+            self.path.unlink(missing_ok=True)
+            sql = build(self.path)
+            original = self.path.read_bytes()
+            for root in (4096, 8192):
+                for start, value in ((1, b"\x0f\xff"), (5, b"\x10\x01"), (7, b"\x01")):
+                    with self.subTest(build=build.__name__, root=root, offset=start):
+                        # A truncated freeblock, impossible content area or a phantom fragment.
+                        image = bytearray(original)
+                        image[root+start:root+start+len(value)] = value
+                        self.path.write_bytes(image)
+                        self.refuse(sql, operation=sql.split()[0].lower())
 
     def test_stale_before_lock(self):
         sql = build_delete(self.path)
