@@ -346,6 +346,31 @@ def index_split(page, url):
     assert not page.is_visible("#split-replay")
 
 
+def page_reuse(page, url):
+    replay = url + "coverage.html"
+    ready = "#page-reuse[open] #reuse-replay"
+    visit(page, replay + "#page-reuse", ready)
+    stages = json.loads((SITE / "reuse.json").read_text())
+    for stage in ("before", "merge", "split"):
+        if stage != "before":
+            press(page, "#reuse-steps input:checked", "ArrowRight")
+            assert page.url.endswith(f"?stage={stage}#page-reuse")
+        data = stages[stage]
+        assert page.is_checked("#reuse-" + stage)
+        assert page.inner_text("#reuse-size") == "743 jobs · 14 pages · 56 KiB"
+        assert f"{len(data['leaves'])-1} keys" in page.inner_text("#reuse-title")
+        counts = [n for _, n in data["leaves"]] + ([0] if data["free"] else [])
+        assert page.locator("#reuse-pages strong").all_inner_texts() == list(map(str, counts))
+        marker = ".free" if data["free"] else ".back"
+        assert page.inner_text("#reuse-pages " + marker).startswith("p14")
+        fits(page)
+    page.reload(wait_until="domcontentloaded")
+    page.locator(ready).wait_for(state="visible")
+    assert page.is_checked("#reuse-split")
+    assert page.locator("#reuse-pages li").nth(1).inner_text().startswith("p14")
+    press(page, "#page-reuse summary")
+
+
 def check_resume(page, url):
     run = json.loads((SITE / "imports.json").read_text())["resume"]
     visit(page, url + "coverage.html#engines", '#engines[open] a[href="#resume"]')
@@ -1440,6 +1465,7 @@ def main():
             release_replay(page, url)
             full_leaf(page, url)
             index_split(page, url)
+            page_reuse(page, url)
             if not args.releases:
                 transfer(page, url)
                 flight(page, url)

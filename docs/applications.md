@@ -1,10 +1,10 @@
 # What did three Python projects ask SQLite to do?
 
-Wagtail asked SQLite to search a list of 164 IDs. The old reader
-stopped at 64. On main, RattleSQL can bind up to 256 parameters in
-[a table filter](cli.md#tables-and-filters). That change added **26 matches**
-across Wagtail, Django and SQLAlchemy. The [test results](#same-tests-two-drivers)
-include every SELECT the applications attempted.
+Which task should Wagtail show next? It asks for the first active task
+in a workflow without an approved or skipped state. One query joins two
+tables and looks two levels deeper for a match. RattleSQL on main now
+handles that combination. Across three projects the [same tests](#same-tests-two-drivers)
+produced **12 more matches** with SQLite.
 
 SQLite supplied every answer to the applications. On a private copy of
 each database, [shadow mode](../bindings/README.md#shadow-mode) checked
@@ -107,23 +107,24 @@ on all three projects.
 | [Django 6.0.11](../tools/django-shadow.lock) | basic, lookup, aggregation, expressions, queries | 1,008 | 30 | 3 |
 | [Wagtail 8.1.1](../tools/wagtail-shadow.lock) | Page querysets, collections, locales and revisions with Django 6.0.11 | 127 | 0 | 0 |
 
-In one run **6,958 of 9,439 SELECTs matched**. None of the completed
-comparisons differed. The remaining 2,481 couldn't be compared. A passing
+In one run **6,970 of 9,439 SELECTs matched**. None of the completed
+comparisons differed. The remaining 2,469 couldn't be compared. A passing
 upstream test can include many refusals or never execute a SELECT.
 
-The [previous build](https://github.com/RattleSQL/RattleSQL/tree/15dde15fb88af4fe3047af7c2cb1b7e376c3f0a7ad0b06fdb78d17292ed4a426)
-matched 6,932 on the same number of SELECTs. Six masked query shapes
-went from refused to matched on every execution. SQLAlchemy gained six
-matches on lists of 99 and 100 items, Django four on lists of 104, and
-Wagtail sixteen on lists of 164. The other outcomes were unchanged.
+The [previous build](https://github.com/RattleSQL/RattleSQL/tree/d56faeaa2059a3bd22d7474fe99c6ea15f76960067bcac6b43416f7e8ce28538)
+matched 6,958. This time, joins with EXISTS or NOT EXISTS added three
+matches in SQLAlchemy and five in Django. All eight executions of
+Wagtail's nested shape previously stopped at a native SQL refusal.
+Four now match. Python conversion prevented comparison on the other
+four. All other outcomes were unchanged.
 
 | Outcome | SQLAlchemy | Django | Wagtail | With Python functions |
 | --- | ---: | ---: | ---: | ---: |
-| Matched | 2,122 | 669 | 4,167 | 0 |
+| Matched | 2,125 | 674 | 4,171 | 0 |
 | Different | 0 | 0 | 0 | 0 |
-| Native SQL refusal | 166 | 381 | 64 | 174 |
+| Native SQL refusal | 163 | 376 | 56 | 174 |
 | Native bind refusal | 4 | 21 | 2 | 9 |
-| Python conversion | 0 | 248 | 659 | 0 |
+| Python conversion | 0 | 248 | 663 | 0 |
 | Cursor left undrained | 44 | 216 | 409 | 0 |
 | Unsupported Python parameters | 0 | 54 | 10 | 7 |
 | Snapshot unavailable | 0 | 8 | 5 | 0 |
@@ -136,6 +137,38 @@ shapes were a less-than comparison with a function (21), the corresponding
 less-than-or-equal comparison (12) and REGEXP with two sort keys (10).
 See [Django's earlier results](django.md) for changes across reader builds.
 
+## Which task comes next?
+
+In the [small example](../tests/test_join.py) using [Turso's fixture](../third_party/turso/in-correlated-subquery.sql),
+parent 3 has no children. Parent 2 has a child, but that child fails the
+inner IN filter. Both engines return 2 and 3 when asked for parents with
+no qualifying child.
+
+The same test builds a seven-task workflow. Review was approved,
+check was skipped and sign is inactive. The next task is **vote**.
+Its approval in a different run doesn't count. Here is the query with
+short names and literal values for the first run.
+
+```sql
+SELECT t.id, t.name, t.kind, t.active
+FROM task t JOIN link w ON t.id = w.task_id
+WHERE t.active AND w.workflow_id = 4
+  AND NOT EXISTS (
+    SELECT 1 FROM state v
+    WHERE v.id IN (
+      SELECT f.id FROM state f
+      WHERE f.run_id = 8 AND (f.status = 'approved' OR f.status = 'skipped')
+    ) AND v.task_id = t.id LIMIT 1
+  )
+ORDER BY w.sort_order LIMIT 1
+```
+
+The reader first collects successful state IDs and then their task IDs.
+Each set accepts up to 65,536 rows before removing duplicates. The join
+checks the finished set after accounting for missing rows. This covers
+[one correlated equality](cli.md#testing-for-a-related-row) and one
+independent integer IN or NOT IN inside it.
+
 ## Most frequent native refusals
 
 Rank the combined SQL and bind refusals by masked shape, breaking ties
@@ -145,7 +178,6 @@ can fall into the same row. A shape alone doesn't identify the missing feature.
 
 | Shape | SQLAlchemy | Django | Wagtail |
 | --- | ---: | ---: | ---: |
-| Four columns, inner join and nested NOT EXISTS | 0 | 0 | 8 |
 | Five columns, lower bounds joined by OR, sorted with LIMIT | 0 | 7 | 0 |
 | Five columns, upper bounds joined by OR, reverse sort with LIMIT | 0 | 6 | 0 |
 | Two columns, NOT EXISTS with equality and LIMIT | 0 | 5 | 0 |
@@ -155,13 +187,7 @@ can fall into the same row. A shape alone doesn't identify the missing feature.
 | Twelve columns and a single column as the filter | 0 | 0 | 4 |
 | Grouped SUM of three columns with an equality filter | 0 | 4 | 0 |
 | Five columns, joined with an extra equality and filtered by IN | 4 | 0 | 0 |
-
-The first shape asks which parents lack a child that passes another
-filter. In the [reduced test](../tests/test_join.py) on [Turso's fixture](../third_party/turso/in-correlated-subquery.sql),
-only parent 3 has no children. Apply the inner IN filter and parent 2
-also qualifies. SQLite returns 2 and 3. RattleSQL handles the correlated
-check and the inner IN separately and refuses their combination. This
-example isolates one obstacle in the larger joined Wagtail query.
+| Four columns, two joins with an extra equality and filtered by IN | 4 | 0 | 0 |
 
 ## Repeat before a release
 
@@ -182,6 +208,6 @@ fingerprint and the library digest. The combined command ranks all shapes
 from the current run before taking the top ten. It fails on a different
 answer, a changed test outcome or a project with no completed matches.
 
-Measured on 2026-12-29 with Python 3.12.16, SQLite 3.40.1 and the native
-reader with [longer parameter lists](https://github.com/RattleSQL/RattleSQL/tree/bd4f77dca5325b854f749b09edf7fef6b45104e93e29b870238b1956144937e6)
-(SHA-256 `80e40e6d7e5d077f2093e10244c09f12b4cd1c9f4f6f67284da2d6361c339b73`).
+Measured on 2026-12-30 with Python 3.12.16, SQLite 3.40.1 and the native
+reader with [joined EXISTS](https://github.com/RattleSQL/RattleSQL/tree/3a383196fb85981c55c145131218d8a3aa1bc6fd52359439b7f3c193b980f3a0)
+(SHA-256 `68a71eca1f2a07e812de4f29d1e8cac1cc37d154c59618d54679032b8cd87830`).

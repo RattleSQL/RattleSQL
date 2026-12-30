@@ -51,7 +51,7 @@ on a model of a Linux disk. [Pull the plug](https://rattlesql.dev/#crash).
 | **Use it from your code** | ◐ Partly | ◐ Partly | ○ Not yet |
 | **Everything else SQLite does** | ○ Not yet | ○ Not yet | ○ Not yet |
 
-As of v0.3.1, 29 December 2026. [See what’s behind each answer](https://rattlesql.dev/#progress).
+As of v0.3.1, 30 December 2026. [See what’s behind each answer](https://rattlesql.dev/#progress).
 <!-- /progress -->
 
 ## Try it

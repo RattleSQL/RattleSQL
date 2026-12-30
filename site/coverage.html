@@ -27,7 +27,18 @@
     th { color: var(--orange); font: 500 .78rem var(--mono); }
     td:first-child { font-variant-numeric: tabular-nums; }
     .page-replay { max-width: 52rem; }
-    #index-split { border-bottom: 1px solid var(--line); }
+    #page-reuse { border-bottom: 1px solid var(--line); }
+    #reuse-steps { grid-template-columns: repeat(3, 1fr); }
+    #reuse-size { color: #80e6c7; font: 500 .9rem/1.6 var(--mono); }
+    #reuse-pages { list-style: none; display: grid; grid-template-columns: repeat(5, 1fr);
+      padding: 0; gap: clamp(.23rem, 1.1vw, .75rem); margin: .5rem 0 1rem; }
+    #reuse-pages li { margin: 0; padding: .65rem 0 .75rem; background: #202c50; border-radius: .5rem;
+      text-align: center; color: #c3cce5; font: 500 clamp(.68rem, 2vw, .9rem)/1.6 var(--mono); }
+    #reuse-pages strong { display: block; font: 600 clamp(1.25rem, 4vw, 2rem)/1.25 Space, sans-serif; }
+    #reuse-pages .back { color: var(--ink); background: var(--orange); }
+    #reuse-pages .free { color: #80e6c7; background: none; border: 1px dashed currentColor; }
+    #reuse-title { margin-bottom: 0; color: var(--cream); }
+    #reuse-note { min-height: 3em; }
     .page-replay summary { font-size: 1.2rem; color: var(--cream); }
     .page-replay summary::marker { color: var(--orange); }
     .page-replay fieldset { display: grid; grid-template-columns: repeat(8, 1fr); padding: .3rem; border-radius: .7rem; }
@@ -522,6 +533,25 @@
         </div>
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#when-the-index-grows">See how the index grows</a>
       </details>
+      <details id="page-reuse" class="page-replay">
+        <summary>Can one page leave the index and come back?</summary>
+        <p>Two jobs jump up the queue. Follow page 14 through both edits in the experimental writer on main.</p>
+        <div id="reuse-replay" hidden>
+          <fieldset id="reuse-steps">
+            <legend>Choose a step in the queue</legend>
+            <input type="radio" name="reuse" id="reuse-before" value="before" checked><label for="reuse-before">Before</label>
+            <input type="radio" name="reuse" id="reuse-merge" value="merge"><label for="reuse-merge">Merge</label>
+            <input type="radio" name="reuse" id="reuse-split" value="split"><label for="reuse-split">Split</label>
+          </fieldset>
+          <div aria-live="polite" aria-atomic="true">
+            <p id="reuse-size"></p>
+            <p id="reuse-title"></p>
+            <ol id="reuse-pages" aria-label="Leaf pages in index order, then any free page"></ol>
+            <p id="reuse-note"></p>
+          </div>
+        </div>
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#when-a-page-comes-back">Reproduce both moves</a>
+      </details>
       <div class="scores" aria-label="Matches out of 24 reads">
         <div><span>v0.1.0</span><div class="cells" aria-hidden="true"></div><strong>1 / 24</strong></div>
         <div><span>v0.2.0</span><div class="cells" aria-hidden="true"></div><strong>15 / 24</strong></div>
@@ -557,9 +587,9 @@
         v0.1.0 matched SQLite once, v0.2.0 matched 15 times and <a href="#releases">v0.2.1 through v0.3.1 matched all 24</a>.
         The last gap was <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#recursive-integer-series">an integer series</a>.</p>
       <p>What did SQLAlchemy, Django and Wagtail ask SQLite to do?
-        On main, 6,958 of 9,439 SELECTs matched SQLite. Longer IN lists added 26 matches,
-        including 16 Wagtail queries that each used 164 placeholders.
-        No completed comparison differed. The other 2,481 SELECTs could not be compared.
+        On main, 6,970 of 9,439 SELECTs matched SQLite. Joins with EXISTS added 12 matches,
+        including four Wagtail queries that look for the next active task.
+        No completed comparison differed. The other 2,469 SELECTs could not be compared.
         <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md">See which queries stopped where</a>.</p>
       <p>RattleSQL matched SQLite on <strong>450 parameterized queries</strong>.
         Turso 0.8.4 matched 448. The two differences involve

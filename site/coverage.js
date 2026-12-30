@@ -90,6 +90,47 @@ function application(list, score, requests, rows) {
   document.getElementById(score).value = requests.filter(r => r.matched).length + ' / ' + requests.length;
 }
 
+function showReuse(stages) {
+  const steps = document.getElementById('reuse-steps');
+  const notes = {
+    before: 'Page 14 holds just one entry. Page 10 has room for one more.',
+    merge: 'The last job moves to page 10. Its old leaf merges with page 13, freeing page 14.',
+    split: 'Another job arrives at the full first leaf. Page 10 splits and page 14 returns as its neighbor. The file stays the same size.',
+  };
+  function show(stage) {
+    const {pages, root, leaves, free} = stages[stage];
+    const keys = leaves.length - 1;
+    const jobs = leaves.reduce((sum, [, count]) => sum + count, keys);
+    document.getElementById('reuse-size').textContent = jobs + ' jobs · ' + pages + ' pages · ' + pages * 4 + ' KiB';
+    document.getElementById('reuse-title').textContent =
+      'Page ' + root + ' holds ' + keys + ' keys. The rest are in these leaves.';
+    const list = document.getElementById('reuse-pages');
+    list.replaceChildren();
+    for (const [page, count] of leaves) {
+      const leaf = append(list, 'li', 'p' + page);
+      if (page === stages.merge.free) leaf.className = 'back';
+      append(leaf, 'strong', String(count));
+      leaf.append(count === 1 ? 'key' : 'keys');
+    }
+    if (free) {
+      const spare = append(list, 'li', 'p' + free);
+      spare.className = 'free';
+      append(spare, 'strong', '0');
+      spare.append('free');
+    }
+    document.getElementById('reuse-note').textContent = notes[stage];
+  }
+  steps.addEventListener('change', ({target}) => {
+    show(target.value);
+    history.replaceState(null, '', '?stage=' + target.value + '#page-reuse');
+  });
+  const requested = location.hash === '#page-reuse' && new URLSearchParams(location.search).get('stage');
+  const initial = Array.from(steps.querySelectorAll('input')).find(input => input.value === requested);
+  if (initial) initial.checked = true;
+  show(steps.querySelector(':checked').value);
+  document.getElementById('reuse-replay').hidden = false;
+}
+
 function showPriority({jobs, stops}) {
   const notes = {
     'write-1': 'The file header has changed. Both scans still find priority 7.',
@@ -1499,11 +1540,12 @@ function showSuites(target, score, {pin, suites}, windowFiles = false) {
 }
 
 async function report() {
-  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, imports, filters, elements, totals, spelling, counts, search, rates, radio, parentheses, queues, comparisons, states, bands, intervals, priority, split] = await Promise.all(
+  const [requests, original, rows, apps, example, artists, limits, credits, extra, ties, navigation, frames, neighbors, around, changes, jumps, albums, imports, filters, elements, totals, spelling, counts, search, rates, radio, parentheses, queues, comparisons, states, bands, intervals, priority, split, reuse] = await Promise.all(
     [read('catalogue'), read('queries'), read('rows'), read('workloads'), read('unsold'), read('artists'), read('limits'), read('credits'),
-     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('imports'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses'), read('queues'), read('comparisons'), read('states'), read('bands'), read('intervals'), read('priority'), read('split')]);
+     read('extra'), read('ties'), read('navigation'), read('frames'), read('neighbors'), read('around'), read('changes'), read('jumps'), read('albums'), read('imports'), read('filter'), read('elements'), read('totals'), read('spelling'), read('counts'), read('search'), read('rates'), read('radio'), read('parentheses'), read('queues'), read('comparisons'), read('states'), read('bands'), read('intervals'), read('priority'), read('split'), read('reuse')]);
   showPriority(priority);
   showSplit(split);
+  showReuse(reuse);
   showParentheses(parentheses);
   showQueue(queues);
   showComparisons(comparisons);
