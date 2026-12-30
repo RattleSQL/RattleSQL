@@ -20,9 +20,10 @@ wrong results and unconfirmed results. Tie proofs to a concrete failure and stat
 when both table leaves are full. A two-page redistribution cannot fit job 355. This is still a
 disposable queue. Prioritize a reproducible application failure if one arrives.
 
-**Next action.** Reproduce [test_both_table_leaves_full](transactions/test_index_insert.py) with
-the Python [insert helper](transactions/experimental.py). Compare the v0.3.2 preview, main and SQLite
-on the same 354-job file. Capture both table and index pages before choosing the allocation order.
+**Next action.** In [the insert planner](src/update.rt), extend the Turso table balance to three leaves
+when the [Python test](bindings/test_experimental_update.py) test_both_table_leaves_full needs one more page.
+Use the same page allocator for table and index changes. Start with no free pages, then a single trunk,
+then one leaf on a trunk. See the [observed layouts](docs/transactions.md#when-the-table-leaf-is-full).
 
 **Acceptance.** Check the third leaf, both signed dividers, exclusive ownership, both scans and
 a subsequent SQLite insert. Test rollback and every persistence boundary, with and without a free page.

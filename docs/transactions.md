@@ -1268,6 +1268,15 @@ checks the old bounds and keeps the existing child links. Both leaves
 must be nonempty children of the same two-child table root. Two full
 leaves that would require a third remain a refusal.
 
+**What happens at 355 jobs?** In the [Python test](../bindings/test_experimental_update.py)
+`test_both_table_leaves_full`, pages 3 and 4 each hold 177 jobs.
+Both v0.3.2 and main refused the insert without changing any bytes.
+SQLite 3.53.1 kept all 355 jobs on three leaves holding 133, 133 and 89 rows.
+Index leaf 6 grew from 184 to 185 entries without a split.
+With no free pages SQLite appended page 8. With a single free trunk it reused
+page 8 instead. With a trunk and one free leaf it reused page 9 and kept
+page 8 as the trunk. In each case both scans agreed and `integrity_check` passed.
+
 Run `make crash-test bindings-test`. The [insert tests](../transactions/test_index_insert.py)
 exercise both index directions with zero, one, two or four free pages.
 Across 130 commit stops and 96 rollback stops, SQLite recovers the

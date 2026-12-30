@@ -13,6 +13,7 @@ import sequence
 import test_index_cross
 import test_index_delete
 import test_index_insert
+import test_index_reuse
 import test_singleton
 import rattlesql
 from update_demo import BACK, MOVE, READS, build, build_queue, check, counter, next_job
@@ -283,6 +284,29 @@ class ExperimentalUpdate(unittest.TestCase):
                   'WHERE priority IS NOT NULL ORDER BY priority,id', ()),
                  ("SELECT id,priority FROM tasks NOT INDEXED ORDER BY id", ())]
         self.check_insert(sql, reads, 17)
+
+    def test_both_table_leaves_full(self):
+        base = test_index_insert.BASE
+        sql = test_index_insert.statement(base-1, base)
+        for free in (0, 1, 2):
+            with self.subTest(free=free):
+                self.path.unlink()
+                test_index_insert.populate(self.path, 354, "ASC")
+                test_index_reuse.retire(self.path, free)
+                before = self.path.read_bytes()
+                with self.assertRaisesRegex(experimental.Refused, "split the leaf"):
+                    experimental.insert(self.path, sql, expected_counter=counter(self.path), experimental=True)
+                self.assertEqual(self.path.read_bytes(), before)
+                self.assertFalse(self.log.exists())
+                # The same statement in SQLite adds one table leaf. One
+                # free page suffices, even when it is the freelist trunk.
+                with closing(sqlite3.connect(self.path)) as db:
+                    db.execute(sql)
+                    db.commit()
+                    self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+                    self.assertEqual(db.execute("PRAGMA freelist_count").fetchone(), (max(0, free-1),))
+                self.assertEqual(self.path.stat().st_size, len(before) + (0 if free else 4096))
+                self.assertEqual(rattlesql.query(self.path, "SELECT count(*) FROM tasks"), [(355,)])
 
     def check_insert(self, sql, reads, stops):
         self.old = self.path.read_bytes()
