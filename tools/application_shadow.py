@@ -231,8 +231,21 @@ def ranking(suites, python):
 
 def run(name):
     from package import ROOT, LIB
-    library = Path(os.getenv("RATTLESQL_LIB", LIB)).resolve(strict=True)
-    digest = sha256(library.read_bytes()).hexdigest()
+    # A checked rebuild can replace the output between the SQLite control
+    # and a later container launch. Hash and mount one private copy for
+    # every suite in this comparison.
+    data = Path(os.getenv("RATTLESQL_LIB", LIB)).read_bytes()
+    digest = sha256(data).hexdigest()
+    with TemporaryDirectory(dir=ROOT / ".local") as tmp:
+        library = Path(tmp) / "librattlesql.so"
+        library.write_bytes(data)
+        if name == "all":
+            return {key: measure(key, library, digest) for key in SUITES}
+        return measure(name, library, digest)
+
+
+def measure(name, library, digest):
+    from package import ROOT
     print("RattleSQL library", digest, *SUITES[name], flush=True)
     cache = ROOT / ".local" / (name + "-shadow")
     with TemporaryDirectory(dir=ROOT / ".local") as tmp:
@@ -252,10 +265,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("suite", choices=[*SUITES, "all"])
     name = parser.parse_args().suite
+    suites = run(name)
     if name != "all":
-        run(name)
         return
-    suites = {name: run(name) for name in SUITES}
     for python in (False, True):
         print("Native refusals", "with Python functions" if python else "without Python functions")
         print("total", *suites, "shape")
