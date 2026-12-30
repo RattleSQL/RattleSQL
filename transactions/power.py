@@ -70,7 +70,7 @@ def outcomes(frames, undo):
     final = frames["durable"].db
     draft = frames["records"].log
     hot = frames["armed"].log
-    crash.require(len(hot) in (16408, 20512, 24616, 28720, 32824, 36928) and hot[1:] == draft[1:] and draft[0] == 0, "bad activation")
+    crash.require(len(hot) in (16408, 20512, 24616, 28720, 32824, 36928, 41032) and hot[1:] == draft[1:] and draft[0] == 0, "bad activation")
     crash.require(start != final and frames["synced"] == Image(final, hot), "missing database sync")
     for name, snapshot in frames.items():
         step = name.split()[0]
@@ -263,6 +263,11 @@ EDITS = {
     # takes two listed leaves from a surviving trunk, or appends both pages.
     "balance reuse": (lambda p: test_index_insert.build_balance(p, 4), tuple(range(1, 9)), 9, 6, 2),
     "balance append": (lambda p: test_index_insert.build_balance(p, 0), tuple(range(1, 8)), 5, 0, 0),
+    "third append": (test_index_insert.build_third, test_index_insert.THIRD_PAGES, 7, 0, 0),
+    "third trunk": (lambda p: test_index_insert.build_third(p, 1), test_index_insert.THIRD_PAGES, 8, 0, 0),
+    "third rotate": (test_index_insert.build_nine, tuple(range(1, 10)), 9, 8, 1),
+    "both append": (test_index_insert.build_both, test_index_insert.BOTH_PAGES, 7, 0, 0),
+    "both reuse": (lambda p: test_index_insert.build_both(p, 2), test_index_insert.BOTH_PAGES, 9, 0, 0),
 }
 
 
@@ -344,8 +349,9 @@ def update_index(kind):
         # With a fixed length the counts depend on the number of
         # distinct changed pages. An append adds a separate size choice.
         fixed = {3: (80, 20, 43, 36), 5: (272, 24, 163, 132), 6: (528, 26, 323, 260),
-                 7: (1040, 28, 643, 516), 8: (2064, 30, 1283, 1028)}
-        growth = {"split": (432, 26, 227, 292), "one free": (224, 24, 115, 148),
+                 7: (1040, 28, 643, 516), 8: (2064, 30, 1283, 1028), 9: (4112, 32, 2563, 2052)}
+        growth = {"split": (432, 26, 227, 292), "third append": (432, 26, 227, 292),
+                  "both append": (1360, 29, 707, 1092), "one free": (224, 24, 115, 148),
                   "no free": (184, 23, 91, 140), "balance append": (688, 27, 355, 548)}
         totals = growth.get(kind, fixed[len(EDITS[kind][1])])
         crash.require((sum(counts.values()), len(counts), len(seen), replays) == totals,

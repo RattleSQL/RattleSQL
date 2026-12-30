@@ -18,6 +18,9 @@ from test_update_limit import digest
 TABLE = "CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INTEGER)"
 INSERT_PAGES = (1, 4, 5, 6, 7)
 BALANCE_PAGES = (1, 2, 3, 4, 5, 6, 7)
+THIRD_PAGES = (1, 2, 3, 4, 6, 8)
+BOTH_PAGES = (1, 2, 3, 4, 5, 6, 8, 9)
+FIRST = 2**49 - 4
 
 
 def statement(key, priority):
@@ -53,6 +56,39 @@ def build_insert(path, free=2, direction="ASC"):
 def build_balance(path, free=2, direction="ASC"):
     build_insert(path, free, direction)
     # Insert ahead of a full leaf, tied with the first job in the index.
+    return statement(BASE-1, BASE)
+
+
+def build_third(path, free=0, direction="ASC"):
+    # Two table leaves hold 177 full-width rows each. The first index
+    # leaf has space for one more entry without a new index page.
+    populate(path, 354, direction)
+    if free:
+        reuse.retire(path, free)
+    return statement(BASE-1, BASE)
+
+
+def build_both(path, free=0, direction="ASC"):
+    # The first four rowids need seven bytes in the table and eight
+    # in the index. Page 3 fits exactly 186 rows. Fill the last index
+    # slot on the left while adding the final table row on the right.
+    populate(path, 370, direction, first=FIRST)
+    with closing(sqlite3.connect(path)) as db:
+        db.execute(statement(FIRST+370, BASE-1 if direction == "ASC" else BASE+1))
+        db.commit()
+    if free:
+        reuse.retire(path, free)
+    return statement(FIRST-1, BASE)
+
+
+def build_nine(path):
+    # Leave no room on the left of either tree. One more tie moves
+    # an index divider and takes page 9 from the still-live trunk.
+    populate(path, 353, "ASC")
+    with closing(sqlite3.connect(path)) as db:
+        db.execute(statement(BASE+353, BASE))
+        db.commit()
+    reuse.retire(path, 2)
     return statement(BASE-1, BASE)
 
 
@@ -367,14 +403,120 @@ class IndexedInsert(update.UpdateCase):
                 self.path.write_bytes(data)
                 self.refuse(sql, reason)
 
+    def check_three_leaves(self, image, third, first):
+        # As in Turso's table balance, each divider copies the last
+        # rowid in the left child. The corresponding row stays there.
+        self.assertEqual(unpack_from(">B2xH3xI", image, PAGE), (5, 2, third))
+        slots = unpack_from(">HH", image, PAGE+12)
+        total = 0
+        for i, page in enumerate((3, 4, third)):
+            at = (page-1)*PAGE
+            kind, count = unpack_from(">B2xH", image, at)
+            self.assertEqual(kind, 13)
+            self.assertGreater(count, 0)
+            self.assertLessEqual(8+23*count, PAGE)
+            total += count
+            # All rowids here take nine bytes, including negative ones.
+            high = first+total-1
+            key = bytes(128 | ((high >> shift) & 127) for shift in range(57, 7, -7)) + bytes([high & 255])
+            last, = unpack_from(">H", image, at+8+2*(count-1))
+            self.assertEqual(unpack_from(">B9s", image, at+last), (11, key))
+            if i < 2:
+                self.assertEqual(unpack_from(">I9s", image, PAGE+slots[i]), (page, key))
+        self.assertEqual(total, 355)
+
     def test_both_table_leaves_full(self):
-        populate(self.path, 354, "ASC")
-        for base in (2*PAGE, 3*PAGE):
-            self.assertEqual(unpack_from(">B2xH", self.path.read_bytes(), base), (13, 177))
-        full = statement(BASE-1, BASE)
-        expected = self.sqlite_does(full)
-        self.assertEqual(unpack_from(">B2xH", expected, PAGE), (5, 2))
-        self.refuse(full, "split the leaf")
+        for free in (0, 1, 2):
+            for direction in ("ASC", "DESC"):
+                with self.subTest(free=free, direction=direction):
+                    self.path.unlink(missing_ok=True)
+                    sql = build_third(self.path, free, direction)
+                    before = self.path.read_bytes()
+                    for at in (2*PAGE, 3*PAGE):
+                        self.assertEqual(unpack_from(">B2xH", before, at), (13, 177))
+                    original = self.scans(self.path)
+                    reference = self.root / "reference.db"
+                    reference.write_bytes(self.sqlite_does(sql))
+
+                    label = f"third-{direction}-{free}"
+                    folder = update.batches_copy(self.root, label)
+                    args = ["insert", sql]
+                    steps = batches.complete(folder, "commit", args)
+                    path = folder / "transfer.db"
+                    after = path.read_bytes()
+                    pages = (*THIRD_PAGES, 9) if free == 2 else THIRD_PAGES
+                    self.assertEqual(steps[6:-3], [f"write-{n}" for n in pages])
+                    self.assertEqual(len(after), len(before) + (0 if free else PAGE))
+                    self.assertEqual(after[:PAGE], reference.read_bytes()[:PAGE])
+                    if free == 2:
+                        # Consume page 9 but retain the empty trunk.
+                        self.assertEqual(unpack_from(">II", after, 7*PAGE), (0, 0))
+                    for image in (after, reference.read_bytes()):
+                        self.check_three_leaves(image, pages[-1], BASE-1)
+                    rows = self.readers(path, reference)
+                    reuse.check_cuts(self, label, args, before, after, original, rows, pages, self.scans)
+                    # SQLite must reach the new right child on its next insert.
+                    for target in (path, reference):
+                        with closing(sqlite3.connect(target)) as db:
+                            db.execute(statement(BASE+354, BASE))
+                            db.commit()
+                    self.assertEqual(len(self.readers(path, reference)), 356)
+
+    def test_both_trees_grow(self):
+        for free, index_page, table_page in ((0, 8, 9), (1, 8, 9), (2, 9, 8), (3, 9, 10)):
+            for direction in ("ASC", "DESC"):
+                with self.subTest(free=free, direction=direction):
+                    self.path.unlink(missing_ok=True)
+                    sql = build_both(self.path, free, direction)
+                    before = self.path.read_bytes()
+                    original = self.scans(self.path)
+                    self.assertEqual([unpack_from(">H", before, n*PAGE+3)[0] for n in (2, 3, 5, 6)],
+                                     [186, 185, 185, 185])
+                    reference = self.root / "reference.db"
+                    reference.write_bytes(self.sqlite_does(sql))
+                    label = f"both-{direction}-{free}"
+                    folder = update.batches_copy(self.root, label)
+                    args = ["insert", sql]
+                    steps = batches.complete(folder, "commit", args)
+                    path = folder / "transfer.db"
+                    after = path.read_bytes()
+                    pages = (*BOTH_PAGES, 10) if free == 3 else BOTH_PAGES
+                    self.assertEqual(steps[6:-3], [f"write-{n}" for n in pages])
+                    self.assertEqual(len(after), len(before) + max(0, 2-free)*PAGE)
+                    self.assertEqual(unpack_from(">B2xH3xI", after, PAGE), (5, 2, table_page))
+                    self.assertEqual(after[(index_page-1)*PAGE], 10)
+                    self.assertEqual(unpack_from(">II", after, 32), (8, 1) if free == 3 else (0, 0))
+                    self.assertEqual(before[6*PAGE:7*PAGE], after[6*PAGE:7*PAGE])
+                    rows = self.readers(path, reference)
+                    reuse.check_cuts(self, label, args, before, after, original, rows, pages, self.scans)
+                    for target in (path, reference):
+                        with closing(sqlite3.connect(target)) as db:
+                            db.execute(statement(FIRST+371, BASE))
+                            db.commit()
+                    self.assertEqual(len(self.readers(path, reference)), 373)
+
+    def test_negative_table_dividers(self):
+        # Append to the full right child. Both divider rowids are negative.
+        sql = populate(self.path, 354, "DESC", first=-BASE)
+        reference = self.root / "reference.db"
+        reference.write_bytes(self.sqlite_does(sql))
+        batches.complete(self.root, "commit", ["insert", sql])
+        self.check_three_leaves(self.path.read_bytes(), 8, -BASE)
+        self.readers(self.path, reference)
+
+    def test_table_growth_limits(self):
+        sql = build_third(self.path, free=2)
+        before = self.path.read_bytes()
+        # The free leaf must not alias a table page, index page or trunk.
+        for page in range(2, 9):
+            with self.subTest(page=page):
+                damaged = bytearray(before)
+                pack_into(">I", damaged, 7*PAGE+8, page)
+                self.path.write_bytes(damaged)
+                self.refuse(sql)
+        self.path.unlink()
+        populate(self.path, 531, "ASC")
+        self.refuse(sql, "split the leaf")
 
     def test_refill_slot(self):
         build_insert(self.path)

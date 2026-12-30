@@ -10,7 +10,8 @@ use crate::format::{be16, be32};
 pub enum Patch {
     Bytes(usize, Vec<u8>, Vec<(usize, Vec<u8>)>), // changed index pages and any freelist header
     Leaf(usize, Vec<Vec<u8>>, Changes),
-    Pair { root: u32, left: u32, right: u32, high: i64, cells: Vec<Vec<u8>>, cut: usize, index: Changes },
+    // Page, signed maximum rowid and exclusive end in the ordered cells.
+    Table { root: u32, children: Vec<(u32, i64, usize)>, cells: Vec<Vec<u8>>, index: Changes },
 }
 
 struct Request { table: String, column: String, value: Value, key: String, id: i64 }
@@ -397,10 +398,9 @@ impl IndexPlan<'_> {
     // Adapt Turso balance_root and balance_non_root in one in-memory
     // step. The old root becomes an interior page. Its middle record
     // resides only there. Both children are new to this tree.
-    fn grow_root(&self, database: &Database, cells: &[Vec<u8>]) -> Check<Changes> {
+    fn grow_root(&self, pages: &[u32], cells: &[Vec<u8>]) -> Check<Changes> {
         let pivot = partition(cells, 0, cells.len()/2).ok_or("cannot divide the index root")?;
         let mut changed = Vec::new();
-        let pages = self.allocate(database, &mut changed, 2)?;
         let mut divider = pages[0].to_be_bytes().to_vec();
         divider.extend_from_slice(&cells[pivot]);
         changed.push((offset(self.root), (self.pack)(&[divider], Some(pages[1]))?));
@@ -409,7 +409,7 @@ impl IndexPlan<'_> {
         Ok(changed)
     }
 
-    fn insert(&self, database: &Database, new: Key) -> Check<Changes> {
+    fn insert(&self, database: &Database, new: Key, grow_table: bool) -> Check<(Changes, Option<u32>)> {
         let less = |d: &Key| compare(&new, d, self.descending) == Ordering::Less;
         let dest = self.dividers.iter().position(less).unwrap_or(self.dividers.len());
         let leaf = &self.leaves[dest];
@@ -417,23 +417,35 @@ impl IndexPlan<'_> {
         let at = keys.iter().position(less).unwrap_or(keys.len());
         keys.insert(at, new);
         let cells = encode(&keys, self.entry)?;
-        if cost(&cells) <= 4088 {
-            return Ok(vec![(offset(leaf.page), (self.pack)(&cells, None)?)]);
-        }
         let last = self.dividers.len();
-        if last == 0 { return self.grow_root(database, &cells); }
-        // No donor record to remove on INSERT.
-        for j in dest.saturating_sub(1)..=(last-1).min(dest) {
-            if let Some(changed) = self.balance(j, 2, self.keys.len(), new)? { return Ok(changed); }
+        let mut ready = None;
+        if cost(&cells) <= 4088 {
+            ready = Some(vec![(offset(leaf.page), (self.pack)(&cells, None)?)]);
+        } else if last > 0 {
+            // No donor record to remove on INSERT.
+            for j in dest.saturating_sub(1)..=(last-1).min(dest) {
+                ready = self.balance(j, 2, self.keys.len(), new)?;
+                if ready.is_some() { break; }
+            }
+            if ready.is_none() && last >= 2 {
+                ready = self.balance(first_divider(dest, last), 3, self.keys.len(), new)?;
+            }
         }
-        if last >= 2 {
-            let j = first_divider(dest, last);
-            if let Some(changed) = self.balance(j, 3, self.keys.len(), new)? { return Ok(changed); }
-        }
+        // Reserve from the same locked image exactly once. Independent
+        // plans would claim the same trunk entry or the same EOF slot.
+        let index_pages = if ready.is_some() { 0 } else if last == 0 { 2 } else { 1 };
         let mut changed = Vec::new();
-        let added = self.allocate(database, &mut changed, 1)?[0];
-        changed.extend(self.split(self.parent()?, self.leaves[last].page, dest, &cells, added)?);
-        Ok(changed)
+        let need = index_pages + grow_table as usize;
+        let mut pages = if need == 0 { Vec::new() } else { self.allocate(database, &mut changed, need)? };
+        let added = if grow_table { Some(pages.pop().ok_or("missing table allocation")?) } else { None };
+        if let Some(edits) = ready {
+            changed.extend(edits);
+        } else if last == 0 {
+            changed.extend(self.grow_root(&pages, &cells)?);
+        } else {
+            changed.extend(self.split(self.parent()?, self.leaves[last].page, dest, &cells, pages[0])?);
+        }
+        Ok((changed, added))
     }
 
     // Removing a singleton can leave a gap even when the receiving leaf
@@ -508,21 +520,38 @@ fn cost(cells: &[Vec<u8>]) -> usize {
 }
 
 // Adapt Turso's balance_non_root table case (MIT, see third_party/turso).
-// Move complete cells and their slots to the right until the left fits,
-// then keep moving while the right would still be no larger.
-fn table_cut(cells: &[Vec<u8>]) -> Check<usize> {
-    let mut left = cost(cells);
-    let mut right = 0;
-    let mut cut = cells.len();
-    while cut > 1 {
-        let size = cells[cut-1].len() + 2;
-        if left <= 4088 && right + size > left - size { break; }
-        left -= size;
-        right += size;
-        cut -= 1;
+// Pack as far left as possible, then walk the boundaries right to left.
+// Moving a whole cell includes its slot. Only a copy of the final left
+// rowid goes to the parent, so the row stays in the leaf.
+fn table_cuts(cells: &[Vec<u8>]) -> Check<Vec<usize>> {
+    let mut ends = Vec::new();
+    let mut used = 0;
+    for (i, cell) in cells.iter().enumerate() {
+        let size = cell.len() + 2;
+        if size > 4088 { return Err("table cell too large"); }
+        if used + size > 4088 {
+            ends.push(i);
+            used = 0;
+        }
+        used += size;
     }
-    if left > 4088 || right > 4088 || right == 0 { return Err("the new row would split the leaf"); }
-    Ok(cut)
+    ends.push(cells.len());
+    if !(2..=3).contains(&ends.len()) { return Err("the new row would split the leaf"); }
+    for i in (1..ends.len()).rev() {
+        let start = if i == 1 { 0 } else { ends[i-2] };
+        let mut cut = ends[i-1];
+        let mut left = cost(&cells[start..cut]);
+        let mut right = cost(&cells[cut..ends[i]]);
+        while cut > start + 1 {
+            let size = cells[cut-1].len() + 2;
+            if right + size > left - size { break; }
+            left -= size;
+            right += size;
+            cut -= 1;
+        }
+        ends[i-1] = cut;
+    }
+    Ok(ends)
 }
 
 // An interior key is a real row between its two children. Count it once
@@ -769,13 +798,20 @@ impl Database {
         if found.is_some() { return Err("duplicate rowid"); }
         plan.ownership(self, &plan.header(self)?)?;
         let (dest, cells) = tree::insert_cell(&self.db, root, id, row(id, value)?)?;
-        let changed = plan.insert(self, (value, id, 0))?;
-        if cost(&cells) <= 4088 { return Ok(Some(Patch::Leaf(offset(dest), cells, changed))); }
+        if cost(&cells) <= 4088 {
+            let (changed, _) = plan.insert(self, (value, id, 0), false)?;
+            return Ok(Some(Patch::Leaf(offset(dest), cells, changed)));
+        }
         let (left, right, cells) = tree::table_pair(&self.db, root, dest, cells)?;
-        let cut = table_cut(&cells)?;
-        // A table divider copies the last left rowid. The row stays in its leaf.
-        let high = tree::leaf_id(&cells[cut-1])?;
-        Ok(Some(Patch::Pair { root, left, right, high, cells, cut, index: changed }))
+        let ends = table_cuts(&cells)?;
+        let (index, added) = plan.insert(self, (value, id, 0), ends.len() == 3)?;
+        let mut pages = vec![left, right];
+        if let Some(page) = added { pages.push(page); }
+        let mut children = Vec::new();
+        for (page, end) in pages.into_iter().zip(ends) {
+            children.push((page, tree::leaf_id(&cells[end-1])?, end));
+        }
+        Ok(Some(Patch::Table { root, children, cells, index }))
     }
 
     // Reject every other schema object, including tables that could

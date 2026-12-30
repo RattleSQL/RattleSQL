@@ -208,10 +208,12 @@ fn branch(page: &mut [u8], children: &[Child]) -> Check<()> {
     Ok(())
 }
 
-// Reuse the fresh-image layout after redistributing two existing leaves.
-pub fn packed_table_root(left: u32, high: i64, right: u32) -> Check<Vec<u8>> {
+// Existing table roots use the same signed dividers as fresh images.
+pub fn packed_table_root(links: &[(u32, i64)]) -> Check<Vec<u8>> {
+    if !(2..=3).contains(&links.len()) { return Err("expected two or three table leaves"); }
     let mut page = vec![0u8; PAGE];
-    branch(&mut page, &[Child { page: left as usize, high }, Child { page: right as usize, high: 0 }])?;
+    let children: Vec<Child> = links.iter().map(|&(n, high)| Child { page: n as usize, high }).collect();
+    branch(&mut page, &children)?;
     Ok(page)
 }
 

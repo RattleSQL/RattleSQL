@@ -28,10 +28,17 @@ pub fn plan(image: &[u8], query: &str, operation: Operation) -> Check<Option<Cha
     let (at, bytes, mut pages) = match patch {
         Patch::Bytes(at, bytes, index) => (at, bytes, index),
         Patch::Leaf(at, cells, index) => (at, images::packed_leaf(&cells)?, index),
-        Patch::Pair { root, left, right, high, cells, cut, mut index } => {
-            index.push(((left as usize - 1) * PAGE, images::packed_leaf(&cells[..cut])?));
-            index.push(((right as usize - 1) * PAGE, images::packed_leaf(&cells[cut..])?));
-            ((root as usize - 1) * PAGE, images::packed_table_root(left, high, right)?, index)
+        Patch::Table { root, children, cells, mut index } => {
+            let mut links = Vec::new();
+            let mut start = 0;
+            for (child, high, end) in children {
+                let leaf = images::packed_leaf(&cells[start..end])?;
+                index.push(((child as usize - 1) * PAGE, leaf));
+                links.push((child, high));
+                start = end;
+            }
+            if start != cells.len() { return Err("incomplete table split"); }
+            ((root as usize - 1) * PAGE, images::packed_table_root(&links)?, index)
         }
     };
     // Apply the new freelist head first. One edit can consume the last

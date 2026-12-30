@@ -328,6 +328,14 @@ def update_case(path, label):
         return test_singleton.build_eight(path), index_scans, test_singleton.EIGHT_PAGES
     elif label in ("far", "unfar"):
         return test_singleton.build_remote(path), index_scans, test_singleton.REMOTE_PAGES
+    elif label in ("third", "unthird", "trunk", "untrunk"):
+        free = int(label.endswith("trunk"))
+        return test_index_insert.build_third(path, free), index_scans, test_index_insert.THIRD_PAGES
+    elif label in ("both", "unboth", "pair", "unpair"):
+        free = 2 if label.endswith("pair") else 0
+        return test_index_insert.build_both(path, free), index_scans, test_index_insert.BOTH_PAGES
+    elif label in ("nine", "unnine"):
+        return test_index_insert.build_nine(path), index_scans, tuple(range(1, 10))
     elif label in ("balance", "unbalance", "append", "unappend"):
         # Unlike the ordinary root split, the table root and both leaves
         # change. Undo restores all eight old pages or five plus truncation.
@@ -541,6 +549,8 @@ def main():
                   "split", "undo", "reuse", "free", "leaf", "unleaf", "merge", "unmerge", "collapse",
                   "expand", "eight", "restore8", "far", "unfar", "root", "unroot", "mixed",
                   "unmixed", "grow2", "ungrow2", "balance", "unbalance", "append", "unappend",
+                  "third", "unthird", "trunk", "untrunk", "nine", "unnine",
+                  "both", "unboth", "pair", "unpair",
                   "delete", "undelete",
                   "drain", "undrain", "refill", "unrefill"):
         update_faults(label)

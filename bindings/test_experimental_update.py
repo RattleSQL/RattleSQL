@@ -13,7 +13,6 @@ import sequence
 import test_index_cross
 import test_index_delete
 import test_index_insert
-import test_index_reuse
 import test_singleton
 import rattlesql
 from update_demo import BACK, MOVE, READS, build, build_queue, check, counter, next_job
@@ -275,7 +274,7 @@ class ExperimentalUpdate(unittest.TestCase):
     def test_full_table_leaf(self):
         self.path.unlink()
         # Both table children and their root change. The freelist trunk
-        # survives the index split, using all eight page acknowledgements.
+        # survives the index split, using eight page acknowledgements.
         sql = test_index_insert.build_balance(self.path, free=4)
         base = test_index_insert.BASE
         reads = [("SELECT id,priority FROM tasks WHERE id=?", (base-1,)),
@@ -285,28 +284,38 @@ class ExperimentalUpdate(unittest.TestCase):
                  ("SELECT id,priority FROM tasks NOT INDEXED ORDER BY id", ())]
         self.check_insert(sql, reads, 17)
 
+    def test_nine_writes(self):
+        self.path.unlink()
+        sql = test_index_insert.build_nine(self.path)
+        reads = [("SELECT id,priority FROM tasks NOT INDEXED ORDER BY id", ()),
+                 ('SELECT priority,id FROM tasks INDEXED BY "by priority" '
+                  'WHERE priority IS NOT NULL ORDER BY priority,id', ())]
+        self.check_insert(sql, reads, 18)
+
     def test_both_table_leaves_full(self):
+        root = self.path.parent
         base = test_index_insert.BASE
-        sql = test_index_insert.statement(base-1, base)
         for free in (0, 1, 2):
-            with self.subTest(free=free):
-                self.path.unlink()
-                test_index_insert.populate(self.path, 354, "ASC")
-                test_index_reuse.retire(self.path, free)
-                before = self.path.read_bytes()
-                with self.assertRaisesRegex(experimental.Refused, "split the leaf"):
-                    experimental.insert(self.path, sql, expected_counter=counter(self.path), experimental=True)
-                self.assertEqual(self.path.read_bytes(), before)
-                self.assertFalse(self.log.exists())
-                # The same statement in SQLite adds one table leaf. One
-                # free page suffices, even when it is the freelist trunk.
-                with closing(sqlite3.connect(self.path)) as db:
-                    db.execute(sql)
-                    db.commit()
-                    self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
-                    self.assertEqual(db.execute("PRAGMA freelist_count").fetchone(), (max(0, free-1),))
-                self.assertEqual(self.path.stat().st_size, len(before) + (0 if free else 4096))
-                self.assertEqual(rattlesql.query(self.path, "SELECT count(*) FROM tasks"), [(355,)])
+            for direction in ("ASC", "DESC"):
+                with self.subTest(free=free, direction=direction):
+                    folder = root / f"{free}-{direction}"
+                    folder.mkdir(mode=0o700)
+                    self.path = folder / "transfer.db"
+                    self.log = folder / "transfer.db-journal"
+                    self.reference = folder / "control.db"
+                    sql = test_index_insert.build_third(self.path, free, direction)
+                    reads = [("SELECT id,priority FROM tasks WHERE id=?", (base-1,)),
+                             ("SELECT id,priority FROM tasks NOT INDEXED ORDER BY id", ()),
+                             ('SELECT priority,id FROM tasks INDEXED BY "by priority" '
+                              f'WHERE priority IS NOT NULL ORDER BY priority {direction},id', ())]
+                    self.check_insert(sql, reads, 16 if free == 2 else 15)
+                    self.assertEqual(self.path.stat().st_size, len(self.old) + (0 if free else 4096))
+                    for path in (self.path, self.reference):
+                        with closing(sqlite3.connect(path)) as db:
+                            self.assertEqual(db.execute("PRAGMA freelist_count").fetchone(), (max(0, free-1),))
+                            db.execute(test_index_insert.statement(base+354, base))
+                            db.commit()
+                    check(self.path, self.reference, reads)
 
     def check_insert(self, sql, reads, stops):
         self.old = self.path.read_bytes()
