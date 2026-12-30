@@ -1,13 +1,16 @@
-// INSERT one row or UPDATE one value in a table that SQLite created. The engine finds the bytes.
+// Edit one row in a table that SQLite created. The engine finds the bytes.
 // The journal saves changed old pages and the original length for a split.
 use engine::{Database, Patch};
 use images::{Check, PAGE};
 use crate::changes::Changes;
 use crate::journal::word;
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Operation { Update, Insert, Delete }
+
 // Keep a no-op byte-identical, including an indexed column. SQLite may
 // reinsert an unchanged key and advance its counter in that case.
-pub fn plan(image: &[u8], query: &str, insert: bool) -> Check<Option<Changes>> {
+pub fn plan(image: &[u8], query: &str, operation: Operation) -> Check<Option<Changes>> {
     if image.len() < PAGE || image.len() % PAGE != 0 || image[16..18] != [16, 0] || image[20] != 0 {
         return Err("need 4096-byte pages without reserved space");
     }
@@ -15,10 +18,10 @@ pub fn plan(image: &[u8], query: &str, insert: bool) -> Check<Option<Changes>> {
     if version == 4294967295 { return Err("unsupported change counter"); }
     let mut after = image.to_vec();
     let edit = |db: Database, verify: bool| {
-        if insert {
-            db.insert(query, images::integer_row, images::integer_entry, images::packed_index, verify)
-        } else {
-            db.update(query, images::put, images::integer_entry, images::packed_index).map(Some)
+        match operation {
+            Operation::Update => db.update(query, images::put, images::integer_entry, images::packed_index).map(Some),
+            Operation::Insert => db.insert(query, images::integer_row, images::integer_entry, images::packed_index, verify),
+            Operation::Delete => db.delete(query, images::integer_entry, images::packed_index, verify),
         }
     };
     let patch = edit(Database::from_image(image.to_vec())?, false)?.ok_or("missing edit")?;
@@ -49,17 +52,28 @@ pub fn plan(image: &[u8], query: &str, insert: bool) -> Check<Option<Changes>> {
         }
     }
     after[at..at + bytes.len()].copy_from_slice(&bytes);
-    if after == image { return Ok(None); }
+    if after == image {
+        if operation != Operation::Update { return Err("missing edit"); }
+        return Ok(None);
+    }
     // SQLite trusts the page count at 28 only if both counters agree.
     let counter = (version + 1).to_be_bytes();
     after[24..28].copy_from_slice(&counter);
     let pages = (after.len() / PAGE) as u32;
     after[28..32].copy_from_slice(&pages.to_be_bytes());
     after[92..96].copy_from_slice(&counter);
-    // Validate INSERT against the rebuilt table and index. A second
-    // UPDATE must be a no-op, even after a repack.
+    // Verify the row's presence after INSERT or absence after DELETE
+    // against both rebuilt trees. A second UPDATE must be a no-op.
     let check = edit(Database::from_image(after.to_vec())?, true)?;
-    if insert { return Ok(Some(Changes::plan(image.to_vec(), after, false)?)); }
+    if operation != Operation::Update {
+        if check.is_some() { return Err("unexpected second edit"); }
+        let plan = Changes::plan(image.to_vec(), after, false)?;
+        // DELETE changes only the header and two existing root leaves.
+        if operation == Operation::Delete && (plan.writes.len() != 3 || plan.after.len() != image.len()) {
+            return Err("invalid DELETE page set");
+        }
+        return Ok(Some(plan));
+    }
     let Some(Patch::Bytes(at, bytes, index)) = check else {
         return Err("the updated row still needs resizing");
     };

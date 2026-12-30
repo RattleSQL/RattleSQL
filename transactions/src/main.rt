@@ -102,8 +102,15 @@ fn run() -> Check<()> {
         checkpoint(&format!("receipt {} {}", receipt::sum(&plan.before)?, receipt::sum(&plan.after)?))?;
         return persist(&dir, &db, &plan, mode == "rollback");
     }
-    if (args.len() == 4 || args.len() == 5) && (args[2] == "update" || args[2] == "insert")
-        && (mode == "commit" || mode == "rollback") {
+    let operation = if (args.len() == 4 || args.len() == 5) && (mode == "commit" || mode == "rollback") {
+        match args[2].as_str() {
+            "update" => Some(update::Operation::Update),
+            "insert" => Some(update::Operation::Insert),
+            "delete" => Some(update::Operation::Delete),
+            _ => None,
+        }
+    } else { None };
+    if let Some(operation) = operation {
         let dir = File::open(".").map_err(|_| "cannot open directory")?;
         let (db, _) = recovery::open(DB, true, 16384 * PAGE)?;
         let version = if args.len() == 5 {
@@ -127,7 +134,7 @@ fn run() -> Check<()> {
         let actual = recovery::read_database(&db, 16384 * PAGE)?;
         if actual.len() < PAGE || journal::word(&actual, 24) != version { return Err("change counter changed"); }
         let sql = &args[args.len() - 1];
-        let Some(plan) = update::plan(&actual, sql, args[2] == "insert")? else { return checkpoint("unchanged"); };
+        let Some(plan) = update::plan(&actual, sql, operation)? else { return checkpoint("unchanged"); };
         checkpoint("locked")?;
         return persist(&dir, &db, &plan, mode == "rollback");
     }
@@ -136,8 +143,8 @@ fn run() -> Check<()> {
         changes::Changes::plan(images::accounts(70, 30, 1)?, images::accounts(30, 70, 2)?, true)?
     } else if args.len() == 5 && args[2] == "sql"
         && (mode == "commit" || mode == "rollback" || mode == "recover") {
-        // Only the fresh fixture path accepts SQL. Reconstruct the plan
-        // from both scripts on restart, before opening any files.
+        // Only the fresh fixture accepts complete scripts. Reconstruct
+        // its plan from both scripts before opening any files.
         let (before, after) = scripts::transaction(&args[3], &args[4])?;
         changes::Changes::plan(before, after, false)?
     } else if args.len() >= 3 && (args[2] == "batch" || existing)

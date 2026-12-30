@@ -43,6 +43,11 @@ def insert(path, sql, *, expected_counter, experimental=False):
     return _edit("insert", path, sql, expected_counter, experimental)
 
 
+def delete(path, sql, *, expected_counter, experimental=False):
+    """Remove one indexed row from a small queue. Missing keys are refused, even on retry."""
+    return _edit("delete", path, sql, expected_counter, experimental)
+
+
 def _edit(operation, path, sql, expected_counter, experimental):
     if experimental is not True:
         raise Refused("requires experimental=True on a disposable file")

@@ -4,7 +4,7 @@ Use [images](../../writer/src/lib.rt) for the fixture and replacement pages. Thi
 database path. Keep it out of the CLI and bindings. It runs in a private temporary directory on Linux.
 
 - Create fresh files for transfers. Recovery is limited to the exact known fixture and its journal.
-  Keep SQL in a fresh fixture only. Accept two complete scripts, build both images through
+  Keep complete SQL scripts in a fresh fixture only. Accept two scripts, build both images through
   `//writer:scripts` and validate before creating any file. Rebuild that plan on recovery.
   Use one canonical index layout across fresh images, supplied rows, locked edits and shared reads.
   Test both directions in test_index_resize_and_retry, test_shared_index_resize and test_index_resize_on_one_inode.
@@ -26,8 +26,9 @@ database path. Keep it out of the CLI and bindings. It runs in a private tempora
   changed old pages only. Check growth with wire::index_append. On reuse save the full preimage of every
   changed trunk and leaf, even for pages cleared in the same edit. Verify offsets and counts in faults.py.
   For INSERT apply freelist changes first. Validate both rebuilt trees and the new row before journaling.
-  Repeating the statement is an error. Test mixed growth in test_index_insert.py and keep the Python
-  stop budget in sync with test_singleton.py.
+  For DELETE require both root leaves to remain nonempty. Check the row is absent from both and
+  journal exactly those pages plus the header. Only UPDATE can report unchanged. Keep the Python
+  stop budget in sync with test_singleton.py. Run test_index_insert.py and test_index_delete.py.
 - The [shared reader](shared.rt) must acquire the pending byte before the shared range and
   release only the pending byte before reading. Check sidecars under lock, never recover.
   Both reads use the one read-only descriptor. Keep this mode out of the CLI and drivers.
