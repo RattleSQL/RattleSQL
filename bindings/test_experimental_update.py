@@ -11,6 +11,7 @@ import batches
 import experimental
 import sequence
 import test_index_cross
+import test_index_delete
 import test_index_insert
 import test_singleton
 import rattlesql
@@ -134,6 +135,51 @@ class ExperimentalUpdate(unittest.TestCase):
             db.execute(sql)
             db.commit()
         check(self.path, self.reference, reads)
+
+    def test_delete_and_retry(self):
+        self.path.unlink()
+        sql = test_index_delete.build_delete(self.path)
+        self.old = self.path.read_bytes()
+        self.reference.write_bytes(self.old)
+        self.token = counter(self.path)
+        reads = [(f"SELECT priority,id FROM tasks {hint} WHERE priority IS NOT NULL ORDER BY priority,id", ())
+                 for hint in ("NOT INDEXED", 'INDEXED BY "by priority"')]
+        self.check_stops(12, sql, reads, operation="delete")
+        self.path.write_bytes(self.old)
+
+        def remove(token):
+            return experimental.delete(self.path, sql, expected_counter=token, experimental=True)
+
+        with self.assertRaises(experimental.Refused):
+            experimental.delete(self.path, sql, expected_counter=self.token)
+        with self.assertRaises(experimental.Refused):
+            self.change(sql)
+        with self.assertRaises(experimental.Refused):
+            experimental.insert(self.path, sql, expected_counter=self.token, experimental=True)
+        with self.assertRaises(rattlesql.OperationalError):
+            rattlesql.query(self.path, sql)
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("BEGIN")
+            db.execute("SELECT * FROM tasks").fetchall()
+            for _ in range(2):
+                with self.assertRaises(experimental.Busy):
+                    remove(self.token)
+            db.rollback()
+        self.assertFalse(self.log.exists())
+        self.assertEqual(self.path.read_bytes(), self.old)
+        self.assertTrue(remove(self.token))
+        with closing(sqlite3.connect(self.reference)) as db:
+            db.execute(sql)
+            db.commit()
+        check(self.path, self.reference, reads)
+        after = self.path.read_bytes()
+        self.assertEqual(counter(self.path), self.token+1)
+        with self.assertRaises(experimental.Stale):
+            remove(self.token)
+        with self.assertRaises(experimental.Refused):
+            remove(self.token+1)
+        self.assertEqual(self.path.read_bytes(), after)
+        self.assertFalse(self.log.exists())
 
     def test_insert_and_split(self):
         self.path.unlink()
