@@ -86,6 +86,9 @@ def worker(case, driver, samples):
         if driver == "seed":
             article_report.seed()
             return
+        if driver == "restore":
+            article_report.restore(sys.stdin.read())
+            return
         result = article_report.read(driver)
         if native:
             from django_check import check
@@ -276,7 +279,19 @@ def check(root, python, case, samples, *, record=False):
                 print('Native medians [path, image] in microseconds', row["profile"], flush=True)
         if driver in order[:i]:
             detail = control["report"] if case == "digits" else control
+            if case == "articles":
+                detail = {k: v for k, v in control.items() if k != "fixture"}
             print(f'{case} {driver}: {row["statements"]} reads on reopen, {detail}', flush=True)
+    if case == "articles":
+        # Restore the last native dump, never the control's fixture. SQLite
+        # runs in its own process with a new database in an empty directory.
+        assert driver == native
+        restored = root / "restored"
+        restored.mkdir()
+        subprocess.run([python, "-I", script, "--worker", case, "restore", "0"],
+                       input=row["result"]["fixture"], cwd=restored, text=True, env=env, check=True, timeout=90)
+        assert path.read_bytes() == original and list(path.parent.iterdir()) == [path]
+        print("Django restored the native export and reproduced it in SQLite", flush=True)
     if case == "digits":
         check_digits(root, python, path, env, control, record)
         assert path.read_bytes() == original and list(path.parent.iterdir()) == [path]
