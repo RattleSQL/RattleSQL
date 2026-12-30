@@ -16,42 +16,36 @@ wrong results and unconfirmed results. Tie proofs to a concrete failure and stat
 
 ## Now
 
-**M33 is active.** Which settings won within my memory budget? In the [Optuna report](examples/best_trial.py),
-a fast but infeasible run must never displace a feasible one. The helper currently refuses constrained
-studies. Start with one objective and the [existing named studies](docs/applications.md#which-settings-should-i-keep).
-Independent demand is still unconfirmed. Prioritize an actual user's blocker if one is reported.
+**M38 is active.** Can I recover the winning settings from a study created before Optuna 5
+without upgrading the database or changing the training environment? The development wheel targets
+Optuna 5.1.0. Independent demand is unconfirmed. Prioritize a reproducible user failure if one arrives.
 
-**Next action.** Extend the `limits` study in tools/optuna_report.py. Keep the infeasible tie, add a
-strictly better infeasible trial and a second feasible winner right at the limit. Reproduce the refusal
-with `make optuna-report`. Compare Optuna 5.1.0's own `best_trial` on both drivers, then use
-`FrozenTrial.constraints` to select every feasible winner in examples/best_trial.py.
+**Next action.** Add a separately pinned Optuna 4 producer to [the report runner](tools/direct_reports.py).
+Start with a finished single-objective study, one pruned trial and a positional resource constraint.
+Keep the training environment separate. Take a private copy with the installed `rattlesql-snapshot`.
+Reproduce with `make optuna-report`. Compare the producer's answers with both current drivers.
 
-**Acceptance.** For minimize and maximize, check scores, exact parameter types and all tied trial numbers.
-Include a study with no feasible trials. Refuse incomplete or inconsistent constraint sets before printing
-settings. Keep the separate unconstrained fixtures, exact study names and errors. Test the installed wheel
-on a private backup and after reopen. Block SQLite connections in the candidate and verify bytes and sidecars.
-Keep [shadow diagnostics](bindings/README.md#which-operation-failed) separate. Run `make optuna-report optuna-bench`.
+**Acceptance.** Account for the actual schema version, trial numbers, scores, typed settings and ties.
+Compare against v0.3.1 and main. Distinguish an unavailable command, a required migration, a refused query
+and a wrong answer. If SQLite with the current ORM needs an upgrade, preserve that refusal on the original
+and document how to use an upgraded copy. Block SQLite connections in the native report, reopen both
+backups and compare bytes and sidecars. No automatic migration, training or write support in the driver.
 
 **Queue.** Move the first item up when the current task passes. If blocked, record why and take the next.
 
-1. Make the [backup report](docs/applications.md#check-your-own-settings) useful on a real study.
-   Prefer a reproducible blocker from an independent run. Otherwise try categorical and integer parameters
-   alongside floats, missing conditional parameters and a pruned trial. Compare typed settings and the
-   time and peak memory of the whole command, including tie checks. Keep backups private.
-2. Profile the [higher warm p95](docs/applications.md#cost-of-a-report) on repeated best-trial lookups.
-   Separate driver setup, file reads and ranking. Optimize the largest measured cost. Repeat with both
-   driver orders on the same backups. Count changes in refusals and wrong answers before claiming a gain.
-3. Let a disposable queue finish its last job and start again. Begin with test_signed_ids in
-   transactions/test_index_delete.py. Delete the last row, reopen both empty trees in SQLite and enqueue
-   on the same file from each engine. Keep both scans, ownership checks, busy retries and crash recovery.
-4. Try the next [blocked application task](docs/applications.md#most-frequent-native-refusals) end to end.
-   Prefer reported failures. Start with Django's NOT EXISTS reads only if they block the selected task.
-   Require the application's own result through the candidate before counting it.
+1. Reduce the [cost of checking all trials](docs/applications.md#cost-of-a-report) on long runs.
+   Take one study with 10,000 completed trials and conditional parameters through the installed command.
+   Record the first failing size or peak memory and latency in both driver orders. Keep ties and constraints.
+2. Take the [Django export](docs/applications.md#can-django-restore-the-export) beyond two related tables.
+   Add tags using the same lookup models. Test shared tags and articles without tags, export with dumpdata,
+   reload into SQLite and check the complete relationships. Keep the native cursor and audit checks.
+3. Make [enqueue](docs/update.md#add-a-job-on-main) work when the table root runs out of space.
+   Reproduce test_full_table_leaf in transactions/test_index_insert.py through Python first.
+   Verify both scans, page ownership and rollback across the first growth and the next SQLite insert.
 
 ## What stays on hold
 
-**More storage cases.** Keep [test_full_table_leaf](transactions/test_index_insert.py) as the first
-redistribution case if enqueue runs out of room. Check the copied table divider and both index allocations.
+**More storage cases.** Check the copied table divider and both index allocations on growth.
 Try a neighbor before splitting. Keep the [one-byte root miss](docs/transactions.md#rotating-five-leaves)
 as a refusal until a workload needs a deeper index. Rerun `make crash-test power-test fault-test update-preview`
 when widening writes. Preserve [the commit order proof](docs/transactions.md#any-commit-any-power-cut).
@@ -164,7 +158,12 @@ Keep the [checks that already pass](docs/checks.md) green. No SQLite fallback in
 - [x] M30. [Remove a job](docs/transactions.md#removing-the-middle-job) after enqueue and reprioritization.
 - [x] M31. [List every winning setting](docs/applications.md#which-settings-should-i-keep) when trials tie.
 - [x] M32. [Select one study by name](examples/best_trial.py) on a backup shared by several experiments.
-- [ ] M33. Find all winning settings within a resource limit.
+- [x] M33. [Rebuild a classifier under 64 KiB](docs/applications.md#which-model-fits-in-64-kib) from an Optuna backup.
+- [x] M34. [Drain and refill a queue](docs/transactions.md#draining-and-refilling-a-queue) after a lost reply.
+- [x] M35. [Export Django articles and restore them in SQLite](docs/applications.md#can-django-restore-the-export).
+- [x] M36. [Compare accuracy and size](docs/applications.md#when-is-a-larger-model-worth-it) with two objectives.
+- [x] M37. [Check a running study](docs/applications.md#can-training-continue-during-the-report) from the wheel.
+- [ ] M38. Read an older Optuna study without changing the training environment.
 
 ## How to iterate
 
