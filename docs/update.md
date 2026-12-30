@@ -190,7 +190,7 @@ The separate `make update-preview` demo starts with a RattleSQL schema.
 **Try both writers on one file.** From the main checkout, run `make queue-cycle`.
 RattleSQL creates a named queue. SQLite and RattleSQL take turns. Draining
 372 jobs frees six pages. Putting them back uses all six, keeping the file
-at 36 KiB. Each native call commits one row. See [the checks](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#one-queue-two-writers)
+at 36 KiB. After creation, each native call commits one row. See [the checks](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#one-queue-two-writers)
 for the separate long-description example and the two refused inserts.
 
 ## What can change

@@ -950,8 +950,9 @@ rollback stops. Run `make crash-test bindings-test`.
 
 On the same nine inputs, the v0.3.2 Linux preview refused four INSERTs,
 three DELETEs and two UPDATEs. On main all 180 commits matched SQLite
-3.53.1. Each trial resets the same inode and compares typed rows, the
-two scans, integrity, changed pages and file length. The nine inputs
+3.53.1. Each trial resets the same inode. Compare typed rows, both scans,
+integrity, file length and free page count with SQLite. Check the changed
+page numbers against each fixture's expected write set. The nine inputs
 are the first table split, two root splits together, a third table leaf,
 both trees taking free pages, a tied divider, a merge in both trees,
 both roots collapsing, a wider priority and a priority beside a long body.
@@ -1405,10 +1406,11 @@ check ties at zero and the maximum signed integer. A duplicate ticket
 is rejected. The native parser refuses a NULL priority before the
 NOT NULL constraint would run. Both refusals leave the file unchanged.
 
-Twelve reopens give 48 comparisons through the Python SDK, including
+Twelve reopen checks give 48 comparisons through the Python SDK, including
 full table and index reads. Each time we also check SQLite integrity,
 the inode, counter and journal. A separate [long job](#changing-the-size-of-a-priority)
-adds four reopens and 12 comparisons. Both fixtures passed with SQLite
+adds five checks and 15 comparisons. SQLite edits the priority again after
+the second native move. Both fixtures passed with SQLite
 3.46.1 and 3.53.1 using the fast transaction build. The make target
 uses the checked transaction executable. The Python adapter remains
 experimental and the SDK read-only.

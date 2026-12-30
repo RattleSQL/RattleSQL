@@ -79,7 +79,7 @@ def queue_edits(baseline):
         with TemporaryDirectory() as folder:
             path = Path(folder) / "transfer.db"
             sql = build(path)
-            measure(path, sql, name, baseline, writes, by_priority, reason)
+            measure(path, sql, name, baseline, writes, by_priority, reason, queue_edit=True)
 
 
 def reuse(baseline):
@@ -103,7 +103,7 @@ def reuse(baseline):
             measure(path, sql, name, baseline, writes, by_priority, refusal)
 
 
-def measure(path, sql, label, baseline, pages, read=scans, refusal=None):
+def measure(path, sql, label, baseline, pages, read=scans, refusal=None, *, queue_edit=False):
     def layout(data):
         free = int.from_bytes(data[36:40], "big")
         return f"{len(data)//4096} pages ({free} free)"
@@ -158,6 +158,11 @@ def measure(path, sql, label, baseline, pages, read=scans, refusal=None):
             if name == "candidate" and label == "rotate five leaves":
                 if layout(after) != sqlite_layout or after[32:40] != before[32:40]:
                     raise AssertionError("five-leaf move consumed a free page")
+            if queue_edit:
+                if name == "baseline":
+                    raise AssertionError(f"{label}: expected the v0.3.2 refusal")
+                if layout(after) != sqlite_layout or len(after) % 4096:
+                    raise AssertionError((label, len(after), layout(after), sqlite_layout))
             change = layout(after), writes
             if changes.setdefault(name, change) != change:
                 raise AssertionError("unstable page counts")

@@ -143,6 +143,7 @@ def overflow(folder):
     run.batch(experimental.update, move, [(key+299*3, key)])
     run.batch(None, "UPDATE tasks SET body=? WHERE id=?", [(body*2, key)])
     run.batch(experimental.update, move, [(key, key)])
+    run.batch(None, move, [(key+3, key)])
     print(f"Separate SQLite queue · {len(body.encode())} → {len((body*2).encode())} UTF-8 bytes · "
           f"{run.reopens} reopen checks")
 
