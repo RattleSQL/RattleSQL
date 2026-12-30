@@ -98,6 +98,8 @@ def worker(case, driver, samples):
         return
     if case == "digits":
         import digits_report as report
+    elif case == "legacy":
+        import legacy_report as report
     elif case == "orders":
         import order_report as report
     else:
@@ -127,7 +129,7 @@ def worker(case, driver, samples):
         statements += 1
 
     url = driver + ":///" + ("orders.db" if case == "orders" else "study.db")
-    if case in ("orders", "digits"):
+    if case in ("orders", "digits", "legacy"):
         result, first, warm = report.read(url), 0, []
     else:
         result, first, warm = report.read(url, case, samples)
@@ -366,6 +368,8 @@ def main():
         for case in cases:
             check(root, python, case, 40 if args.bench else 0, record=args.record)
         if "named" in cases:
+            from legacy_report import check as check_legacy
+            check_legacy(root, python, report_environment())
             live = root / "live"
             live.mkdir()
             shutil.copyfile(ROOT / "tools/live_report.py", root / "live_report.py")
