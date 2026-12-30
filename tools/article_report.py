@@ -13,6 +13,8 @@ DATES = tuple(datetime(2005, month, day, hour, tzinfo=timezone.utc)
                                        (8, 1, 9), (8, 1, 8), (7, 27, 0)))
 # Tags in primary key order, articles in Django's model order (newest, then headline).
 TAG_GROUPS = [("Science", [3, 7, 1]), ("Arts", [5, 3, 7]), ("Weather", [5, 4]), ("Archive", [])]
+# Article 4 has only Weather, while article 6 has no tags at all.
+PAGE_TAGS = [(3, ["Arts", "Science"]), (7, ["Arts", "Science"]), (4, []), (6, [])]
 
 
 def install(root):
@@ -94,6 +96,17 @@ def check_tags():
     ]
 
 
+def article_page():
+    from lookup.models import Article
+
+    # Articles 2, 3 and 7 share a date. Offset one must skip only article 2.
+    return Article.objects.filter(pub_date__gte=DATES[1]).order_by("pub_date", "pk")[1:5]
+
+
+def visible_tags(tags):
+    return tags.exclude(name="Weather").order_by("name", "pk")
+
+
 def dump():
     from django.core.management import call_command
 
@@ -115,6 +128,7 @@ def restore(fixture):
     create_database()
     from django.core.management import call_command
     from django.db import connection
+    from django.test.utils import CaptureQueriesContext
     from lookup.models import Article
 
     with TemporaryDirectory() as tmp:
@@ -126,6 +140,13 @@ def restore(fixture):
     check_publications()
     check_tags()
     assert dump() == fixture
+    # Repeat the filtered page on the restored SQLite database without
+    # prefetching. Each pass issues a fresh query per article.
+    with CaptureQueriesContext(connection) as queries:
+        page = list(article_page())
+        for _ in range(2):
+            assert [(a.pk, [t.name for t in visible_tags(a.tag_set)]) for a in page] == PAGE_TAGS
+    assert len(queries) == 9
     connection.close()
 
 
@@ -166,7 +187,7 @@ def check_read_only():
 def read(driver):
     setup(driver)
     from django.db import connection
-    from django.db.models import Exists, OuterRef
+    from django.db.models import Exists, OuterRef, Prefetch
     from lookup.models import Article, Author, Tag
 
     columns = []
@@ -228,10 +249,23 @@ def read(driver):
         assert prefetched == TAG_GROUPS
         assert groups(tags) == prefetched
         assert len(columns) == before + 2
+        # Reverse the relation on a page of articles. Give the filtered
+        # subset its own attribute so tag_set still means every tag.
+        before = len(columns)
+        selection = Prefetch("tag_set", queryset=visible_tags(Tag.objects), to_attr="visible_tags")
+        page = list(article_page().prefetch_related(selection))
+        assert columns[before:] == [
+            ("id", "headline", "pub_date", "author_id", "slug"),
+            ("_prefetch_related_val_article_id", "id", "name"),
+        ]
+        for _ in range(2):
+            page_tags = [(check(a), [t.name for t in a.visible_tags]) for a in page]
+            assert page_tags == PAGE_TAGS
+        assert len(columns) == before + 2
         fixture = dump()
-    assert len(columns) == 30
+    assert len(columns) == 32
     if driver == "sqlite+rattlesql":
         check_read_only()
     connection.close()
     return dict(reads=len(columns), forward=forward, reverse=reverse, filtered=filtered,
-                unpublished=unpublished, prefetched=prefetched, fixture=fixture)
+                unpublished=unpublished, prefetched=prefetched, page_tags=page_tags, fixture=fixture)

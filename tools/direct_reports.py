@@ -369,7 +369,9 @@ def main():
             check(root, python, case, 40 if args.bench else 0, record=args.record)
         if "named" in cases:
             from legacy_report import check as check_legacy
+            from resume_report import check as check_resume
             check_legacy(root, python, report_environment())
+            check_resume(root, python, report_environment())
             live = root / "live"
             live.mkdir()
             shutil.copyfile(ROOT / "tools/live_report.py", root / "live_report.py")

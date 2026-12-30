@@ -624,6 +624,9 @@ copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
         <p>On an <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/applications.md#can-i-read-an-older-optuna-study">Optuna 4.5.0 study</a>,
           the model with the lowest loss exceeded the memory limit. Two others tied within budget.
           We recovered both settings without migrating the database.</p>
+        <p>After <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md#can-i-compare-trials-after-changing-the-search-space">resuming a study</a>,
+          we lowered the maximum learning rate to 0.05. The report kept both winners, including
+          the earlier trial with a rate of 0.1.</p>
         <p>For a long run with few winners, try <code>--compact</code>.
           On <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/applications.md#ten-thousand-trials">10,000 trials</a>,
           both reports kept trials 0 and 9,999. Fetching parameters for just these two trials cut
@@ -793,7 +796,9 @@ copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
       <p>Django’s <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/applications.md#can-django-restore-the-export">export in v0.3.2</a>
         kept all eight tag links, two untagged articles and an unused tag.
         On main, <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md#fetch-a-page-of-tags-in-two-queries">prefetching four tags</a>
-        took just two queries, even when we read every article list twice.</p>
+        took just two queries, even when we read every article list twice.
+        Going the other way, we hid the Weather tag on a page of four articles.
+        Both articles left with empty lists still appeared. Reading the page twice took two queries instead of nine.</p>
       <p>RattleSQL matched SQLite on <strong>450 parameterized queries</strong>.
         Turso 0.8.4 matched 448. The two differences involve
         <a href="#count-pages">paging through counts</a>.</p>

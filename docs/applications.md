@@ -137,6 +137,27 @@ refuses a query or needs a schema upgrade, use your original SQLite URL.
 Keep training, migrations and writes on SQLite. No independent user has
 confirmed this workflow yet.
 
+### Can I compare trials after changing the search space?
+
+A lower learning rate helped one model tie the previous winner. Can the report
+still show the old settings after you resume training? In the
+[Optuna 5.1.0 test](../tools/resume_report.py), we closed the study after
+two trials and reopened it in a fresh process. We lowered the rate range
+from 0.1–0.5 to 0.01–0.05, changed depth from 1–6 to even values from 8–16
+and added a sampling fraction. Patience applies only with early stopping.
+
+| Trial | Rate | Depth | Early stopping | Patience | Fraction | Memory |
+| ---: | ---: | ---: | --- | ---: | ---: | ---: |
+| 0 | 0.1 | 5 | true | 4 | — | 384 MiB |
+| 3 | 0.02 | 12 | false | — | 0.5 | 512 MiB |
+
+Trial 0 won before the change. Both trials above had loss 0.1 after it.
+Trial 2 reached 0.05 but used 640 MiB against a 512 MiB limit.
+The full and compact reports on v0.3.2 and main matched Optuna's
+`best_trials` on both 114,688-byte backups. We compared JSON types as well
+as values, including the booleans and absent settings. Neither report
+changed the backups or created a sidecar. Run `make optuna-report`.
+
 ### Can I read an older Optuna study?
 
 Yes for the [Optuna 4.5.0 example](../tools/legacy_report.py) in `make optuna-report`.
@@ -617,12 +638,12 @@ including timezone-aware datetimes, and unchanged backup bytes and directory.
 
 Yes for authors, articles and tags. After the first 18 reads, Django groups
 by author, including authors with no articles. Two more queries follow
-the tag links in both directions. On main, two more prefetch the articles
-for every tag. The last seven feed Django's own
+the tag links in both directions. On main, four more prefetch articles
+for every tag and filtered tags for a page of articles. The last seven feed Django's own
 `dumpdata lookup.Author lookup.Article lookup.Tag`.
 
-All **30 SELECTs** on main use native cursors in the candidate.
-The v0.3.2 export takes 28 reads without the prefetch test. The two exports
+All **32 SELECTs** on main use native cursors in the candidate.
+The v0.3.2 export takes 28 reads without the prefetch tests. The two exports
 match byte for byte. Each has three authors, seven articles and four tags.
 A fresh SQLite process runs `loaddata` on the reopened native export,
 checks every foreign key and all eight tag links and repeats the summary below.
@@ -670,6 +691,26 @@ On main, [the parser](../src/sql.rt) recognizes a column in balanced
 parentheses and keeps Django's alias `_prefetch_related_val_tag_id`.
 The installed test checks both sets of column names and traverses the
 cached results twice, including the empty group. Run `make article-report`.
+
+**What about the other direction?** Show four articles with their tags,
+leaving Weather out. The page starts inside a three-way tie on July 27.
+Ordering by publication date and then ID skips only article 2.
+
+```python
+from datetime import datetime, timezone
+from django.db.models import Prefetch
+
+since = datetime(2005, 7, 27, tzinfo=timezone.utc)
+tags = Tag.objects.exclude(name="Weather").order_by("name", "pk")
+page = Article.objects.filter(pub_date__gte=since).order_by("pub_date", "pk")[1:5]
+articles = list(page.prefetch_related(Prefetch("tag_set", queryset=tags, to_attr="visible_tags")))
+```
+
+Articles 3 and 7 each show Arts then Science. Article 4 had only Weather
+and article 6 had no tags. Both still appear with empty lists. The second
+query uses `_prefetch_related_val_article_id` to attach the tags.
+v0.3.2 refuses that query. On main both drivers used two SELECTs across
+two traversals. Without prefetching, SQLite needed nine on the restored export.
 
 ### How the date filter works
 

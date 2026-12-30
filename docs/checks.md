@@ -91,6 +91,8 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   `best_trials`. Preserve duplicate trade-offs and refuse missing constraints before any output.
 - `make optuna-report` also checks [an older study](applications.md#can-i-read-an-older-optuna-study).
   Preserve both feasible ties and their typed parameters across Optuna versions. Keep the producer separate.
+  [Resume training](applications.md#can-i-compare-trials-after-changing-the-search-space) with new ranges.
+  Require full and compact reports to preserve earlier settings and the type of each conditional value.
 - `make long-report` compares [10,000 trials](applications.md#ten-thousand-trials) in both driver orders.
   Compare both commands with the producer at 2, 20 and 200 feasible ties. Keep infeasible trials out.
   With 128 winners, require one parameter SELECT in compact mode. With 129, require two.
@@ -101,6 +103,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   [Restore the export](applications.md#can-django-restore-the-export) with SQLite.
   Verify all eight tag links in both directions, empty groups, authors and an identical second dump.
   [Prefetch every tag](applications.md#fetch-a-page-of-tags-in-two-queries) in two SELECTs even with a second traversal.
+  Reverse the relation on four articles, exclude Weather and check both empty lists and the cached second pass.
   Check the parenthesized join key, alias, ambiguous names and syntax with test_django_prefetch_key
   and test_parenthesized_columns in test_join.py. Check file and image headers in test_columns.py.
   Test [derived column names](cli.md#reading-a-query-result) with test_derived_column_has_no_schema
