@@ -1,4 +1,7 @@
-# RattleSQL CLI
+# RattleSQL CLI v0.3.2
+
+This release includes the features marked “on main” in this guide. Check the
+version with `./rattlesql --version` before running an example.
 
 Use a **trusted, closed, standalone SQLite 3 file**. The reader opens it
 read-only and performs no locking, checkpoint, repair or recovery. It cannot
@@ -16,7 +19,7 @@ and its standard SQLite module.
 python3 examples/snapshot.py app.db
 ```
 
-The development Python wheel on main also installs this helper as
+The v0.3.2 Python wheel also installs this helper as
 `rattlesql-snapshot app.db`. It runs SQLite in its own process. The
 released v0.3.1 wheel predates this command.
 

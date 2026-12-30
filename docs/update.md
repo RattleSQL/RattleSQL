@@ -5,9 +5,9 @@ Python wheel are read-only. The update preview adds a separate writer process.
 It is for Linux x86-64 with AVX2, glibc 2.34+, Python 3.10+ and a C compiler.
 Use a local filesystem with SQLite's usual POSIX locks and reliable syncs.
 
-**Use a build from main for your own examples.** The v0.3.0 and v0.3.1 writer
+**Use v0.3.2 or newer for the examples below.** The v0.3.0 and v0.3.1 writer
 previews misread `WHERE NULL=2` as a key lookup on a table whose primary key
-is named `"NULL"`. They update row 2 where SQLite updates nothing. On main the
+is named `"NULL"`. They update row 2 where SQLite updates nothing. The v0.3.2
 writer refuses the ambiguous statement. Quote the key as `WHERE "NULL"=2`
 to select row 2 deliberately.
 
@@ -15,7 +15,7 @@ From the checkout, `make update-demo` runs the example with the fast writer.
 `make update-preview` builds the writer with checks enabled and runs an extracted
 bundle. It places the archive and digest in `.local/dist/` after the test.
 To try the prebuilt version, download the update preview and its checksum from
-[the v0.3.1 release](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.3.1).
+[the v0.3.2 release](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.3.2).
 From the directory containing both files, unpack in a new private directory.
 
 ```sh
@@ -35,7 +35,7 @@ one job back and forth between priorities 7 and 3. It checks the same five
 reads through SQLite and the Python SDK before the first commit and after
 each of 40 commits. Then it runs three more commits for the memory probe.
 
-On main four larger queues each run on 20 fresh copies. The demo checks
+Four larger queues each run on 20 fresh copies. The demo checks
 the same five reads before and after the edits, for 625 SDK comparisons
 across all five queues.
 
@@ -58,7 +58,7 @@ All test files live in fresh temporary directories.
 
 Can a worker finish the last job and reuse the same queue? Run
 `make update-demo` or the local archive's `transactions/update_demo.py`.
-The first example on main starts empty. SQLite and RattleSQL alternate
+The first example starts empty. SQLite and RattleSQL alternate
 15 commits on a single 12,288-byte file. The queue empties three times.
 
 | Commit | What happened |
@@ -86,7 +86,7 @@ page. Deleting the last row keeps both roots available for the next
 INSERT. A missing key is refused, even on retry. Quote identifiers
 such as `"NULL"`. An unquoted SQL constant in the predicate is refused
 even if the table has a column by that name. See the
-[recovery checks and lost replies](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#draining-and-refilling-a-queue).
+[recovery checks and lost replies](https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/transactions.md#draining-and-refilling-a-queue).
 
 ## One change
 
@@ -126,8 +126,8 @@ locks. Closing it can release the locks.
 
 ## Add a job on main
 
-For this example use the archive built with `make update-preview`
-on main. The v0.3.1 archive only supports UPDATE. Job 186 fills
+Use the v0.3.2 update preview or build it with `make update-preview`.
+The v0.3.1 archive only supports UPDATE. Job 186 fills
 the first index past its limit. [Watch page 5 split](https://rattlesql.dev/coverage.html#root-split).
 Drop two temporary tables first to give the writer two free pages.
 The index gains two children and the file stays at 28 KiB.
@@ -185,8 +185,8 @@ For UPDATE, set one field by rowid or its INTEGER PRIMARY KEY alias. Use a liter
 integer of the same encoded width, or text that fits the existing table leaf.
 For an indexed field use one ordinary, non-unique, single-column BINARY
 index, schema format 4, integer affinity and all integer keys. The v0.3.1
-preview requires a single index leaf. A build from main also handles
-[a root over multiple leaves](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#moving-an-indexed-key).
+preview requires a single index leaf. The v0.3.2 preview also handles
+[a root over multiple leaves](https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/transactions.md#moving-an-indexed-key).
 A key in the root can stay there, trade places with an adjacent key
 or cross other separators. For a distant move the last key of the
 left child takes its place. A full destination can share entries with
@@ -198,7 +198,7 @@ as one edit frees it and the next puts it back.
 
 Splitting a child needs room in the root. With no free pages the writer can append
 one 4,096-byte leaf within the 64 MiB limit. Otherwise it can
-[reuse a free page](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#reusing-a-free-page).
+[reuse a free page](https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/transactions.md#reusing-a-free-page).
 Allocation and release require auto-vacuum off. Before using the freelist the writer
 checks page ownership across all trees, including unrelated indexes and overflow.
 On INSERT a full single-page index can [grow two children](https://rattlesql.dev/coverage.html#root-split)

@@ -29,6 +29,28 @@ It prints `[('Titan',)]`.
 For BLOB parameters, pass `bytes`, a `bytearray` or a C-contiguous `memoryview`
 inside the parameter list. The driver copies the selected bytes and returns BLOBs as `bytes`.
 
+## Recover settings from an Optuna study
+
+In a separate Python 3.12 environment, use the optional extra to install Optuna 5.1.0
+and SQLAlchemy 2.1.10. The first command after installation uses SQLite to make
+a private backup, including committed changes in the WAL. Keep that copy closed
+and unchanged. Pick the exact name of a single-objective study from the list.
+
+```sh
+python -m pip install 'rattlesql[optuna]==0.3.2'
+copy=$(rattlesql-snapshot study.db) && rattlesql-study "$copy" --list
+rattlesql-study "$copy" --study "model-A" --json
+```
+
+The report includes tied winners, their parameters and constraints. For two objectives,
+use `--pareto --json`. Keep the output private. See the
+[examples and limits](https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md#check-your-own-settings).
+Training and migrations still require SQLite.
+
+For a separate Django 6.0.11 report process, install `rattlesql[django]==0.3.2`.
+Set `ENGINE` to `rattlesql.django` and `NAME` to the absolute path of a closed backup.
+See the [tested queries](https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md#next-and-previous-articles).
+
 ## Compare your queries
 
 With Python 3.11+ and `sqlite3.Connection.serialize`, try

@@ -1,4 +1,12 @@
-# RattleSQL v0.3.1
+# RattleSQL v0.3.2
+
+Check [an Optuna study](applications.md#check-your-own-settings) or
+[export Django records](applications.md#can-django-restore-the-export) from a private SQLite backup.
+The CLI, SDK and registry packages remain read-only. The separate
+[experimental writer](update.md) can add, reprioritize and remove jobs on disposable queues.
+It rejects ambiguous bare identifiers that could select the wrong row in the previous previews.
+
+## Previous release · v0.3.1
 
 A JavaScript application can pass a `Uint8Array` slice from another context to the
 [Node.js reader](../bindings/node/README.md). Both database images and BLOB parameters keep
@@ -11,7 +19,7 @@ Use it with disposable files and leave recovery to SQLite.
 
 **Known issue in the v0.3.0 and v0.3.1 writer previews.** If the primary key is named `"NULL"`,
 `WHERE NULL=2` can update row 2. SQLite changes no rows. We reproduced the wrong update in both
-downloaded previews. Use the [source preview on main](update.md) and quote unusual identifiers.
+downloaded previews. Use the [v0.3.2 preview](update.md) and quote unusual identifiers.
 The CLI, SDK, PyPI and npm readers cannot perform these writes.
 
 | Download | Install or try | SHA-256 |
