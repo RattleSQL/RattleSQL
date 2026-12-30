@@ -32,6 +32,30 @@ def build_roots(path, free=0, direction="ASC"):
 
 
 class TableRoot(insert.InsertCase):
+    def test_validate_integer_pairs_and_routes(self):
+        # A scan projecting only the priority overlooks the rowid alias.
+        sql = build_roots(self.path)
+        data = bytearray(self.path.read_bytes())
+        slot, = unpack_from(">H", data, PAGE+8)
+        cell = PAGE + slot
+        self.assertEqual(data[cell+9:cell+12], bytes([3, 0, 6]))
+        data[cell+10] = 8
+        self.path.write_bytes(data)
+        with self.subTest("alias"):
+            self.refuse(sql, "expected a local integer pair")
+
+        # The last key in the left child must be reachable by point seek,
+        # even if the insert only changes the right child and the index.
+        self.path.unlink()
+        sql = insert.build_insert(self.path, free=0)
+        data = bytearray(self.path.read_bytes())
+        slot, = unpack_from(">H", data, PAGE+12)
+        self.assertEqual(data[PAGE+slot+12], 176)
+        data[PAGE+slot+12] = 175
+        self.path.write_bytes(data)
+        with self.subTest("rowid bound"):
+            self.refuse(sql, "invalid table divider")
+
     def test_first_split(self):
         for free, children in ((0, (4, 5)), (1, (4, 5)), (2, (5, 4)), (4, (5, 6))):
             for direction in ("ASC", "DESC"):

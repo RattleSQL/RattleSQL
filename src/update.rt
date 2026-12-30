@@ -824,6 +824,8 @@ impl Database {
         let plan = IndexPlan { root: index.0, descending: index.1, leaves: &leaves, keys: &keys,
                                dividers: &dividers, entry, pack };
         let found = keys.iter().find(|k| k.1 == id);
+        let (dest, mut cells, slot, present) = tree::integer_target(&self.db, root, id, 32)?;
+        if present != found.is_some() { return Err("index disagrees with table"); }
         if verify {
             if found.map(|k| k.0) != Some(value) { return Err("the inserted row does not read back"); }
             plan.ownership(self, &plan.header(self)?)?;
@@ -831,7 +833,7 @@ impl Database {
         }
         if found.is_some() { return Err("duplicate rowid"); }
         plan.ownership(self, &plan.header(self)?)?;
-        let (dest, cells) = tree::insert_cell(&self.db, root, id, row(id, value)?)?;
+        cells.insert(slot, row(id, value)?);
         if cost(&cells) <= 4088 {
             let (changed, _) = plan.insert(self, (value, id, 0), 0)?;
             return Ok(Some(Patch::Leaf(offset(dest), cells, changed)));

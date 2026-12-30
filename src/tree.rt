@@ -514,9 +514,10 @@ fn integer_id(cell: &[u8], at: &mut usize) -> Check<i64> {
 
 // Inspect even the unprojected primary key placeholder. Each local record
 // has two tags, NULL for the rowid alias and an integer for the indexed value.
-fn integer_leaf(page: &TablePage, id: i64) -> Check<(Vec<Vec<u8>>, Option<usize>)> {
+fn integer_leaf(page: &TablePage, id: i64) -> Check<(Vec<Vec<u8>>, usize, bool)> {
     let cells = page.leaf_cells()?;
-    let mut found = None;
+    let mut slot = cells.len();
+    let mut present = false;
     for (i, cell) in cells.iter().enumerate() {
         let bad = "expected a local integer pair";
         let mut at = 1; // payload length is 3 to 11 bytes, always a single byte
@@ -524,68 +525,71 @@ fn integer_leaf(page: &TablePage, id: i64) -> Check<(Vec<Vec<u8>>, Option<usize>
         let [3, 0, tag, body @ ..] = &cell[at..] else { return Err(bad); };
         if !matches!(*tag, 1..=6 | 8 | 9) || width(*tag as u64)? != body.len()
             || cell[0] as usize != 3 + body.len() { return Err(bad); }
-        if rowid == id { found = Some(i); }
+        if rowid >= id && slot == cells.len() {
+            slot = i;
+            present = rowid == id;
+        }
     }
-    Ok((cells, found))
+    Ok((cells, slot, present))
 }
 
-// A table divider is an inclusive upper bound. As in Turso, deleting
-// that row leaves the bound in place. Check both sides of every divider
-// and retain cells only from the leaf containing the requested row.
-pub(crate) fn delete_leaf(db: &Snapshot, root: u32, id: i64)
-                          -> Check<Option<(u32, Vec<Vec<u8>>, usize)>> {
-    let parent = TablePage::parse(db.page(root)?, root)?;
-    if !parent.inner {
-        let (cells, row) = integer_leaf(&parent, id)?;
-        return Ok(row.map(|i| (root, cells, i)));
-    }
-    let p = &parent.bytes;
-    let top = be16(p, 5) as usize;
-    if parent.cells == 0 || top < 12 + 2 * parent.cells || top > p.len() {
-        return Err("invalid table root");
-    }
-    let mut used = vec![false; p.len()];
+// A priority scan cannot check the rowid alias or prove a point seek
+// reaches every job. Check all leaves against their inherited (low, high]
+// intervals, retaining only the target leaf and its insertion slot.
+// SQLite can leave a bound in place after deleting the row that set it.
+pub(crate) fn integer_target(db: &Snapshot, root: u32, id: i64, max_depth: usize)
+                             -> Check<(u32, Vec<Vec<u8>>, usize, bool)> {
+    let mut pending = vec![(root, None, None, 0usize)];
+    let mut seen = std::collections::BTreeSet::new();
     let mut found = None;
-    let mut low = None;
-    for i in 0..=parent.cells {
-        let n = parent.child(i)?;
-        let child = TablePage::parse(db.page(n)?, n)?;
-        if n < 2 || child.inner || child.cells == 0 { return Err("need nonempty table leaves under the root"); }
-        let (cells, row) = integer_leaf(&child, id)?;
-        if let Some(bound) = low {
-            if leaf_id(&cells[0])? <= bound { return Err("invalid table divider"); }
-        }
-        if i < parent.cells {
-            let divider = cell_at(p, 12, parent.cells, i)?;
-            let mut end = 4;
-            let high = integer_id(divider, &mut end)?;
-            claim(&mut used, top, p.len() - divider.len(), end)?;
-            if leaf_id(&cells[cells.len()-1])? > high { return Err("invalid table divider"); }
-            low = Some(high);
-        }
-        if let Some(at) = row { found = Some((n, cells, at)); }
-    }
-    check_space(p, &mut used, top)?;
-    Ok(found)
-}
-
-// A new key belongs to the first child whose upper bound includes it.
-// Keep the interior bounds and the leaf number when the new cell fits.
-pub(crate) fn insert_cell(db: &Snapshot, root: u32, id: i64, cell: Vec<u8>)
-                          -> Check<(u32, Vec<Vec<u8>>)> {
-    let mut n = root;
-    for _ in 0..33 {
+    let mut level = None;
+    while let Some((n, mut low, high, depth)) = pending.pop() {
+        if n < 2 || !seen.insert(n) { return Err("invalid table child"); }
         let page = TablePage::parse(db.page(n)?, n)?;
-        let i = lower_bound(&page.bytes, page.slots, page.cells, page.inner, id)?;
-        if page.inner {
-            n = page.child(i)?;
+        if !page.inner {
+            if n != root && page.cells == 0 { return Err("empty table child"); }
+            if level.is_some() && level != Some(depth) { return Err("unequal table depths"); }
+            level = Some(depth);
+            let (cells, slot, present) = integer_leaf(&page, id)?;
+            if let Some(bound) = low {
+                if leaf_id(&cells[0])? <= bound { return Err("invalid table divider"); }
+            }
+            if let Some(bound) = high {
+                if leaf_id(&cells[cells.len()-1])? > bound { return Err("invalid table divider"); }
+            }
+            if !low.is_some_and(|v| id <= v) && !high.is_some_and(|v| id > v) {
+                found = Some((n, cells, slot, present));
+            }
             continue;
         }
-        let mut cells = page.leaf_cells()?;
-        cells.insert(i, cell);
-        return Ok((n, cells));
+        if depth >= max_depth { return Err("table too deep"); }
+        let p = &page.bytes;
+        let top = be16(p, 5) as usize;
+        if page.cells == 0 || top < 12 + 2 * page.cells || top > p.len() {
+            return Err("invalid table root");
+        }
+        let mut used = vec![false; p.len()];
+        for i in 0..page.cells {
+            let divider = cell_at(p, 12, page.cells, i)?;
+            let mut end = 4;
+            let bound = integer_id(divider, &mut end)?;
+            claim(&mut used, top, p.len() - divider.len(), end)?;
+            if low.is_some_and(|v| bound <= v) || high.is_some_and(|v| bound >= v) {
+                return Err("invalid table divider");
+            }
+            pending.push((page.child(i)?, low, Some(bound), depth+1));
+            low = Some(bound);
+        }
+        check_space(p, &mut used, top)?;
+        pending.push((page.child(page.cells)?, low, high, depth+1));
     }
-    Err("table too deep")
+    found.ok_or("missing table leaf")
+}
+
+pub(crate) fn delete_leaf(db: &Snapshot, root: u32, id: i64)
+                          -> Check<Option<(u32, Vec<Vec<u8>>, usize)>> {
+    let (page, cells, slot, present) = integer_target(db, root, id, 1)?;
+    Ok(if present { Some((page, cells, slot)) } else { None })
 }
 
 pub(crate) fn leaf_id(cell: &[u8]) -> Check<i64> {
