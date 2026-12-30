@@ -54,7 +54,7 @@ def assemble(archive):
         if not whl.read("rattlesql/rattlesql.h") == kit["include/rattlesql.h"] == header:
             raise ValueError("the packaged C headers differ")
         if whl.read(f"{METADATA}/entry_points.txt") != ENTRY_POINTS:
-            raise ValueError("stale SQLAlchemy entry point")
+            raise ValueError("stale Python entry points")
         for name in MODULES:
             if whl.read(f"rattlesql/{name}") != (ROOT / "bindings/rattlesql" / name).read_bytes():
                 raise ValueError(f"stale Python module: {name}")

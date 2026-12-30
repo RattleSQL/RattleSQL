@@ -62,11 +62,13 @@ def main():
         shadow = "rattlesql/shadow.py" in before.namelist()
         if shadow:
             runtime.add("rattlesql/shadow.py")
+        if "rattlesql/study.py" in before.namelist():
+            runtime.add("rattlesql/study.py")
         if "rattlesql/dialect.py" in before.namelist():
             runtime.add("rattlesql/dialect.py")
             entry, = [name for name in before.namelist() if name.endswith(".dist-info/entry_points.txt")]
             if before.read(entry) != after.read(f"rattlesql-{version}.dist-info/entry_points.txt"):
-                raise ValueError("repack changed the SQLAlchemy entry point")
+                raise ValueError("repack changed the installed entry points")
         for archive in (before, after):
             if {p for p in archive.namelist() if ".dist-info/" not in p} != runtime:
                 raise ValueError("unexpected wheel contents")

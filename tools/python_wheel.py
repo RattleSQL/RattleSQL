@@ -18,8 +18,9 @@ VERSION = "0.0.dev2"
 TAG = "py3-none-linux_x86_64"
 STEM = f"rattlesql-{VERSION}"
 DIST = f"{STEM}.dist-info"
-MODULES = ("__init__.py", "shadow.py", "dialect.py")
-ENTRY_POINTS = b"[sqlalchemy.dialects]\nsqlite.rattlesql = rattlesql.dialect:RattleSQLDialect\n"
+MODULES = ("__init__.py", "shadow.py", "dialect.py", "study.py")
+ENTRY_POINTS = (b"[sqlalchemy.dialects]\nsqlite.rattlesql = rattlesql.dialect:RattleSQLDialect\n"
+                b"[console_scripts]\nrattlesql-study = rattlesql.study:main\n")
 
 
 def entries():
@@ -32,6 +33,9 @@ def entries():
     licenses = license_files()
     metadata = (f"Metadata-Version: 2.4\nName: rattlesql\nVersion: {VERSION}\n"
                 "Summary: Experimental read-only SQLite snapshot reader for Linux x86-64 with AVX2\n"
+                "Provides-Extra: optuna\n"
+                "Requires-Dist: optuna==5.1.0; extra == 'optuna'\n"
+                "Requires-Dist: SQLAlchemy==2.1.10; extra == 'optuna'\n"
                 "Requires-Python: >=3.10\nProject-URL: Source, https://github.com/RattleSQL/RattleSQL\n")
     metadata += "".join(f"License-File: {name}\n" for name in licenses)
     yield f"{DIST}/METADATA", metadata.encode()

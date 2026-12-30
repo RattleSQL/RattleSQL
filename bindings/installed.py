@@ -17,6 +17,12 @@ if (package / "dialect.py").is_file():
     point, = dist.entry_points.select(group="sqlalchemy.dialects", name="sqlite.rattlesql")
     assert point.value == "rattlesql.dialect:RattleSQLDialect"
     assert "sqlalchemy" not in sys.modules
+if (package / "study.py").is_file():
+    point, = dist.entry_points.select(group="console_scripts", name="rattlesql-study")
+    assert point.value == "rattlesql.study:main" and callable(point.load())
+    assert dist.metadata["Provides-Extra"] == "optuna"
+    assert len(dist.requires) == 2 and all("extra ==" in requirement for requirement in dist.requires)
+    assert "optuna" not in sys.modules and "sqlalchemy" not in sys.modules
 files = {str(path) for path in dist.files}
 for name in ("LICENSE", "LICENSE-APACHE", "third_party/turso/LICENSE.md", "third_party/runtime/rattle/NOTICE"):
     assert any(path.endswith(".dist-info/licenses/" + name) for path in files)
