@@ -1,8 +1,10 @@
-"""Exercise Optuna's own storage and ORM on disposable single-objective studies."""
+"""Exercise Optuna's own storage and ORM on disposable studies."""
+import json
 from math import inf
 from pathlib import Path
 import sys
 from time import perf_counter_ns
+from unittest import TestCase
 
 import optuna
 from optuna.trial import TrialState
@@ -64,9 +66,55 @@ INVALID = {
 }
 
 
+def digits():
+    # Reuse the fitted classifiers from make digits-report. Here the number
+    # of bytes is a second objective instead of a fixed 64 KiB constraint.
+    rows = json.loads(Path(__file__).with_name("digits.json").read_text())["trials"]
+    assert len(rows) == 24
+    return [([float(row["correct"]), float(row["bytes"])],
+             {k: v for k, v in row.items() if k not in ("correct", "bytes")}) for row in rows]
+
+
+def seed_pareto():
+    def create(name, *directions):
+        return optuna.create_study(storage="sqlite:///study.db", study_name=name, directions=directions)
+
+    study = create("digits", "maximize", "minimize")
+    distributions = {
+        "model": optuna.distributions.CategoricalDistribution(["tree", "forest"]),
+        "depth": optuna.distributions.IntDistribution(4, 9),
+        "fraction": optuna.distributions.FloatDistribution(.25, 1.),
+        "trees": optuna.distributions.IntDistribution(3, 27),
+    }
+    for values, params in digits():
+        study.add_trial(optuna.trial.create_trial(
+            values=values, params=params, distributions={k: distributions[k] for k in params}))
+
+    # Reverse both directions. 0 and 2 tie, 3 loses on score alone, 4 on cost
+    # alone. Trial 5 would dominate every other trial if we ignored latency.
+    ties = create("ties", "minimize", "maximize")
+    depth = optuna.distributions.IntDistribution(1, 6)
+    for i, values in enumerate(((2, 8), (1, 7), (2, 8), (1, 6), (3, 8), (0, 10))):
+        ties.add_trial(optuna.trial.create_trial(
+            values=values, params={"depth": i + 1}, distributions={"depth": depth},
+            constraints={"memory": -i, "latency": i - 4}))
+    ties.add_trial(optuna.trial.create_trial(state=TrialState.PRUNED))
+    missing = create("missing", "minimize", "maximize")
+    missing.add_trial(optuna.trial.create_trial(values=[2, 8], constraints={"memory": 0}))
+    missing.add_trial(optuna.trial.create_trial(values=[1, 9]))
+    none = create("none", "minimize", "maximize")
+    none.add_trial(optuna.trial.create_trial(values=[1, 9], constraints={"memory": 1}))
+    three = create("three", "minimize", "maximize", "minimize")
+    three.add_trial(optuna.trial.create_trial(values=[1, 9, 1]))
+    infinite = create("infinite", "minimize", "maximize")
+    infinite.add_trial(optuna.trial.create_trial(values=[1, inf]))
+
+
 def seed(case):
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     assert not Path("study.db").exists()
+    if case == "pareto":
+        return seed_pareto()
     if case == "named":
         # Same trial numbers, interleaved rows, opposite directions and
         # case-sensitive names. A trial from the other study must never win.
@@ -180,7 +228,39 @@ def read_limits(url):
     return result
 
 
+def read_pareto(url):
+    from best_trial import pareto
+
+    # Independent pairwise check on the original fitted models. A competitor
+    # must do at least as well on both metrics and strictly better on one.
+    models = digits()
+    frontier = []
+    for i, (values, params) in enumerate(models):
+        correct, size = values
+        if not any(score >= correct and cost <= size and (score > correct or cost < size)
+                   for (score, cost), _ in models):
+            frontier.append(dict(number=i, values=values, params=params, constraints={}))
+    ties = [dict(number=i, values=values, params={"depth": i + 1},
+                 constraints={"memory": float(-i), "latency": float(i - 4)})
+            for i, values in enumerate(([2., 8.], [1., 7.], [2., 8.]))]
+    expected = {
+        "digits": dict(study="digits", directions=["maximize", "minimize"], frontier=frontier),
+        "ties": dict(study="ties", directions=["minimize", "maximize"], frontier=ties),
+    }
+    result = {name: pareto(load(url, name)) for name in expected}
+    # Compare JSON so a float in place of an integer parameter also fails.
+    assert json.dumps(result, sort_keys=True) == json.dumps(expected, sort_keys=True)
+    for name, message in (("missing", "inconsistent constraints"), ("none", "No feasible trials"),
+                          ("three", "exactly two objectives"), ("infinite", "finite numbers")):
+        study = load(url, name)
+        with TestCase().assertRaisesRegex(ValueError, message):
+            pareto(study)
+    return result
+
+
 def read(url, case, samples):
+    if case == "pareto":
+        return read_pareto(url), 0, []
     if case == "named":
         results = {}
         for name in ("model-A", "model-a"):
