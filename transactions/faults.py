@@ -22,6 +22,8 @@ import test_index_delete
 import test_index_insert
 import test_index_reuse
 import test_index_update
+import test_integer_resize
+import test_overflow_priority
 import test_singleton
 import test_split_chain
 import test_table_root
@@ -295,6 +297,11 @@ def update_case(path, label):
     if merge:
         build, writes, *_ = merge
         return build(path), index_scans, writes
+    if label in ("widen", "unwiden", "reusewide", "unreusewide"):
+        free = 2 if label.endswith("reusewide") else 0
+        return test_integer_resize.build_width(path, free), index_scans, test_integer_resize.WIDTH_PAGES
+    if label in ("longbody", "unlongbody"):
+        return test_overflow_priority.build_overflow(path), index_scans, test_overflow_priority.WRITES
     if label in ("maximum", "unmaximum"):
         return test_delete_tree.build_leaf(path), index_scans, test_delete_tree.LEAF_PAGES
     if label in ("divider", "undivider"):
@@ -568,6 +575,7 @@ def main():
                   "table", "untable", "four", "unfour", "three", "unthree", "reuse4", "unreuse4",
                   "third", "unthird", "trunk", "untrunk", "nine", "unnine",
                   "both", "unboth", "pair", "unpair",
+                  "widen", "unwiden", "reusewide", "unreusewide", "longbody", "unlongbody",
                   "maximum", "unmaximum", "divider", "undivider", "delete", "undelete",
                   "drain", "undrain", "refill", "unrefill"):
         update_faults(label)

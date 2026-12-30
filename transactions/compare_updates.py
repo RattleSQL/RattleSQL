@@ -57,16 +57,35 @@ class Comparison(CrossIndex):
         return changed
 
 
+def by_priority(path):
+    from test_index_update import ordered
+
+    with closing(sqlite3.connect(path)) as db:
+        return [ordered(db, hint) for hint in ('INDEXED BY "by priority"', "NOT INDEXED")]
+
+
+def queue_edits(baseline):
+    """Compare the same nine edits as the crash model, starting from v0.3.2."""
+    from power import EDITS
+
+    full = "the new row would split the leaf"
+    child = "DELETE requires a table root leaf"
+    for name, reason in (
+        ("first table split", full), ("four children", full), ("third append", full), ("both reuse", full),
+        ("tied divider", child), ("join both", child), ("fold both", child),
+        ("widen", "the new value has a different size"), ("long body", "the row uses overflow pages"),
+    ):
+        build, writes, *_ = EDITS[name]
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "transfer.db"
+            sql = build(path)
+            measure(path, sql, name, baseline, writes, by_priority, reason)
+
+
 def reuse(baseline):
     from test_index_ownership import build_mixed, WRITES
     from test_index_reuse import build_reuse, build_leaf, PAGES, LEAF_PAGES
     from test_singleton import build_collapse, build_merge, build_eight, COLLAPSE_PAGES, MERGE_PAGES, EIGHT_PAGES
-
-    from test_index_update import ordered
-
-    def by_priority(path):
-        with closing(sqlite3.connect(path)) as db:
-            return [ordered(db, hint) for hint in ('INDEXED BY "by priority"', "NOT INDEXED")]
 
     no_leaf = "index split needs at most one free page and no auto-vacuum"
     no_merge = "the index move would empty a leaf"
@@ -97,6 +116,8 @@ def measure(path, sql, label, baseline, pages, read=scans, refusal=None):
             raise AssertionError("scans disagree")
         return tasks, table
 
+    edit = {"UPDATE": experimental.update, "INSERT": experimental.insert,
+            "DELETE": experimental.delete}[sql.split()[0].upper()]
     inode = path.stat().st_ino
     before, token = path.read_bytes(), update_demo.counter(path)
     with closing(sqlite3.connect(path)) as db:
@@ -117,7 +138,7 @@ def measure(path, sql, label, baseline, pages, read=scans, refusal=None):
             with patch.object(experimental, "WRITER", writer):
                 start = perf_counter_ns()
                 try:
-                    ok = experimental.update(path, sql, expected_counter=token, experimental=True)
+                    ok = edit(path, sql, expected_counter=token, experimental=True)
                 except experimental.Refused as error:
                     if name != "baseline" or str(error) != refusal:
                         raise
@@ -155,8 +176,12 @@ if __name__ == "__main__":
     fixtures = parser.add_mutually_exclusive_group()
     fixtures.add_argument("--queues", action="store_true", help="compare the three recorded queue sizes")
     fixtures.add_argument("--reuse", action="store_true", help="compare six freelist and merge cases")
+    fixtures.add_argument("--queue-edits", action="store_true", help="compare nine indexed edits with v0.3.2")
     args = parser.parse_args()
     baseline = args.baseline.resolve(strict=True)
+    if args.queue_edits:
+        queue_edits(baseline)
+        raise SystemExit(0)
     if args.reuse:
         reuse(baseline)
         raise SystemExit(0)
