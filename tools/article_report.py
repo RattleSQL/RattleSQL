@@ -1,5 +1,7 @@
-"""Run Django's own date navigation methods on a private, closed article backup."""
+"""Navigate and export a closed article backup, then restore it with Django."""
 from datetime import datetime, timezone
+from io import StringIO
+import json
 from pathlib import Path
 import tarfile
 from tempfile import TemporaryDirectory
@@ -32,7 +34,7 @@ def setup(driver):
     django.setup()
 
 
-def seed():
+def create_database():
     setup("sqlite")
     from django.db import connection
     from lookup.models import Article, Author
@@ -41,6 +43,13 @@ def seed():
     with connection.schema_editor() as editor:
         editor.create_model(Author)
         editor.create_model(Article)
+
+
+def seed():
+    create_database()
+    from django.db import connection
+    from lookup.models import Article, Author
+
     # IDs, dates and relationships from lookup.LookupTests.test_get_next_previous_by.
     Author.objects.create(name="Author 1", alias="a1", bio="x" * 4001)
     # Either unescaped wildcard would include the second author's bio.
@@ -48,6 +57,48 @@ def seed():
     Author.objects.create(name="Author 3", bio="50%_off")
     for i, date in enumerate(DATES, 1):
         Article.objects.create(headline=f"Article {i}", pub_date=date, author_id=1 if i <= 4 else 2, slug=f"a{i}")
+    connection.close()
+
+
+def check_publications():
+    from django.db.models import Count, Max
+    from lookup.models import Author
+
+    totals = Author.objects.values("pk").annotate(
+        articles=Count("article"), latest=Max("article__pub_date")
+    ).order_by("pk")
+    assert list(totals.values_list("pk", "articles", "latest")) == [
+        (1, 4, DATES[3]), (2, 3, DATES[4]), (3, 0, None),
+    ]
+
+
+def dump():
+    from django.core.management import call_command
+
+    output = StringIO()
+    call_command("dumpdata", "lookup.Author", "lookup.Article", stdout=output)
+    fixture = output.getvalue()
+    assert [(row["model"], row["pk"]) for row in json.loads(fixture)] == [
+        ("lookup.author", i) for i in range(1, 4)
+    ] + [("lookup.article", i) for i in range(1, 8)]
+    return fixture
+
+
+def restore(fixture):
+    """Use only the exported JSON in a fresh directory and SQLite process."""
+    create_database()
+    from django.core.management import call_command
+    from django.db import connection
+    from lookup.models import Article
+
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / "articles.json"
+        path.write_text(fixture, encoding="utf-8")
+        call_command("loaddata", str(path), verbosity=0)
+    authors = Article.objects.order_by("pk").values_list("author__name", flat=True)
+    assert list(authors) == ["Author 1"] * 4 + ["Author 2"] * 3
+    check_publications()
+    assert dump() == fixture
     connection.close()
 
 
@@ -132,8 +183,11 @@ def read(driver):
         related = Article.objects.filter(author_id=OuterRef("pk"))
         unpublished = list(Author.objects.filter(~Exists(related)).values_list("pk", flat=True))
         assert unpublished == [3]
-    assert count == 18
+        check_publications()
+        fixture = dump()
+    assert count == 21
     if driver == "sqlite+rattlesql":
         check_read_only()
     connection.close()
-    return dict(reads=count, forward=forward, reverse=reverse, filtered=filtered, unpublished=unpublished)
+    return dict(reads=count, forward=forward, reverse=reverse, filtered=filtered,
+                unpublished=unpublished, fixture=fixture)
