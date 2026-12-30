@@ -118,7 +118,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
   shared library, then the current packages in fresh processes. Set `RATTLESQL_PREVIOUS` to reuse old builds.
   New drivers reject the old engine on import. Node must resolve native symbols before the first query.
 - `make bindings-corpus bindings-node-corpus` compares [91 queries](corpus.md) with SQLite.
-  [2,016 binding cases](../bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
+  [2,018 binding cases](../bindings/fixture.py) also compare integer, text, BLOB and NULL parameters on both sources.
   [BINARY equality and text ranges](indexes.md#text-and-blob-parameters) can use a covering index.
   `make bindings-indexes` compares the Linux read traces with scans. Byte seeks need BINARY.
   [Parameter slices](../bindings/README.md#what-was-checked) have checked bounds and contents.

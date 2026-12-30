@@ -828,6 +828,8 @@ def parameter_cases(path):
             ("SELECT y FROM pairs GROUP BY y HAVING count(*) FILTER (WHERE id>?) IS DISTINCT FROM FALSE "
              "AND NOT (count(*)=TRUE OR count(*)-?) ORDER BY y", [2, 3]),
             ("SELECT y FROM pairs GROUP BY y HAVING count(*)-? BETWEEN FALSE AND TRUE ORDER BY y", [1]),
+            ("SELECT count(*) FROM (SELECT x AS true FROM pairs) q HAVING count(*) IS TRUE LIMIT ?", [0]),
+            ("SELECT count(*) FROM (SELECT x AS true FROM pairs) q HAVING count(*) IS TRUE LIMIT ?", [1]),
             ("SELECT count(*) FROM pairs WHERE id>? HAVING sum(r) IS NOT FALSE", [7]),
             ("SELECT count(*) AS n FROM pairs HAVING (n>? OR n<?) AND n=? LIMIT 0", [1, 2, 3]),
             ("SELECT count(*) AS n FROM pairs HAVING (n>? OR n<?) AND n=?", [1, 2, 7]),
@@ -3501,7 +3503,6 @@ REJECTED = [
     ("SELECT insensitive FROM sample GROUP BY insensitive HAVING insensitive=? LIMIT 0", ["A"]),
     ("SELECT count(*) AS true FROM pairs HAVING count(*) IS TRUE LIMIT 0", []),
     ("SELECT count(*) AS FALSE FROM pairs HAVING count(*) = FALSE LIMIT 0", []),
-    ("SELECT count(*) FROM (SELECT x AS true FROM pairs) q HAVING count(*) IS TRUE LIMIT 0", []),
     ("SELECT y FROM pairs GROUP BY y HAVING NOT x LIMIT 0", []),
     ("SELECT y FROM pairs GROUP BY y HAVING y=? LIMIT 0", ["1"]),
     ("SELECT y FROM pairs GROUP BY y HAVING y>? LIMIT 0", [b"1"]),
