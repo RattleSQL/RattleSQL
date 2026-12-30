@@ -22,7 +22,7 @@
   Keep test_null_matching and test_null_probe_budget in tests/test_join.py.
   Keep CASE jumps forward and local to one predicate program. A selected NULL must skip remaining
   guards. Test this with a later LIKE on BLOB data. Include every guard slot when skipping fields.
-  Directly bound IN and NOT IN predicates allow 256 bare parameters. Keep the 64-item limit
+  Directly bound IN and NOT IN predicates allow 500 bare parameters for SQLAlchemy batches. Keep the 64-item limit
   for mixed lists, numeric expressions, projections and HAVING. Never shift a deferred binding mask past bit 63.
   Check test_long_in_parameters for rowid, index, join and residual filters.
   For one independent integer IN inside correlated EXISTS, finish the IN scan first. Count qualifying

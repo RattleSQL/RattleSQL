@@ -104,10 +104,10 @@ def check(root, python, case, samples):
                                          cwd=root, text=True, env=env).strip())
     path = backup.rename(backup.with_name(name))
     original = path.read_bytes()
+    replay = json.loads((ROOT / "site/optuna.json").read_text())
     if case in ("minimum", "maximum", "incomplete"):
         import sqlite3
         from contextlib import closing
-        replay = json.loads((ROOT / "site/optuna.json").read_text())
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
             trials = db.execute("SELECT number,state,value FROM trials JOIN trial_values USING(trial_id) "
                                 "WHERE number < 5 ORDER BY number").fetchall()
@@ -115,13 +115,19 @@ def check(root, python, case, samples):
                     for i, x in enumerate(replay["scores"])]
         if trials != expected:
             raise RuntimeError("website scores disagree with the study")
+    if case in ("minimum", "tied", "large"):
+        # The public example enumerates all winners. Keep that extra work
+        # out of the timed, unmodified best_trial comparison below.
+        example = subprocess.check_output([python, "-I", root / "best_trial.py", path],
+                                          cwd=source, env=env, text=True, timeout=90)
+        settings = enumerate(replay["scores"]) if case == "tied" else [(2, 0.1)]
+        expected_lines = [f"{i} 0.1 {{'x': {x}}}" for i, x in settings]
+        if example.splitlines() != expected_lines:
+            raise RuntimeError("wrong trial settings in the standalone report")
     if case == "minimum":
         original_source = (source / name).read_bytes()
         shutil.copyfile(ROOT / "bindings/dialect_check.py", root / "dialect_check.py")
         subprocess.run([python, "-I", root / "dialect_check.py", name], cwd=source, env=env, check=True, timeout=90)
-        example = subprocess.check_output([python, "-I", root / "best_trial.py", path],
-                                          cwd=source, env=env, text=True, timeout=90)
-        assert example.strip() == "2 0.1 {'x': 0.1}"
         subprocess.run([python, "-I", script, "--worker", case, "shadow", "0"],
                        cwd=source, env=env, check=True, timeout=90)
         assert (source / name).read_bytes() == original_source and list(source.iterdir()) == [source / name]

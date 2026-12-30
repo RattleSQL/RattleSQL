@@ -1372,7 +1372,9 @@ fn list_values(t: &mut Tokens<'_>, params: &[Cell<'_>], next: &mut usize, boolea
                 parameters = probe.eat("?") && (probe.eat(",") || probe.eat(")"));
             }
             if items.len() >= 64 && !parameters { return Err(PrepareError::Sql("at most 64 IN values")); }
-            if items.len() == 256 { return Err(PrepareError::Sql("at most 256 IN parameters")); }
+            // SQLAlchemy select-in loading fetches up to 500 related
+            // rows per batch. This path has no deferred binding mask.
+            if items.len() == 500 { return Err(PrepareError::Sql("at most 500 IN parameters")); }
             let before = *next;
             let item = scalar::expression(t, params, next, booleans)?;
             if let Some(mask) = &mut bound {

@@ -983,7 +983,7 @@ class JoinTests(DatabaseCase):
         self.create((ROOT / "third_party/turso/in-correlated-subquery.sql").read_text())
         with closing(sqlite3.connect(self.file)) as db:
             db.execute("CREATE INDEX parent ON sc(parent_id)")
-        for size in (64, 65, 164, 256):
+        for size in (64, 65, 164, 256, 257, 500):
             marks = ",".join("?" * size)
             keys = [7] * (size-4) + [2, None, 1, 2]
             self.compare(f"SELECT sc.id,sc.parent_id,sc.val FROM sc WHERE (sc.val=? AND sc.parent_id IN ({marks}))",
@@ -997,8 +997,8 @@ class JoinTests(DatabaseCase):
                          "ORDER BY parent_id DESC LIMIT 2 OFFSET 1", params=keys)
             self.compare(f"SELECT id FROM tc WHERE id NOT IN ({marks}) AND val>? ORDER BY id",
                          params=[1] * size + [20])
-        self.compare("SELECT id FROM tc WHERE id IN (" + ",".join(["?1"]*256) + ")", params=[3])
-        for terms in (["?"]*257, ["?"]*64+["?+0"], ["1"]+["?"]*64, ["?"]*65+["NULL"]):
+        self.compare("SELECT id FROM tc WHERE id IN (" + ",".join(["?1"]*500) + ")", params=[3])
+        for terms in (["?"]*501, ["?"]*64+["?+0"], ["1"]+["?"]*64, ["?"]*65+["NULL"]):
             sql = "SELECT id FROM tc WHERE id IN (" + ",".join(terms) + ")"
             self.cli(sql, *(["1"]*sql.count("?")), error=True)
         for sql in ("SELECT id IN ({}) FROM tc", "SELECT count(*) FROM tc HAVING count(*) IN ({})"):

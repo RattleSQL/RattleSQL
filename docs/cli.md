@@ -3796,7 +3796,9 @@ With no match, a NULL in the list makes both tests unknown. An empty list
 makes IN false and NOT IN true, even for a NULL left operand.
 
 On main, a table filter on a numeric column, rowid, BINARY text, BLOB or untyped
-column accepts up to 256 items when every item is a parameter.
+column accepts up to 500 items when every item is a parameter.
+[Optuna](applications.md#can-optuna-find-the-best-trial-on-a-backup) loads trial
+parameters in batches of 500 when listing tied winners through SQLAlchemy.
 The [Wagtail tests](../tests/test_join.py) include two queries with 164 placeholders.
 Mixed lists, projected expressions and grouped text comparisons keep the 64-item limit.
 
