@@ -124,7 +124,18 @@ pub fn packed_leaf(cells: &[Vec<u8>]) -> Check<Vec<u8>> {
     Ok(bytes)
 }
 
-// A root has a rightmost child in its header and a left pointer at
+// DELETE supplies only the root of a one-page index. As in Turso's
+// drop_cell (MIT, see third_party/turso/README.md), removing the last
+// key resets the content offset, freeblocks and fragments. Both leaf
+// formats use the same eight-byte header apart from the page type.
+pub fn packed_index_root_leaf(cells: &[Vec<u8>], right: Option<u32>) -> Check<Vec<u8>> {
+    if right.is_some() { return Err("expected an index root leaf"); }
+    let mut bytes = packed_leaf(cells)?;
+    bytes[0] = 10;
+    Ok(bytes)
+}
+
+// An interior root has a rightmost child in its header and a left pointer at
 // the start of each cell. Both page kinds use the checked slot budget.
 pub fn packed_index(cells: &[Vec<u8>], right: Option<u32>) -> Check<Vec<u8>> {
     if cells.is_empty() { return Err("the index move would empty a leaf"); }

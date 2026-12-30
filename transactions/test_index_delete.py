@@ -85,7 +85,10 @@ class IndexedDelete(update.UpdateCase):
             batches.complete(self.root, "commit", ["delete", sql])
             self.assertEqual(self.scans(self.path), self.scans(reference))
         self.assertEqual(self.scans(self.path), [(-1, 1)])
-        self.refuse("DELETE FROM tasks WHERE id=1", "would empty a leaf")
+        sql = "DELETE FROM tasks WHERE id=1"
+        batches.complete(self.root, "commit", ["delete", sql])
+        self.assertEqual(self.scans(self.path), [])
+        self.refuse(sql, "no such row")
 
     def test_stale_before_lock(self):
         sql = build_delete(self.path)

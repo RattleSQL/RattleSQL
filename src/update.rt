@@ -509,7 +509,7 @@ fn cost(cells: &[Vec<u8>]) -> usize {
 // An interior key is a real row between its two children. Count it once
 // and check it against the table, even if the edit touches neither child.
 // Validate the stored index against the table before every operation.
-// The root leaf can be empty before the first INSERT.
+// Only a root leaf can be empty, before INSERT or after DELETE.
 struct CheckedIndex {
     raw: Vec<u8>,
     leaves: Vec<Leaf>,
@@ -801,13 +801,12 @@ impl Database {
         let plan = IndexPlan { root: index.0, descending: index.1, leaves: &leaves, keys: &keys,
                                dividers: &dividers, entry, pack };
         plan.ownership(self, &plan.header(self)?)?;
-        if cells.is_empty() || keys.len() != cells.len() { return Err(bad); }
+        if keys.len() != cells.len() { return Err(bad); }
         let item = keys.iter().position(|k| k.1 == id);
         if verify {
             if row.is_some() || item.is_some() { return Err("the deleted row still exists"); }
             return Ok(None);
         }
-        if cells.len() == 1 { return Err("DELETE would empty a leaf"); }
         // Adapt Turso drop_cell (MIT, see third_party/turso/README.md).
         // Remove by signed rowid in each ordering. Packing both leaves
         // from scratch also discards the original gaps and freeblocks.

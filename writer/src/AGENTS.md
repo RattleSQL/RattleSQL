@@ -34,4 +34,5 @@
   rule into an index. Append leaves after table and overflow pages, then refresh the database size.
   Test 185/186 and 371/372 full-width pairs. Keep indexed_image and canonical SQL byte-identical.
   Shared reads and receipt edits rebuild every page, including all child padding, under lock.
-- Update these rules where an invariant changes. Keep unsupported inputs out of stdout.
+- Use packed_index_root_leaf only for a root that cannot have children. Dropping the last key
+  there clears the page. Keep packed_index strict for moves and splits between child pages.

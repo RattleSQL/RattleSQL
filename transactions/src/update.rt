@@ -21,7 +21,7 @@ pub fn plan(image: &[u8], query: &str, operation: Operation) -> Check<Option<Cha
         match operation {
             Operation::Update => db.update(query, images::put, images::integer_entry, images::packed_index).map(Some),
             Operation::Insert => db.insert(query, images::integer_row, images::integer_entry, images::packed_index, verify),
-            Operation::Delete => db.delete(query, images::integer_entry, images::packed_index, verify),
+            Operation::Delete => db.delete(query, images::integer_entry, images::packed_index_root_leaf, verify),
         }
     };
     let patch = edit(Database::from_image(image.to_vec())?, false)?.ok_or("missing edit")?;
