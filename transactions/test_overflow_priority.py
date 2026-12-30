@@ -170,6 +170,30 @@ class OverflowPriority(update.UpdateCase):
             db.commit()
         self.refuse("UPDATE t SET n=0 WHERE id=1", "index uses")
 
+    def test_constant_after_overflow(self):
+        # A zero-byte integer lives entirely in its header tag, even if
+        # a preceding column fills more than two pages.
+        for order in ("ASC", "DESC"):
+            with self.subTest(order=order):
+                self.path.unlink(missing_ok=True)
+                with closing(sqlite3.connect(self.path)) as db:
+                    db.executescript(f"""
+                        CREATE TABLE t(id INTEGER PRIMARY KEY, data BLOB, n INTEGER);
+                        CREATE INDEX q ON t(n {order});
+                        INSERT INTO t VALUES(1,zeroblob(9000),0),(2,NULL,1);
+                    """)
+                old = self.path.read_bytes()
+                sql = "UPDATE t SET n=1 WHERE id=1"
+                batches.complete(self.root, "commit", ["update", sql])
+                new = self.path.read_bytes()
+                self.assertEqual(new[3*PAGE:], old[3*PAGE:])
+                changes = [(a, b) for a, b in zip(old[PAGE:2*PAGE], new[PAGE:2*PAGE]) if a != b]
+                self.assertEqual(changes, [(8, 9)])
+                self.assertEqual(update.rows(self.path, ("t",)), [[(1, 1, bytes(9000), 1), (2, 2, None, 1)]])
+                keys = subprocess.check_output([crash.READER, self.path, "--index", "q"], timeout=10)
+                self.assertEqual([json.loads(line) for line in keys.splitlines()], [[1, 1], [1, 2]])
+                self.refuse("UPDATE t SET n=2 WHERE id=1", "overflow")
+
     def test_spilled_header(self):
         columns = ",".join(f"c{i}" for i in range(500))
         with closing(sqlite3.connect(self.path)) as db:

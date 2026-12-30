@@ -939,7 +939,9 @@ leaves change. SQLite doubles the description to 18,014 bytes, then
 RattleSQL moves the job back. Both scans and the full descriptions agree.
 
 The header and the entire integer must be on the leaf. One byte on an
-overflow page is too much. We check ownership and the end of the chain
+overflow page is too much. The values zero and one take no body bytes,
+so an indexed flag following a 9,000-byte BLOB can still change between
+them. Switching that flag to two needs a new byte and is refused. We check ownership and the end of the chain
 before changing the local field. Only same-width integers qualify on
 these rows. Across both index directions we checked 26 commit and 18
 rollback stops. Run `make crash-test bindings-test`.

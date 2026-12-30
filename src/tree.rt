@@ -705,7 +705,10 @@ pub fn place(db: &Snapshot, root: u32, id: i64, slot: usize) -> Check<Option<Pla
         // ADD COLUMN leaves older records short. The default lives in the schema.
         if body != len { return Err("extra bytes in record body"); }
         let (tag_at, tag_end, tag, body, width) = found.ok_or("the row was written before this column existed")?;
-        if overflow && (body + width > local || tag_end != tag_at + 1 || !matches!(tag, 1..=6 | 8 | 9)) {
+        // Constants 0 and 1 reside in the header. A preceding column can
+        // spill without moving any part of the constant off the leaf.
+        let spilled = width != 0 && body + width > local;
+        if overflow && (spilled || tag_end != tag_at + 1 || !matches!(tag, 1..=6 | 8 | 9)) {
             return Err("need a local integer on a row with overflow pages");
         }
         return Ok(Some(Place { page, base, index: i, start, overflow, len, tags, header,
