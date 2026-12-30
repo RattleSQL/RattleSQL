@@ -14,6 +14,7 @@ class CliTests(DatabaseCase):
             self.assertIn("RattleSQL", result.stdout)
             if flag != "--version":
                 self.assertIn("--tables", result.stdout)
+                self.assertIn("up to 500 placeholders", result.stdout)
             self.assertFalse(result.stderr)
         usage = subprocess.run([BINARY], text=True, capture_output=True, timeout=5)
         self.assertEqual(usage.returncode, 1)
