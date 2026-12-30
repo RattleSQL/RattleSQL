@@ -16,6 +16,7 @@ import test_delete_tree
 import test_index_cross
 import test_index_delete
 import test_index_insert
+import test_integer_resize
 import test_singleton
 import rattlesql
 from update_demo import BACK, MOVE, READS, build, build_queue, check, counter, next_job
@@ -39,7 +40,7 @@ class ExperimentalUpdate(unittest.TestCase):
     def test_explicit_switch(self):
         with self.assertRaises(experimental.Refused):
             experimental.update(self.path, MOVE, expected_counter=self.token)
-        for sql in ("DROP TABLE tasks", "UPDATE tasks SET priority=999 WHERE id=1", MOVE+";"+BACK):
+        for sql in ("DROP TABLE tasks", "UPDATE tasks SET priority=1.5 WHERE id=1", MOVE+";"+BACK):
             with self.assertRaises(experimental.Refused):
                 self.change(sql)
         with closing(rattlesql.connect(self.path)) as db:
@@ -47,6 +48,30 @@ class ExperimentalUpdate(unittest.TestCase):
                 db.execute(MOVE)
         self.assertEqual(self.path.read_bytes(), self.old)
         self.assertFalse(self.log.exists())
+
+    def test_priority_widths(self):
+        for priority in (999, 0, 2**63-1, 1, -2**63, 3, 7):
+            sql = f"UPDATE tasks SET priority={priority} WHERE id=1"
+            self.assertTrue(self.change(sql))
+            with self.assertRaises(experimental.Stale):
+                self.change(sql)
+            self.token += 1
+            self.assertFalse(self.change(sql))
+            self.assertEqual(counter(self.path), self.token)
+            with closing(sqlite3.connect(self.reference)) as db:
+                db.execute(sql)
+                db.commit()
+            check(self.path, self.reference)
+
+    def test_wider_priority_splits_index(self):
+        self.path.unlink()
+        sql = test_integer_resize.build_width(self.path)
+        self.old = self.path.read_bytes()
+        self.reference.write_bytes(self.old)
+        self.token = counter(self.path)
+        reads = [(f"SELECT priority,id FROM tasks {hint} WHERE priority IS NOT NULL ORDER BY priority,id", ())
+                 for hint in ("NOT INDEXED", 'INDEXED BY "by priority"')]
+        self.check_stops(14, sql, reads)
 
     def test_launch_failures(self):
         with self.assertRaisesRegex(experimental.Refused, "UTF-8"):

@@ -168,6 +168,21 @@ class IndexUpdate(update.UpdateCase):
             batches.complete(self.root, "commit", ["update", sql])
             self.check_index(old, self.path, reference)
 
+    def test_resize_with_another_index(self):
+        root = build(self.path)
+        before = self.path.read_bytes()
+        sql = "UPDATE tasks SET priority=128 WHERE id=0"
+        reference = self.root / "control.db"
+        reference.write_bytes(self.sqlite_does(sql))
+        steps = batches.complete(self.root, "commit", ["update", sql])
+        self.check_scans(self.path)
+        self.assertEqual(update.typed(self.path, TABLES), update.typed(reference, TABLES))
+        self.assertEqual(len(steps[6:-3]), 3)
+        self.assertEqual(steps[6], "write-1")
+        self.assertEqual(steps[8], f"write-{root}")
+        # All pages belonging to the body index follow the priority root.
+        self.assertEqual(self.path.read_bytes()[root*4096:], before[root*4096:])
+
     def test_unsupported_indexes(self):
         for clause in ("UNIQUE INDEX ix ON tasks(priority)", "INDEX ix ON tasks(priority,body)",
                        "INDEX ix ON tasks(priority) WHERE id > 0", "INDEX ix ON tasks(abs(priority))",
@@ -180,7 +195,7 @@ class IndexUpdate(update.UpdateCase):
         self.path.unlink()
         build(self.path)
         self.refuse("UPDATE tasks SET body='hi' WHERE id=0", "index uses")
-        self.refuse("UPDATE tasks SET priority=128 WHERE id=0", "different size")
+        self.refuse("UPDATE tasks SET priority=9223372036854775808 WHERE id=0", "integer out of range")
         with closing(sqlite3.connect(self.path)) as db:
             db.execute("INSERT INTO tasks VALUES (222,'unknown',NULL)")
             db.commit()

@@ -44,16 +44,6 @@ fn parse(query: &str) -> Check<Request> {
     Ok(Request { table, column, value, key, id })
 }
 
-// The number of body bytes that SQLite uses. The values 0 and 1 live in the record header.
-fn width(n: i64) -> usize {
-    if n == 0 || n == 1 { return 0; }
-    for bytes in [1usize, 2, 3, 4, 6] {
-        let limit = 1i64 << (8 * bytes - 1);
-        if n >= -limit && n < limit { return bytes; }
-    }
-    8
-}
-
 // Anything else that depends on the column would also have to change. Compare
 // spellings and refuse too much rather than miss a use inside an expression.
 fn dependents(rows: &[crate::Row], table: &str, column: &str) -> Check<Option<(u32, bool)>> {
@@ -473,11 +463,19 @@ impl IndexPlan<'_> {
         Ok(changed)
     }
 
-    fn insert(&self, database: &Database, new: Key, table_pages: usize) -> Check<(Changes, Vec<u32>)> {
+    // A width-changing UPDATE within one leaf drops the old key before
+    // reinserting it. Balance from the original snapshot and remove it
+    // exactly once, including when the destination overflows.
+    fn insert(&self, database: &Database, new: Key, table_pages: usize,
+              replace: Option<usize>) -> Check<(Changes, Vec<u32>)> {
         let less = |d: &Key| compare(&new, d, self.descending) == Ordering::Less;
         let dest = self.dividers.iter().position(less).unwrap_or(self.dividers.len());
         let leaf = &self.leaves[dest];
         let mut keys = self.keys[leaf.start..leaf.end].to_vec();
+        if let Some(i) = replace {
+            if i < leaf.start || i >= leaf.end { return Err("wrong index leaf"); }
+            keys.remove(i - leaf.start);
+        }
         let at = keys.iter().position(less).unwrap_or(keys.len());
         keys.insert(at, new);
         let cells = encode(&keys, self.entry)?;
@@ -487,12 +485,13 @@ impl IndexPlan<'_> {
             ready = Some(vec![(offset(leaf.page), (self.pack)(&cells, None)?)]);
         } else if last > 0 {
             // No donor record to remove on INSERT.
+            let remove = replace.unwrap_or(self.keys.len());
             for j in dest.saturating_sub(1)..=(last-1).min(dest) {
-                ready = self.balance(j, 2, self.keys.len(), new)?;
+                ready = self.balance(j, 2, remove, new)?;
                 if ready.is_some() { break; }
             }
             if ready.is_none() && last >= 2 {
-                ready = self.balance(first_divider(dest, last), 3, self.keys.len(), new)?;
+                ready = self.balance(first_divider(dest, last), 3, remove, new)?;
             }
         }
         // Reserve from the same locked image exactly once. Independent
@@ -705,14 +704,14 @@ fn move_key(
     let new = (value, id, keys[i].2);
     let dest = dividers.iter().position(|d| compare(&new, d, descending) == Ordering::Less).unwrap_or(dividers.len());
     let bytes = entry(value, id)?;
-    if bytes.len() != entry(keys[i].0, id)?.len() { return Err("index key changed size"); }
+    let same_size = bytes.len() == entry(keys[i].0, id)?.len();
     let source = leaves.iter().position(|l| l.start <= i && i < l.end);
     let replaced = source.is_none();
     let (source, remove) = if let Some(leaf) = source {
         (leaf, i)
     } else {
         let j = dividers.iter().position(|k| k.1 == id).ok_or(mismatch)?;
-        if compare(&keys[i-1], &new, descending) == Ordering::Less
+        if same_size && compare(&keys[i-1], &new, descending) == Ordering::Less
             && compare(&new, &keys[i+1], descending) == Ordering::Less {
             // The same-width key stays between both nonempty children.
             // Preserve the left pointer and all original free space.
@@ -735,6 +734,11 @@ fn move_key(
         donor
     };
     if source == dest {
+        if !same_size {
+            let plan = IndexPlan { root: page, descending, leaves: &leaves, keys: &keys, dividers: &dividers, entry, pack };
+            let (changed, _) = plan.insert(database, new, 0, Some(remove))?;
+            return Ok(changed);
+        }
         // Only the original bytes and slot order change. Preserve every freeblock.
         let leaf = &leaves[source];
         let mut p = database.db.page(leaf.page)?;
@@ -795,13 +799,13 @@ fn move_key(
 // A header includes its own varint. On these 4 KiB leaves it needs one
 // byte for up to 126 bytes of tags and two bytes thereafter.
 fn resize<F: Fn(&mut Vec<u8>, u64) -> Check<()>>(
-    place: &tree::Place, id: i64, value: &str, usable: usize, put: F,
+    place: &tree::Place, id: i64, tag: u64, value: &[u8], usable: usize, put: F, index: Changes,
 ) -> Check<Patch> {
     if usable != 4096 { return Err("need a 4096-byte leaf"); }
     if value.len() > usable { return Err("the new row needs overflow pages"); }
     let old = place.record();
     let mut tags = old[place.tags..place.tag_at].to_vec();
-    put(&mut tags, 13 + 2 * value.len() as u64)?;
+    put(&mut tags, tag)?;
     tags.extend_from_slice(&old[place.tag_end..place.header]);
     let header = tags.len() + if tags.len() <= 126 { 1 } else { 2 };
     let len = header + (old.len() - place.header - place.width) + value.len();
@@ -812,11 +816,11 @@ fn resize<F: Fn(&mut Vec<u8>, u64) -> Check<()>>(
     put(&mut cell, header as u64)?;
     cell.extend_from_slice(&tags);
     cell.extend_from_slice(&old[place.header..place.body]);
-    cell.extend_from_slice(value.as_bytes());
+    cell.extend_from_slice(value);
     cell.extend_from_slice(&old[place.body + place.width..]);
     let mut cells = place.cells()?;
     cells[place.index] = cell;
-    Ok(Patch::Leaf(place.base, cells, Vec::new()))
+    Ok(Patch::Leaf(place.base, cells, index))
 }
 
 impl Database {
@@ -874,7 +878,7 @@ impl Database {
         plan.ownership(self, &plan.header(self)?)?;
         cells.insert(slot, row(id, value)?);
         if cost(&cells) <= 4088 {
-            let (changed, _) = plan.insert(self, (value, id, 0), 0)?;
+            let (changed, _) = plan.insert(self, (value, id, 0), 0, None)?;
             return Ok(Some(Patch::Leaf(offset(dest), cells, changed)));
         }
         // Fuse Turso's balance_root and balance_non_root. A full root
@@ -887,7 +891,7 @@ impl Database {
             (vec![left, right], cells)
         };
         let ends = table_cuts(&cells)?;
-        let (index, added) = plan.insert(self, (value, id, 0), ends.len() - pages.len())?;
+        let (index, added) = plan.insert(self, (value, id, 0), ends.len() - pages.len(), None)?;
         pages.extend(added);
         let mut children = Vec::new();
         for (page, end) in pages.into_iter().zip(ends) {
@@ -979,7 +983,7 @@ impl Database {
 
     // UPDATE table SET column = value WHERE key = integer
     pub fn update<F: Fn(&mut Vec<u8>, u64) -> Check<()>>(
-        &self, query: &str, put: F, entry: Entry, pack: Pack,
+        &self, query: &str, put: F, append: fn(&mut Vec<u8>, i64) -> u8, entry: Entry, pack: Pack,
     ) -> Check<Patch> {
         let ask = parse(query)?;
         if ask.table.to_ascii_lowercase().starts_with("sqlite_") { return Err("cannot change a system table"); }
@@ -1008,22 +1012,33 @@ impl Database {
             (Value::Integer(n), 1..=6 | 8 | 9) => {
                 // Affinity would store 7 as 7.0 or '7' here.
                 if col.real || col.text { return Err("an integer would change type in this column"); }
-                // A 1 in a one-byte field would read back fine. SQLite would shrink the record.
-                if width(*n) != place.width { return Err("the new value has a different size"); }
+                // Use Turso's integer encoder for both record fields and
+                // index keys. Constants 0 and 1 live in the header.
+                let mut body = Vec::new();
+                let tag = append(&mut body, *n);
+                if body.is_empty() && be32(&self.db.page(1)?, 44) != 4 { return Err("need schema format 4"); }
                 let secondary = if let Some(key) = index {
-                    place.cells()?;
+                    if body.len() == place.width { place.cells()?; }
                     move_key(self, root, col.stored, key, ask.id, *n, entry, pack)?
                 } else { Vec::new() };
-                Ok(if place.width == 0 {
-                    Patch::Bytes(place.start + place.tag_at, vec![8 + *n as u8], secondary)
+                // As in Turso overwrite_cell, overwrite only equal sizes.
+                // Repack a resized cell with its neighbors before journaling.
+                if body.len() != place.width {
+                    return resize(&place, ask.id, tag as u64, &body, self.db.header.usable, put, secondary);
+                }
+                Ok(if body.is_empty() {
+                    Patch::Bytes(place.start + place.tag_at, vec![tag], secondary)
                 } else {
-                    Patch::Bytes(place.start + place.body, n.to_be_bytes()[8 - place.width..].to_vec(), secondary)
+                    Patch::Bytes(place.start + place.body, body, secondary)
                 })
             }
             (Value::Text(s), tag) if tag >= 13 && tag % 2 == 1 => {
                 // Text that looks like a number changes under numeric affinity.
                 if !col.text && !col.byte_equality { return Err("text can change type in this column"); }
-                if s.len() != place.width { return resize(&place, ask.id, s, self.db.header.usable, put); }
+                if s.len() != place.width {
+                    let tag = 13 + 2 * s.len() as u64;
+                    return resize(&place, ask.id, tag, s.as_bytes(), self.db.header.usable, put, Vec::new());
+                }
                 Ok(Patch::Bytes(place.start + place.body, s.as_bytes().to_vec(), Vec::new()))
             }
             _ => Err("the new value has a different type"),

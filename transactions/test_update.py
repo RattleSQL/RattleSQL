@@ -246,6 +246,18 @@ class Update(UpdateCase):
             quoted = text.replace("'", "''")
             self.commit(f"UPDATE notes SET body = '{quoted}' WHERE id = {key}")
 
+    def test_integer_resize(self):
+        for sql, marker in (
+            ("UPDATE notes SET stars = 5 WHERE id = 60", b"note 000059 "),
+            ("UPDATE notes SET done = 2 WHERE id = 1", b"note 000000 "),
+            ("UPDATE users SET karma = 1 WHERE id = -50", b"user00000"),
+            ("UPDATE users SET karma = 0 WHERE id = -50", b"user00000"),
+        ):
+            with self.subTest(sql=sql):
+                self.path.unlink(missing_ok=True)
+                build(self.path, rows=60)
+                self.resize(sql, leaf_start(self.path.read_bytes(), marker), TABLES)
+
     def test_fragmented_leaf_exact_fit(self):
         # Turso test_defragment drops the middle of three cells. Here the
         # hole alone and the contiguous space alone are both too small.
@@ -321,6 +333,11 @@ class Update(UpdateCase):
 
     def test_random_updates_on_application_tables(self):
         """Require exact bytes except on one repacked leaf. Refusals never write."""
+        def width(n):
+            if n in (0, 1):
+                return 0
+            return next(size for size in (1, 2, 3, 4, 6, 8) if -2**(8*size-1) <= n < 2**(8*size-1))
+
         rng = random.Random(11)
         values = ["0", "1", "2", "-1", "127", "128", "300", "70000", "'a'", "'v1'", "'zz'", "'{}'", "'12'", "''",
                   "'2026-12-28 21:00:00'"]
@@ -362,7 +379,8 @@ class Update(UpdateCase):
                 self.path.write_bytes(before)
                 reference = self.sqlite_does(sql)
                 self.path.write_bytes(ours)
-                if isinstance(row[0], str) and value.startswith("'") and len(row[0]) != len(value)-2:
+                if (isinstance(row[0], str) and value.startswith("'") and len(row[0]) != len(value)-2 or
+                        isinstance(row[0], int) and width(row[0]) != width(int(value))):
                     self.check_resize(before, self.path, reference, (root-1)*4096, tables)
                 else:
                     self.assertEqual(reference, ours, sql)
@@ -417,10 +435,6 @@ assert db.execute('SELECT done FROM notes WHERE id = 1').fetchall() == first
             ("UPDATE notes SET id = 3 WHERE id = 1", "an index uses this column"),
             ("UPDATE users SET id = 3 WHERE id = -50", "move the row"),
             ("UPDATE notes SET body = '" + "x"*4096 + "' WHERE id = 1", "overflow"),
-            ("UPDATE notes SET stars = 5 WHERE id = 60", "different size"),
-            ("UPDATE notes SET done = 2 WHERE id = 1", "different size"),
-            ("UPDATE users SET karma = 1 WHERE id = -50", "different size"),
-            ("UPDATE users SET karma = 0 WHERE id = -50", "different size"),
             ("UPDATE notes SET body = 5 WHERE id = 1", "different type"),
             ("UPDATE notes SET stars = 'abc' WHERE id = 60", "different type"),
             ("UPDATE users SET score = 1 WHERE id = -50", "change type"),

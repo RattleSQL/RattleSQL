@@ -3,6 +3,7 @@
 mod encode;
 mod integer;
 mod indexed;
+pub use integer::append as append_integer;
 pub use indexed::{Item, IndexOrder, RankedSchema, indexed_image, indexed_args, integer_entry};
 
 pub type Check<T> = Result<T, &'static str>;
