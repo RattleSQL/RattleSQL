@@ -53,6 +53,11 @@ outside RattleSQL packages.
   against duplicate keys. Its cursor needs a pager. Our [tests](../../transactions/test_index_update.py)
   use SQLite to fragment pages and move a key through ties. The [crossing test](../../transactions/test_index_cross.py)
   keeps promoted entries in the root and packs only the two affected leaves.
+* [drop_cell](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L11265-L11286)
+  frees the old bytes and shifts every later pointer left. For [DELETE](../../src/update.rt)
+  we remove the same positions from ordered cells and repack the two nonempty root leaves.
+  This avoids changing freeblocks in place. The [middle-row test](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L14830-L14848)
+  becomes an [indexed queue](../../transactions/test_index_delete.py) with SQLite recovery.
 * [Interior deletion](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L7484-L7541)
   takes the last logical entry of the left child to replace a key in the parent.
   [RattleSQL](../../src/update.rt) keeps the child link and removes the donor once. When moving

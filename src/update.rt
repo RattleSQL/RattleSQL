@@ -508,7 +508,7 @@ fn cost(cells: &[Vec<u8>]) -> usize {
 
 // An interior key is a real row between its two children. Count it once
 // and check it against the table, even if the edit touches neither child.
-// Validate the stored index against the table before either operation.
+// Validate the stored index against the table before every operation.
 // The root leaf can be empty before the first INSERT.
 struct CheckedIndex {
     raw: Vec<u8>,
@@ -752,6 +752,69 @@ impl Database {
         let (at, cells) = tree::insert_cell(&self.db, root, id, row(id, value)?)?;
         let changed = plan.insert(self, (value, id, 0))?;
         Ok(Some(Patch::Leaf(at, cells, changed)))
+    }
+
+    // Reject every other schema object, including tables that could
+    // reference this one. The exact table declaration excludes outgoing
+    // references, generated fields and constraints with side effects.
+    pub fn delete(&self, query: &str, entry: Entry, pack: Pack, verify: bool) -> Check<Option<Patch>> {
+        let bad = "DELETE requires one integer pair table and one ordinary index";
+        let mut t = Tokens { rest: query };
+        t.expect("delete")?;
+        t.expect("from")?;
+        let table = t.name()?;
+        if self.schema.len() != 2 || table.to_ascii_lowercase().starts_with("sqlite_") { return Err(bad); }
+        let (root, ddl) = find_table(&self.schema, &table)?;
+        if root < 2 { return Err(bad); }
+        for record in &self.schema {
+            if !matches!(&record.fields[..], [_, _, Value::Text(owner), _, _] if owner.eq_ignore_ascii_case(&table)) {
+                return Err(bad);
+            }
+        }
+        let mut def = Tokens { rest: ddl };
+        def.expect("create")?;
+        def.expect("table")?;
+        if !def.name()?.eq_ignore_ascii_case(&table) { return Err(bad); }
+        def.expect("(")?;
+        let key = def.name()?;
+        def.expect("integer")?;
+        def.expect("primary")?;
+        def.expect("key")?;
+        def.eat("asc");
+        def.expect(",")?;
+        let col = def.name()?;
+        if col.eq_ignore_ascii_case(&key) { return Err(bad); }
+        if !def.eat("int") { def.expect("integer")?; }
+        if def.eat("not") { def.expect("null")?; }
+        def.expect(")")?;
+        def.eat("strict");
+        def.end()?;
+        t.expect("where")?;
+        if !t.name()?.eq_ignore_ascii_case(&key) { return Err("DELETE needs the declared primary key"); }
+        t.expect("=")?;
+        let id = integer(&mut t)?;
+        t.end()?;
+        let index = dependents(&self.schema, &table, &col)?.ok_or(bad)?;
+        let (mut cells, row) = tree::integer_leaf(&self.db, root, id)?;
+        let CheckedIndex { leaves, mut keys, dividers, .. } = checked_index(self, root, 1, index, entry)?;
+        if !dividers.is_empty() { return Err("DELETE requires an index root leaf"); }
+        let plan = IndexPlan { root: index.0, descending: index.1, leaves: &leaves, keys: &keys,
+                               dividers: &dividers, entry, pack };
+        plan.ownership(self, &plan.header(self)?)?;
+        if cells.is_empty() || keys.len() != cells.len() { return Err(bad); }
+        let item = keys.iter().position(|k| k.1 == id);
+        if verify {
+            if row.is_some() || item.is_some() { return Err("the deleted row still exists"); }
+            return Ok(None);
+        }
+        if cells.len() == 1 { return Err("DELETE would empty a leaf"); }
+        // Adapt Turso drop_cell (MIT, see third_party/turso/README.md).
+        // Remove by signed rowid in each ordering. Packing both leaves
+        // from scratch also discards the original gaps and freeblocks.
+        cells.remove(row.ok_or("no such row")?);
+        keys.remove(item.ok_or("index disagrees with table")?);
+        let changed = vec![(offset(index.0), pack(&encode(&keys, entry)?, None)?)];
+        Ok(Some(Patch::Leaf(offset(root), cells, changed)))
     }
 
     // UPDATE table SET column = value WHERE key = integer

@@ -500,6 +500,28 @@ impl TablePage {
     }
 }
 
+// A DELETE repacks the complete root. Inspect even the unprojected
+// primary key placeholder. Each local record has exactly two tags,
+// NULL for the rowid alias and an integer for the indexed value.
+pub(crate) fn integer_leaf(db: &Snapshot, root: u32, id: i64) -> Check<(Vec<Vec<u8>>, Option<usize>)> {
+    let page = TablePage::parse(db.page(root)?, root)?;
+    if page.inner { return Err("DELETE requires a table root leaf"); }
+    let cells = page.leaf_cells()?;
+    let mut found = None;
+    for (i, cell) in cells.iter().enumerate() {
+        let bad = "expected a local integer pair";
+        let mut at = 1; // payload length is 3 to 11 bytes, always a single byte
+        let rowid = varint(cell, &mut at)?;
+        // Reject overlong rowids. The ninth byte contributes eight bits.
+        if (at == 10 && rowid < 1 << 56) || (at < 10 && at > 2 && cell[1] == 128) { return Err(bad); }
+        let [3, 0, tag, body @ ..] = &cell[at..] else { return Err(bad); };
+        if !matches!(*tag, 1..=6 | 8 | 9) || width(*tag as u64)? != body.len()
+            || cell[0] as usize != 3 + body.len() { return Err(bad); }
+        if rowid as i64 == id { found = Some(i); }
+    }
+    Ok((cells, found))
+}
+
 // A new key belongs to the first child whose upper bound includes it.
 // Keep the interior bounds and the leaf number when the new cell fits.
 pub(crate) fn insert_cell(db: &Snapshot, root: u32, id: i64, cell: Vec<u8>)
