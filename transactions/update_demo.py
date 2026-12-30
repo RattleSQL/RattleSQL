@@ -111,6 +111,58 @@ def next_job(path):
     return token, rows[0] if rows else None
 
 
+def queue_scripts():
+    """One more job makes both roots split on an 8-byte rowid boundary."""
+    schema = """CREATE TABLE "work list"(ticket INTEGER PRIMARY KEY, priority INTEGER NOT NULL);
+                CREATE INDEX "pick next" ON "work list"(priority);"""
+    base = 1 << 49
+    rows = ",".join(f"({base+i},{base+i%17})" for i in range(185))
+    initial = schema + 'INSERT INTO "work list" VALUES' + rows + ';'
+    insert = f'INSERT INTO "work list" VALUES({base+185},{base})'
+    table = 'SELECT ticket,priority FROM "work list" NOT INDEXED ORDER BY ticket'
+    index = ('SELECT priority,ticket FROM "work list" INDEXED BY "pick next" '
+             'WHERE priority IS NOT NULL ORDER BY priority,ticket')
+    return initial, insert, table, index
+
+
+def fresh_queue(folder):
+    """Create both images in RattleSQL, then let each writer use the committed file."""
+    initial, insert, table, index = queue_scripts()
+    path, reference = folder / "transfer.db", folder / "control.db"
+    # Fresh SQL fixtures use exclusive creation. Only the new directory
+    # passed by the demo is eligible. Use ordinary edits from here on.
+    run = subprocess.run([experimental.WRITER, "commit", "sql", initial, insert],
+                         cwd=folder, input=b"+" * 16, capture_output=True, timeout=30)
+    if run.returncode or run.stdout.splitlines()[-1:] != [b"durable"]:
+        raise AssertionError(run.stderr)
+    inode = path.stat().st_ino
+    with closing(sqlite3.connect(reference)) as db:
+        db.executescript(initial + insert)
+    reads = [(table, ()), (index, ())]
+    check(path, reference, reads)
+    base = 1 << 49
+    actions = [
+        (None, f'INSERT INTO "work list" VALUES({base-1},{base})'),
+        (experimental.update, f'UPDATE "work list" SET priority={base+16} WHERE ticket={base-1}'),
+        (experimental.delete, f'DELETE FROM "work list" WHERE ticket={base+185}'),
+        (experimental.insert, insert),
+    ]
+    for token, (edit, sql) in enumerate(actions, 2):
+        if edit is None:
+            with closing(sqlite3.connect(path)) as db:
+                db.execute(sql)
+                db.commit()
+        elif not edit(path, sql, expected_counter=token, experimental=True):
+            raise AssertionError("expected a change")
+        with closing(sqlite3.connect(reference)) as db:
+            db.execute(sql)
+            db.commit()
+        check(path, reference, reads)
+        if path.stat().st_ino != inode or counter(path) != token+1 or path.stat().st_size != 7*4096:
+            raise AssertionError("unexpected file identity, counter or length")
+    print("Created in RattleSQL · 187 jobs after SQLite and native edits · both scans agree in 28 KiB")
+
+
 def lifecycle(folder):
     """Alternate writers on one file, checking both orderings after every commit."""
     path, reference = folder / "transfer.db", folder / "sqlite.db"
@@ -277,6 +329,8 @@ def full_leaf(folder, jobs):
 
 
 if __name__ == "__main__":
+    with TemporaryDirectory(prefix="rattlesql-fresh-") as tmp:
+        fresh_queue(Path(tmp))
     with TemporaryDirectory(prefix="rattlesql-queue-") as tmp:
         lifecycle(Path(tmp))
     with TemporaryDirectory(prefix="rattlesql-update-demo-") as tmp:

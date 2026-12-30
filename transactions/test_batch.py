@@ -11,6 +11,7 @@ import crash
 import reverse
 import sql_crash
 import upgrade_cases
+import update_demo
 from batches import START, edit, compare, complete, encode, execute, interrupt, reference
 
 
@@ -127,7 +128,7 @@ class Batches(unittest.TestCase):
             path = folder / "transfer.db"
             cases = [(query, expected)]
             if cover:
-                cases.append((cover, sorted((rank, key) for key, rank, _ in expected)))
+                cases.append((cover, sorted((rank, key) for key, rank, *_ in expected)))
             with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db:
                 for sql, rows in cases:
                     self.assertEqual(db.execute(sql).fetchall(), rows)
@@ -141,6 +142,17 @@ class Batches(unittest.TestCase):
         old, new = sql_crash.reference(initial, edits, query)
         self.replay(["sql", initial, edits], old, new, label, resize, check)
         return old
+
+    def test_sql_queue(self):
+        initial, edits, table, index = update_demo.queue_scripts()
+        self.named_replay(initial, edits, table, "queue", index, "grow")
+        path = self.root / "queue" / "transfer.db"
+        self.assertEqual(path.stat().st_size, 7*4096)
+        before = path.read_bytes()
+        # The fresh script cannot replace an existing file.
+        again = execute(path.parent, "commit", ["sql", initial, edits])
+        self.assertEqual((again.returncode, again.stdout), (1, b""))
+        self.assertEqual(path.read_bytes(), before)
 
     def test_sql_named_index(self):
         initial = JOBS + "INSERT INTO jobs VALUES(-1,40,'Europa'),(1,50,'Io'),(2,20,'Titan');"
