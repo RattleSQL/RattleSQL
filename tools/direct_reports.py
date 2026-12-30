@@ -119,13 +119,19 @@ def check(root, python, case, samples):
         command = [python, "-I", root / "best_trial.py", path]
         for args, message in (([], "specify --study NAME"),
                               (["--study", "Model-A"], "no study with that exact name"),
-                              (["--study", "limits"], "requires an unconstrained study")):
+                              (["--study", "missing"], "inconsistent constraints"),
+                              (["--study", "none"], "No feasible trials")):
             run = subprocess.run([*command, *args], cwd=source, env=env, text=True, capture_output=True, timeout=90)
             if run.returncode != 2 or run.stdout or message not in run.stderr:
-                raise RuntimeError("report must refuse ambiguous, unknown or constrained studies before printing settings")
-        example = subprocess.check_output([*command, "--study", "model-A"], cwd=source, env=env, text=True, timeout=90)
-        if example.splitlines() != ["1 0.1 {'x': 0.1}", "2 0.1 {'x': 0.3}"]:
-            raise RuntimeError("wrong study selected by the standalone report")
+                raise RuntimeError("invalid study request must print no settings")
+        for name, expected_lines in {
+            "model-A": ["1 0.1 {'x': 0.1}", "2 0.1 {'x': 0.3}"],
+            "limits": ["0 0.1 {'model': 'linear', 'rate': 0.01}",
+                       "3 0.1 {'model': 'tree', 'rate': 0.03, 'depth': 4}"],
+        }.items():
+            example = subprocess.check_output([*command, "--study", name], cwd=source, env=env, text=True, timeout=90)
+            if example.splitlines() != expected_lines:
+                raise RuntimeError("wrong settings in the standalone study report")
     if case in ("minimum", "tied", "large"):
         # The public example enumerates all winners. Keep that extra work
         # out of the timed, unmodified best_trial comparison below.
@@ -152,6 +158,8 @@ def check(root, python, case, samples):
                 control = row["result"]
                 if case in ("minimum", "maximum", "incomplete") and replay["winners"][case] != control["number"]:
                     raise RuntimeError("website winner differs from the Optuna result")
+                if case == "named" and replay["limits"] != control["limits"]:
+                    raise RuntimeError("website budget replay differs from the Optuna results")
             if row["result"] != control or list(path.parent.iterdir()) != [path] or path.read_bytes() != original:
                 raise RuntimeError(f"{case}: different result, changed backup or unexpected sidecar")
             if count:

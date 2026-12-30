@@ -1,4 +1,14 @@
 {
   "scores": [0.8, 0.4, 0.1, 0.7, 0.5],
-  "winners": {"minimum": 2, "maximum": 0, "incomplete": 1}
+  "winners": {"minimum": 2, "maximum": 0, "incomplete": 1},
+  "limits": {
+    "limit": 512,
+    "memory": [384, 576, 768, 512, null],
+    "loss": [0.1, 0.1, 0.05, 0.1, 0.01],
+    "accuracy": [0.9, 0.9, 0.95, 0.9, 0.99],
+    "model": ["linear", "tree", "tree", "tree", "linear"],
+    "rate": [0.01, 0.02, 0.05, 0.03, 0.04],
+    "depth": [null, 6, 10, 4, null],
+    "winners": [0, 3]
+  }
 }

@@ -20,6 +20,50 @@ EXPECTED = {
 }
 
 
+def seed_limits(study):
+    # A synthetic resource budget. Prune before measuring trial 4.
+    study.set_user_attr("limit_mib", 512)
+    for rate, depth in zip((0.01, 0.02, 0.05, 0.03, 0.04), (None, 6, 10, 4, None)):
+        settings = {"model": "linear" if depth is None else "tree", "rate": rate}
+        if depth is not None:
+            settings["depth"] = depth
+        study.enqueue_trial(settings)
+
+    def objective(trial):
+        model = trial.suggest_categorical("model", ["linear", "tree"])
+        trial.suggest_float("rate", 0.001, 1.0, log=True)
+        if model == "tree":
+            trial.suggest_int("depth", 1, 12)
+        minimize = study.direction == optuna.study.StudyDirection.MINIMIZE
+        if trial.number == 4:
+            trial.report(0.01 if minimize else 0.99, 0)
+            raise optuna.TrialPruned()
+        memory = (384, 576, 768, 512)[trial.number]
+        trial.set_user_attr("memory_mib", memory)
+        trial.set_constraint("memory", memory - 512)
+        if minimize:
+            return 0.05 if trial.number == 2 else 0.1
+        return 0.95 if trial.number == 2 else 0.9
+
+    study.optimize(objective, n_trials=5)
+
+
+# Legacy Optuna stored a positional list. Bad or incomplete metadata must
+# never turn an unmeasured trial into a winner, even if its score is better.
+INVALID = {
+    "missing": [{"constraints:memory": 0}, {}],
+    "changed": [{"constraints:memory": 0}, {"constraints:time": 0}],
+    "short": [{"constraints": [0, -1]}, {"constraints": [0]}],
+    "empty": [{"constraints": []}],
+    "bad-list": [{"constraints": "0"}],
+    "bad-number": [{"constraints:memory": False}],
+    "nan": [{"constraints:memory": float("nan")}],
+    "bad-name": [{"constraints:": 1}],
+    "mixed": [{"constraints": [1], "constraints:0": -1}],
+    "switched": [{"constraints": [-1]}, {"constraints:0": -1}],
+}
+
+
 def seed(case):
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     assert not Path("study.db").exists()
@@ -35,11 +79,16 @@ def seed(case):
             study.add_trial(optuna.trial.create_trial(
                 value=value, params={"x": x},
                 distributions={"x": optuna.distributions.FloatDistribution(0, 1)}))
-        limited = create("limits", "minimize")
-        for x in (-1.0, 1.0):
-            limited.add_trial(optuna.trial.create_trial(
-                value=0.1, params={"x": x}, constraints={"limit": x},
-                distributions={"x": optuna.distributions.FloatDistribution(-1, 1)}))
+        seed_limits(create("limits", "minimize"))
+        seed_limits(create("limits-max", "maximize"))
+        for name, rows in {
+            "legacy": [{"constraints": [0, -1]}, {"constraints": [-1, 1]}],
+            "none": [{"constraints:memory": 2}, {"constraints:memory": 1}],
+            **INVALID,
+        }.items():
+            study = create(name, "minimize")
+            for i, attrs in enumerate(rows):
+                study.add_trial(optuna.trial.create_trial(value=0.5 - 0.1 * i, system_attrs=attrs))
         return
     direction = "maximize" if case in ("maximum", "positive") else "minimize"
     study = optuna.create_study(storage="sqlite:///study.db", direction=direction)
@@ -98,6 +147,39 @@ def answer(study, case):
     return {"number": best.number, "value": repr(best.value), "params": best.params}
 
 
+def read_limits(url):
+    # Recover all inputs for the public replay from Optuna's own objects.
+    result = {}
+    for name, metric, expected in (("limits", "loss", 0.1), ("limits-max", "accuracy", 0.9)):
+        study = load(url, name)
+        best = study.best_trial
+        rows = winners(study)
+        assert [(t.number, t.value, t.params) for t in rows] == [
+            (0, expected, {"model": "linear", "rate": 0.01}),
+            (3, expected, {"model": "tree", "rate": 0.03, "depth": 4})]
+        assert best.number in (0, 3) and best.value == expected
+        trials = study.get_trials(deepcopy=False)
+        assert [t.state for t in trials] == [TrialState.COMPLETE] * 4 + [TrialState.PRUNED]
+        for t in [best, *rows, *trials]:
+            assert type(t.number) is int and type(t.value) is float
+            assert type(t.params["model"]) is str and type(t.params["rate"]) is float
+            if t.params["model"] == "tree":
+                assert type(t.params["depth"]) is int
+            else:
+                assert "depth" not in t.params
+        limit = study.user_attrs["limit_mib"]
+        for t in trials[:-1]:
+            assert t.constraints == {"memory": t.user_attrs["memory_mib"] - limit}
+        shared = dict(limit=limit, memory=[t.user_attrs.get("memory_mib") for t in trials],
+                      model=[t.params["model"] for t in trials], rate=[t.params["rate"] for t in trials],
+                      depth=[t.params.get("depth") for t in trials], winners=[t.number for t in rows])
+        if result:
+            assert all(result[k] == v for k, v in shared.items())
+        result.update(shared)
+        result[metric] = [t.value for t in trials[:-1]] + [trials[-1].intermediate_values[0]]
+    return result
+
+
 def read(url, case, samples):
     if case == "named":
         results = {}
@@ -109,12 +191,23 @@ def read(url, case, samples):
             results[name] = [(t.number, t.value, t.params) for t in trials]
         assert results == {"model-A": [(1, 0.1, {"x": 0.1}), (2, 0.1, {"x": 0.3})],
                            "model-a": [(1, 0.9, {"x": 0.9})]}
-        try:
-            winners(load(url, "limits"))
-        except ValueError as error:
-            assert "requires an unconstrained study" in str(error)
-        else:
-            raise AssertionError("infeasible tied settings could be printed")
+        results["limits"] = read_limits(url)
+        assert [(t.number, t.value) for t in winners(load(url, "legacy"))] == [(0, 0.5)]
+        none = load(url, "none")
+        for read_result in (lambda: none.best_trial, lambda: winners(none)):
+            try:
+                read_result()
+            except ValueError as error:
+                assert str(error) == "No feasible trials are completed yet."
+            else:
+                raise AssertionError("study without feasible trials returned a winner")
+        for name in INVALID:
+            try:
+                winners(load(url, name))
+            except ValueError as error:
+                assert "constraint" in str(error)
+            else:
+                raise AssertionError(f"accepted invalid constraints in {name}")
         return results, 0, []
     start = perf_counter_ns()
     study = load(url)

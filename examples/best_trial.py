@@ -1,5 +1,6 @@
-"""Report all tied winners for one unconstrained Optuna study on a private, closed backup."""
+"""Report every feasible winner of an Optuna study on a private, closed backup."""
 import argparse
+from math import isnan
 from pathlib import Path
 
 import optuna
@@ -21,21 +22,45 @@ def load(url, name=None):
     return study
 
 
+def feasible_trials(completed):
+    # Optuna merges a legacy positional list and individually named values.
+    # Mixing them can silently overwrite a constraint called "0". A missing
+    # set also passes all([]), so check the schema before ranking any trial.
+    schema = None
+    feasible = []
+    for trial in completed:
+        attrs = trial.system_attrs
+        legacy = "constraints" in attrs
+        if legacy:
+            values = attrs["constraints"]
+            if not isinstance(values, list) or not values or any(k.startswith("constraints:") for k in attrs):
+                raise ValueError("invalid or mixed constraint formats")
+        limits = trial.constraints
+        if "" in limits or any(type(x) not in (int, float) or (type(x) is float and isnan(x))
+                               for x in limits.values()):
+            raise ValueError("invalid constraint name or value")
+        current = (legacy, frozenset(limits))
+        if schema is not None and current != schema:
+            raise ValueError("inconsistent constraints across completed trials")
+        schema = current
+        if all(value <= 0 for value in limits.values()):
+            feasible.append(trial)
+    return feasible
+
+
 def winners(study):
     # best_trial omits a final tie-breaker. Compare every completed trial
     # before printing any settings. Never silently drop an equally good run.
     if len(study.directions) != 1:
         raise ValueError("this report requires one objective")
     completed = study.get_trials(deepcopy=False, states=(optuna.trial.TrialState.COMPLETE,))
-    # Optuna 5 stores named constraints separately from the legacy list.
-    if any(trial.constraints or "constraints" in trial.system_attrs for trial in completed):
-        raise ValueError("this report requires an unconstrained study")
+    feasible = feasible_trials(completed)
     best = study.best_trial
     rank = min if study.direction == optuna.study.StudyDirection.MINIMIZE else max
-    score = rank(trial.value for trial in completed)
+    score = rank(trial.value for trial in feasible)
     if best.value != score:
-        raise ValueError("the best score differs from the completed trials")
-    tied = sorted((trial for trial in completed if trial.value == score), key=lambda trial: trial.number)
+        raise ValueError("the best score differs from the feasible trials")
+    tied = sorted((trial for trial in feasible if trial.value == score), key=lambda trial: trial.number)
     if not any(trial.number == best.number and trial.params == best.params for trial in tied):
         raise ValueError("trial listing and best_trial disagree")
     return tied
