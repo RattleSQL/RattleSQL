@@ -1,13 +1,10 @@
 """Finish a job below the table root or in the middle of a priority index."""
 from contextlib import closing
-import json
 import sqlite3
 from struct import pack_into, unpack_from
-import subprocess
 import unittest
 
 import batches
-import crash
 import test_index_delete as delete
 import test_index_insert as insert
 import test_index_reuse as reuse
@@ -41,15 +38,6 @@ def build_leaf(path, direction="ASC"):
 
 
 class DeleteTree(delete.DeleteCase):
-    def readers(self, path, expected):
-        self.assertEqual(self.scans(path), expected)
-        for query, rows in (
-            (["--index", "by priority"], expected),
-            (["SELECT priority,id FROM tasks NOT INDEXED ORDER BY id"], sorted(expected, key=lambda r: r[1])),
-        ):
-            out = subprocess.check_output([crash.READER, path, *query], timeout=10)
-            self.assertEqual([tuple(json.loads(line)) for line in out.splitlines()], rows)
-
     def divider(self, data, row, priority):
         root = data[5*PAGE:6*PAGE]
         self.assertEqual(unpack_from(">B2xH3xI", root), (2, 1, 8))
@@ -160,9 +148,6 @@ class DeleteTree(delete.DeleteCase):
     def test_singletons(self):
         build_divider(self.path)
         self.refuse(statement(BASE+354), "DELETE would empty a table child")
-        self.path.unlink()
-        insert.populate(self.path, 186, "ASC")
-        self.refuse(statement(BASE+185), "DELETE would empty an index child")
 
     def test_damage(self):
         sql = build_divider(self.path)

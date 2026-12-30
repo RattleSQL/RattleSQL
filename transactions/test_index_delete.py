@@ -53,6 +53,15 @@ class DeleteCase(update.UpdateCase):
             self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
             return rows
 
+    def readers(self, path, expected):
+        self.assertEqual(self.scans(path), expected)
+        for query, rows in (
+            (["--index", "by priority"], expected),
+            (["SELECT priority,id FROM tasks NOT INDEXED ORDER BY id"], sorted(expected, key=lambda r: r[1])),
+        ):
+            out = subprocess.check_output([crash.READER, path, *query], timeout=10)
+            self.assertEqual([tuple(json.loads(line)) for line in out.splitlines()], rows)
+
     def refuse(self, sql=DELETE, reason=None, *, operation="delete"):
         before = self.path.read_bytes()
         run = batches.execute(self.root, "commit", [operation, sql])

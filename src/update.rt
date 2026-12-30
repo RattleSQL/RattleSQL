@@ -199,10 +199,13 @@ impl IndexPlan<'_> {
         encode(&keys, self.entry)
     }
 
-    fn delete(&self, remove: usize, root_leaf: Pack) -> Check<Changes> {
-        if let Some(leaf) = self.leaves.iter().find(|l| l.start <= remove && remove < l.end) {
+    fn delete(&self, remove: usize, root_leaf: Pack, retired: &mut Vec<u32>) -> Check<Changes> {
+        if let Some(source) = self.leaves.iter().position(|l| l.start <= remove && remove < l.end) {
+            let leaf = &self.leaves[source];
             let cells = self.without_key(leaf, remove)?;
-            if cells.is_empty() && leaf.page != self.root { return Err("DELETE would empty an index child"); }
+            if cells.is_empty() && leaf.page != self.root {
+                return self.delete_pair(source.saturating_sub(1), remove, retired);
+            }
             let pack = if leaf.page == self.root { root_leaf } else { self.pack };
             return Ok(vec![(offset(leaf.page), pack(&cells, None)?)]);
         }
@@ -225,7 +228,30 @@ impl IndexPlan<'_> {
                                (offset(donor.page), (self.pack)(&cells, None)?)]);
             }
         }
+        // A divider between singleton children has no spare donor.
+        if self.leaves[j].end == self.leaves[j].start + 1
+            || self.leaves[j+1].end == self.leaves[j+1].start + 1 {
+            return self.delete_pair(j, remove, retired);
+        }
         Err("DELETE needs an index rebalance")
+    }
+
+    fn delete_pair(&self, j: usize, remove: usize, retired: &mut Vec<u32>) -> Check<Changes> {
+        let left = &self.leaves[j];
+        let right = &self.leaves[j+1];
+        let mut keys = self.keys[left.start..right.end].to_vec();
+        keys.remove(remove - left.start);
+        let pair = encode(&keys, self.entry)?;
+        let mut parent = self.parent()?;
+        let mut last = self.leaves[parent.len()].page;
+        let mut changed = self.repair(j, &pair, &mut parent, &mut last)?;
+        if parent.is_empty() {
+            retired.extend([left.page, right.page]);
+        } else {
+            if parent.len() < self.dividers.len() { retired.push(right.page); }
+            changed.push((offset(self.root), (self.pack)(&parent, Some(last))?));
+        }
+        Ok(changed)
     }
 
     // Collect consecutive children and the intervening records in
@@ -383,10 +409,11 @@ impl IndexPlan<'_> {
         let mut head = be32(&header, 32);
         let count = be32(&header, 36);
         let mut trunk = if head == 0 { Vec::new() } else { database.db.page(head)? };
-        for &page in pages {
+        for (i, &page) in pages.iter().enumerate() {
             let mut cleared = vec![0u8; 4096];
             if head == 0 || be32(&trunk, 4) >= 1016 {
-                if head != 0 { changed.push((offset(head), trunk)); }
+                // A full head on entry remains byte-identical.
+                if i > 0 { changed.push((offset(head), trunk)); }
                 cleared[..4].copy_from_slice(&head.to_be_bytes());
                 head = page;
                 trunk = cleared;
@@ -482,6 +509,32 @@ impl IndexPlan<'_> {
         Ok((changed, pages[index_pages..].to_vec()))
     }
 
+    // Adapt Turso's balance_non_root and balance-shallower (MIT, see
+    // third_party/turso). DELETE and UPDATE share the same ordered pair,
+    // including its divider. An empty parent here means its root became
+    // a leaf. The caller owns all page releases for the complete edit.
+    fn repair(&self, j: usize, pair: &[Vec<u8>], parent: &mut Vec<Vec<u8>>,
+              last: &mut u32) -> Check<Changes> {
+        let left = &self.leaves[j];
+        let right = &self.leaves[j+1];
+        if cost(pair) <= 4088 {
+            parent.remove(j);
+            if parent.is_empty() {
+                return Ok(vec![(offset(self.root), (self.pack)(pair, None)?)]);
+            }
+            if j == parent.len() { *last = left.page; }
+            else { parent[j][..4].copy_from_slice(&left.page.to_be_bytes()); }
+            return Ok(vec![(offset(left.page), (self.pack)(pair, None)?)]);
+        }
+        let other = cost(parent) - 2 - parent[j].len();
+        let pivot = partition(pair, other, left.end - left.start)
+            .ok_or("the index move would split the root")?;
+        parent[j].truncate(4);
+        parent[j].extend_from_slice(&pair[pivot]);
+        Ok(vec![(offset(left.page), (self.pack)(&pair[..pivot], None)?),
+                (offset(right.page), (self.pack)(&pair[pivot+1..], None)?)])
+    }
+
     // Removing a singleton can leave a gap even when the receiving leaf
     // has space. Fold its separator into the sibling toward the destination.
     // Balance the pair if one page is too small. Otherwise its right page
@@ -501,7 +554,6 @@ impl IndexPlan<'_> {
         let pair = encode(&keys, self.entry)?;
         let mut parent = self.parent()?;
         let mut last = self.leaves[parent.len()].page;
-        let mut changed = Vec::new();
         let merge = cost(&pair) <= 4088;
         let span = source.abs_diff(dest) + 1;
         if !merge && cost(receiving) > 4088 && (4..=5).contains(&span) {
@@ -509,25 +561,10 @@ impl IndexPlan<'_> {
                 return Ok(rotated);
             }
         }
-        if merge {
-            if parent.len() == 1 {
-                // Turso's shallower root. Keep the root number in sqlite_schema.
-                self.release(database, &[left.page, right.page], &mut changed)?;
-                changed.push((offset(self.root), (self.pack)(&pair, None)?));
-                return Ok(changed);
-            }
-            parent.remove(j);
-            if j == parent.len() { last = left.page; }
-            else { parent[j][..4].copy_from_slice(&left.page.to_be_bytes()); }
-            changed.push((offset(left.page), (self.pack)(&pair, None)?));
-        } else {
-            let other = cost(&parent) - 2 - parent[j].len();
-            let pivot = partition(&pair, other, left.end - left.start)
-                .ok_or("the index move would split the root")?;
-            parent[j].truncate(4);
-            parent[j].extend_from_slice(&pair[pivot]);
-            changed.push((offset(left.page), (self.pack)(&pair[..pivot], None)?));
-            changed.push((offset(right.page), (self.pack)(&pair[pivot+1..], None)?));
+        let mut changed = self.repair(j, &pair, &mut parent, &mut last)?;
+        if parent.is_empty() {
+            self.release(database, &[left.page, right.page], &mut changed)?;
+            return Ok(changed);
         }
         if !adjacent {
             if cost(receiving) > 4088 {
@@ -915,7 +952,9 @@ impl Database {
         let (page, mut cells, row) = target.ok_or("no such row")?;
         if page != root && cells.len() == 1 { return Err("DELETE would empty a table child"); }
         cells.remove(row);
-        let changed = plan.delete(item.ok_or("index disagrees with table")?, root_leaf)?;
+        let mut retired = Vec::new();
+        let mut changed = plan.delete(item.ok_or("index disagrees with table")?, root_leaf, &mut retired)?;
+        if !retired.is_empty() { plan.release(self, &retired, &mut changed)?; }
         Ok(Some(Patch::Leaf(offset(page), cells, changed)))
     }
 

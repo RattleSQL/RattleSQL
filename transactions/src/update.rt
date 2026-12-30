@@ -42,8 +42,8 @@ pub fn plan(image: &[u8], query: &str, operation: Operation) -> Check<Option<Cha
             ((root as usize - 1) * PAGE, images::packed_table_root(&links)?, index)
         }
     };
-    // One table leaf, the database header and each listed index page.
-    let delete_writes = 2 + pages.len();
+    // Count the database header once, even when returning free pages.
+    let delete_writes = 2 + pages.iter().filter(|p| p.0 != 0).count();
     // Apply the new freelist head first. One edit can consume the last
     // trunk and append, or append up to four children in successive EOF slots.
     pages.sort_unstable_by_key(|patch| patch.0);
@@ -83,8 +83,8 @@ pub fn plan(image: &[u8], query: &str, operation: Operation) -> Check<Option<Cha
     if operation != Operation::Update {
         if check.is_some() { return Err("unexpected second edit"); }
         let plan = Changes::plan(image.to_vec(), after, false)?;
-        // Removing an index divider also rewrites the root. Never resize.
-        if operation == Operation::Delete && (!(3..=4).contains(&delete_writes)
+        // One table leaf, up to three index pages, a trunk and the header.
+        if operation == Operation::Delete && (!(3..=6).contains(&delete_writes)
             || plan.writes.len() != delete_writes || plan.after.len() != image.len()) {
             return Err("invalid DELETE page set");
         }
