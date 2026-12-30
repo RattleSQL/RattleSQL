@@ -86,7 +86,7 @@ def assemble(archive):
     print(f"One shared library across three packages · {len(library):,} bytes · {sha256(library).hexdigest()}")
 
 
-def verify(archive, app, reference=BINARY):
+def verify(archive, app, reference=BINARY, *, snapshot_sha256=None):
     for name, data in contents(archive, STEM):
         dest = app / name
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -108,7 +108,9 @@ def verify(archive, app, reference=BINARY):
     binary = app / "rattlesql"
     if binary.read_bytes() != reference.read_bytes():
         raise ValueError("preview CLI differs from the reference executable")
-    if (app / "examples/snapshot.py").read_bytes() != (EXAMPLES / "snapshot.py").read_bytes():
+    if snapshot_sha256 is None:
+        snapshot_sha256 = sha256((EXAMPLES / "snapshot.py").read_bytes()).hexdigest()
+    if sha256((app / "examples/snapshot.py").read_bytes()).hexdigest() != snapshot_sha256:
         raise ValueError("stale SQLite backup helper")
     info = run("readelf", "-ldW", binary)
     if b"INTERP" in info or b"NEEDED" in info:

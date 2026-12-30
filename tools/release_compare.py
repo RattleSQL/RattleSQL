@@ -28,14 +28,25 @@ SCHEMA_SDK = "ab643ea3ea99119ac548dd1b326480e7ae1d233383f79de327d7ad2d81af2ebc"
 WRITER_TAG = "v0.3.0"
 WRITER_CLI = "d559b345242f1ec62a413842a2c53bdd0c6ee5afc7bbb521541d9cca5f25b79f"
 WRITER_SDK = "3c340120707de1b5e2309ec79f2fc810cf93fc746cb82fbf050fb3c17e5eb294"
-LATEST_TAG = "v0.3.1"
-LATEST_CLI = "e69c3b30d4d096b1bb994cfd3c24068b1a41bf9ceaccfa00f23cd3b879c53a54"
-LATEST_SDK = "c144b3a60d0db355900d8d72ad973b87483266a45e929b83eb33a0a517e4b330"
+BLOB_TAG = "v0.3.1"
+BLOB_CLI = "e69c3b30d4d096b1bb994cfd3c24068b1a41bf9ceaccfa00f23cd3b879c53a54"
+BLOB_SDK = "c144b3a60d0db355900d8d72ad973b87483266a45e929b83eb33a0a517e4b330"
+LATEST_TAG = "v0.3.2"
+LATEST_CLI = "78ee4c6b7d88f222f6e91975b1692d34fe786897004870615731abfdd14e7360"
+LATEST_SDK = "a3a2cb1b0b66dc7cd608f41c4f52dc2a42cc4e1d69a86d43a7f3f951ac6542e9"
+# v0.3.2 gave the snapshot helper an entry point for the wheel. Compare
+# each published helper to the corresponding source, independent of main.
+ORIGINAL_SNAPSHOT = "e22defd6fa394a77fc37118cb20f20cb15a28bea7f9242860401af6d8ce79dad"
+SNAPSHOTS = {
+    **dict.fromkeys((TAG, PATCH_TAG, SCHEMA_TAG, WRITER_TAG, BLOB_TAG), ORIGINAL_SNAPSHOT),
+    LATEST_TAG: "f09aad32cdef05dc1714e16232b9db0d5cc8f13ea35bc43b84722edf4d39f896",
+}
 PREVIEWS = {
     TAG: (CLI, SDK),
     PATCH_TAG: (PATCH_CLI, PATCH_SDK),
     SCHEMA_TAG: (SCHEMA_CLI, SCHEMA_SDK),
     WRITER_TAG: (WRITER_CLI, WRITER_SDK),
+    BLOB_TAG: (BLOB_CLI, BLOB_SDK),
     LATEST_TAG: (LATEST_CLI, LATEST_SDK),
 }
 OLD_MATCHES = {
@@ -152,7 +163,7 @@ def check_sdk(tmp, path, tag, cli_digest, sdk_digest):
     app.mkdir()
     binary = compatibility.download(app, tag, cli_digest)
     archive = sdk_archive(tag, sdk_digest)
-    verify(archive, app, reference=binary)
+    verify(archive, app, reference=binary, snapshot_sha256=SNAPSHOTS[tag])
     env = dict(os.environ, RATTLESQL_BIN=str(app / "rattlesql"))
     for key in ("RATTLESQL_LIB", "PYTHONPATH", "LD_LIBRARY_PATH", "NODE_PATH", "NODE_OPTIONS"):
         env.pop(key, None)

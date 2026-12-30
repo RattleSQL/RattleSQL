@@ -45,7 +45,7 @@ Try a neighbor before splitting. Keep the [one-byte root miss](docs/transactions
 as a refusal until a workload needs a deeper index. Rerun `make crash-test power-test fault-test update-preview`
 when widening writes. Preserve [the commit order proof](docs/transactions.md#any-commit-any-power-cut).
 
-**Shipping writes.** The [v0.3.1](docs/release.md) CLI and SDK are read-only. Keep the writer out of
+**Shipping writes.** The [v0.3.2](docs/release.md) CLI and SDK are read-only. Keep the writer out of
 the Python wheel. Use the separate [preview](docs/update.md) on disposable files and leave recovery to
 SQLite. Only canonical items batches support receipt replay. Repeat `make application-shadow` and follow the
 [staging guide](CONTRIBUTING.md#stage-a-linux-release) before release. The owner publishes the stable GitHub release.
