@@ -15,7 +15,7 @@ import test_index_delete
 import test_index_insert
 import test_singleton
 import rattlesql
-from update_demo import BACK, MOVE, READS, build, build_queue, check, counter
+from update_demo import BACK, MOVE, READS, build, build_queue, check, counter, next_job
 
 
 class ExperimentalUpdate(unittest.TestCase):
@@ -181,6 +181,87 @@ class ExperimentalUpdate(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), after)
         self.assertFalse(self.log.exists())
 
+    def test_drain(self):
+        self.check_empty_boundary(test_index_delete.build_drain, "delete")
+
+    def test_refill(self):
+        self.check_empty_boundary(test_index_delete.build_refill, "insert")
+
+    def check_empty_boundary(self, build, operation):
+        self.path.unlink()
+        sql = build(self.path, "DESC")
+        self.old = self.path.read_bytes()
+        self.reference.write_bytes(self.old)
+        self.token = counter(self.path)
+        reads = [("SELECT priority FROM tasks WHERE id=?", (1,)),
+                 ("SELECT id,priority FROM tasks NOT INDEXED ORDER BY id", ()),
+                 ('SELECT priority,id FROM tasks INDEXED BY "by priority" '
+                  'WHERE priority IS NOT NULL ORDER BY priority DESC,id', ())]
+        self.check_stops(12, sql, reads, operation=operation)
+
+    def one_job(self):
+        self.path.unlink()
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executescript("""PRAGMA page_size=4096;
+                PRAGMA auto_vacuum=NONE;
+                CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INTEGER NOT NULL);
+                CREATE INDEX queue ON tasks(priority);
+                INSERT INTO tasks VALUES (1,10);""")
+        token, job = next_job(self.path)
+        self.assertEqual(job, (10, 1))
+        return token, f"DELETE FROM tasks WHERE id={job[1]}"
+
+    def test_reused_id(self):
+        # A consumer selected a job before another writer drained the
+        # queue. The same id now resolves to a different job.
+        token, sql = self.one_job()
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute(sql)
+            db.commit()
+        empty, job = next_job(self.path)
+        self.assertEqual((empty, job), (token + 1, None))
+        add = "INSERT INTO tasks VALUES(1,11)"
+        self.assertTrue(experimental.insert(self.path, add, expected_counter=empty, experimental=True))
+        before = self.path.read_bytes()
+        with self.assertRaises(experimental.Stale):
+            experimental.delete(self.path, sql, expected_counter=token, experimental=True)
+        self.assertFalse(self.log.exists())
+        self.assertEqual(self.path.read_bytes(), before)
+        current, job = next_job(self.path)
+        self.assertEqual((current, job), (token + 2, (11, 1)))
+        self.assertTrue(experimental.delete(self.path, sql, expected_counter=current, experimental=True))
+        self.assertEqual(next_job(self.path), (token + 3, None))
+
+    def test_lost_drain(self):
+        # Same request, two lost replies. SQLite rolls back the torn
+        # edit, then reuses the same id and priority after the commit.
+        token, sql = self.one_job()
+        old = self.path.read_bytes()
+
+        def remove():
+            return experimental.delete(self.path, sql, expected_counter=token, experimental=True)
+
+        self.disconnect(7, b"write-2", remove)
+        self.assertTrue(self.log.exists())
+        with self.assertRaises(rattlesql.OperationalError):
+            next_job(self.path)
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+        self.assertEqual(self.path.read_bytes(), old)
+        self.assertEqual(next_job(self.path), (token, (10, 1)))
+        self.disconnect(10, b"commit", remove)
+        self.assertFalse(self.log.exists())
+        self.assertEqual(next_job(self.path), (token + 1, None))
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("INSERT INTO tasks VALUES(1,10)")
+            db.commit()
+        self.assertEqual(next_job(self.path), (token + 2, (10, 1)))
+        replaced = self.path.read_bytes()
+        with self.assertRaises(experimental.Stale):
+            remove()
+        self.assertEqual(self.path.read_bytes(), replaced)
+        self.assertFalse(self.log.exists())
+
     def test_insert_and_split(self):
         self.path.unlink()
         sql = test_index_insert.build_insert(self.path, free=1, direction="DESC")
@@ -295,17 +376,22 @@ class ExperimentalUpdate(unittest.TestCase):
                     path = snapshot
                 check(path, after if saved else self.reference, reads)
 
+    def disconnect(self, count, last_step, edit):
+        real_run = subprocess.run
+
+        def stop(*args, **kwargs):
+            kwargs["input"] = b"+" * count
+            result = real_run(*args, **kwargs)
+            self.assertEqual(result.stdout.splitlines()[-1], last_step)
+            return result
+
+        with patch.object(subprocess, "run", stop), self.assertRaises(experimental.OutcomeUnknown):
+            edit()
+
     def test_disconnect(self):
         # Stop acknowledging after the table write or after journal removal.
-        real_run = subprocess.run
-        for count in (7, 10):
-            def disconnect(*args, **kwargs):
-                kwargs["input"] = b"+" * count
-                return real_run(*args, **kwargs)
-
-            with patch.object(subprocess, "run", disconnect):
-                with self.assertRaises(experimental.OutcomeUnknown):
-                    self.change()
+        for count, last_step in ((7, b"write-2"), (10, b"commit")):
+            self.disconnect(count, last_step, self.change)
             if count == 7:
                 self.assertTrue(self.log.exists())
                 with self.assertRaises(experimental.Refused):

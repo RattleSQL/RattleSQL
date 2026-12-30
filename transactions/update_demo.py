@@ -1,4 +1,4 @@
-"""Read a small work queue through both engines and change one priority."""
+"""Drain and refill an indexed queue, then change priorities on larger snapshots."""
 from contextlib import closing
 from pathlib import Path
 import re
@@ -102,6 +102,15 @@ def check(path, reference, reads=READS):
             raise AssertionError("SDK disagrees with SQLite")
 
 
+def next_job(path):
+    """Read one closed queue. Keep its counter with the decision until DELETE."""
+    import rattlesql
+    token = counter(path)
+    rows = rattlesql.query(path, "SELECT priority,id FROM tasks INDEXED BY queue "
+                                "WHERE priority IS NOT NULL ORDER BY priority,id LIMIT 1")
+    return token, rows[0] if rows else None
+
+
 def lifecycle(folder):
     """Alternate writers on one file, checking both orderings after every commit."""
     path, reference = folder / "transfer.db", folder / "sqlite.db"
@@ -111,24 +120,49 @@ def lifecycle(folder):
             PRAGMA auto_vacuum=NONE;
             CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INTEGER NOT NULL);
             CREATE INDEX queue ON tasks(priority);
-            INSERT INTO tasks VALUES (1,3),(3,7);
         """)
     reference.write_bytes(path.read_bytes())
     inode = path.stat().st_ino
     # The index predicate covers every job because priority is NOT NULL.
     reads = [("SELECT id,priority FROM tasks NOT INDEXED ORDER BY id", ()),
              ("SELECT priority,id FROM tasks INDEXED BY queue WHERE priority IS NOT NULL ORDER BY priority,id", ())]
-    check(path, reference, reads)
-    for edit, sql in [
+
+    def read_queue():
+        check(path, reference, reads)
+        token, job = next_job(path)
+        with closing(sqlite3.connect(reference)) as db:
+            expected = db.execute("SELECT priority,id FROM tasks NOT INDEXED ORDER BY priority,id LIMIT 1").fetchone()
+        if job != expected:
+            raise AssertionError("wrong next job")
+        return token, job
+
+    # The first DELETE cancels a specific job. Later native deletes
+    # choose the next job from the closed snapshot, including after reuse.
+    actions = [
+        (experimental.insert, "INSERT INTO tasks VALUES(1,3)"),
+        (None, "INSERT INTO tasks VALUES(3,7)"),
         (experimental.insert, "INSERT INTO tasks VALUES(2,7)"),
         (None, "UPDATE tasks SET priority=8 WHERE id=3"),
         (experimental.update, "UPDATE tasks SET priority=3 WHERE id=2"),
         (None, "INSERT INTO tasks VALUES(4,7)"),
         (experimental.delete, "DELETE FROM tasks WHERE id=2"),
         (None, "DELETE FROM tasks WHERE id=4"),
-    ]:
+        (experimental.delete, None),
+        (None, "DELETE FROM tasks WHERE id=3"),
+        (experimental.insert, "INSERT INTO tasks VALUES(1,10)"),
+        (None, "UPDATE tasks SET priority=3 WHERE id=1"),
+        (experimental.delete, None),
+        (None, "INSERT INTO tasks VALUES(1,11)"),
+        (experimental.delete, None),
+    ]
+    empty, retries = [], 0
+    token, job = read_queue()
+    for step, (edit, sql) in enumerate(actions, 1):
         before = path.read_bytes()
-        token = counter(path)
+        if sql is None:
+            if job is None:
+                raise AssertionError("missing job")
+            sql = f"DELETE FROM tasks WHERE id={job[1]}"
         if edit:
             # Never open another descriptor in this process under SQLite's lock.
             with closing(sqlite3.connect(path)) as db:
@@ -136,7 +170,7 @@ def lifecycle(folder):
                 try:
                     edit(path, sql, expected_counter=token, experimental=True)
                 except experimental.Busy:
-                    pass
+                    retries += 1
                 else:
                     raise AssertionError("writer ignored a reserved lock")
                 db.rollback()
@@ -152,14 +186,16 @@ def lifecycle(folder):
             if db.execute(sql).rowcount != 1:
                 raise AssertionError("reference edit missed the job")
             db.commit()
-        if counter(path) != token + 1 or path.stat().st_ino != inode:
-            raise AssertionError("unexpected change counter or file replacement")
-        check(path, reference, reads)
-    with closing(sqlite3.connect(path)) as db:
-        final = db.execute(reads[1][0]).fetchall()
-    if final != [(3, 1), (8, 3)]:
-        raise AssertionError("unexpected queue")
-    print(f"Alternating writers · 6 commits, 3 busy retries, 14 SDK reads · final (priority, id) {final}")
+        following, job = read_queue()
+        if following != token + 1 or path.stat().st_ino != inode or path.stat().st_size != 3*4096:
+            raise AssertionError("unexpected counter, replacement or growth")
+        token = following
+        if job is None:
+            empty.append(step)
+    if empty != [10, 13, 15]:
+        raise AssertionError("queue did not drain at expected commits")
+    print(f"Alternating writers · {len(actions)} commits, {retries} busy retries, "
+          f"{3*(len(actions)+1)} SDK reads · empty after commits {empty}")
 
 
 def memory(folder, path, reference):
