@@ -9,7 +9,7 @@
   fix the next link and adjust the destination slot before splitting. If both pairs overflow,
   try rotating through up to five children. Retain the old occupancies and charge each replacement
   to the final parent. Test both edges in test_singleton.py. For INSERT there is no donor.
-  Reserve both root children in one pass before packing either. Test two trunks in test_index_insert.py.
+  Reserve table and index pages in one pass to avoid aliasing. Test two trunks in test_index_insert.py.
   Parse write targets with Tokens::sql_name before discarding quotes. NULL and CURRENT_DATE can name
   quoted columns but are constants in an unquoted WHERE. Test both forms in test_index_delete.py.
   For DELETE require exactly one table and its ordinary index. An incoming foreign key in another

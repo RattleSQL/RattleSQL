@@ -91,7 +91,7 @@ owns all Rattle journal and database writes. [The harness](crash.py) owns observ
 - `make power-test` enumerates a finite model. Keep an incorrect ordering that loses credits as a
   negative control. Revisit atomic sector size, checkpoints and sync assumptions when changing write order.
   For the flight log, vary persisted length separately from page bytes. Cover extension, truncation
-  and undo in each direction. Reuse sql_crash.index_resize for index splits. Check up to eight persisted
+  and undo in each direction. Reuse sql_crash.index_resize for index splits. Check up to nine persisted
   pages, including zero-filled extensions. Count repeated states separately from distinct images. Send only
   input images and flags to the wire model. For individual edits only SQLite recovers files. Check the raw bytes
   and replay every published journal in memory, including a file with its old header and an untrimmed tail.

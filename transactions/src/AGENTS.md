@@ -25,7 +25,7 @@ database path. Keep it out of the CLI and bindings. It runs in a private tempora
   edits byte for byte with SQLite. For index moves check both scans, integrity and untouched pages. Journal
   changed old pages only. Check growth with wire::index_append. On reuse save the full preimage of every
   changed trunk and leaf, even for pages cleared in the same edit. Verify offsets and counts in faults.py.
-  For INSERT apply freelist changes first. Validate both rebuilt trees and the new row before journaling.
+  For INSERT apply the shared allocation first. Validate both trees and the new row before journaling.
   For DELETE check the row is absent from both root leaves, including after the last key. Journal
   exactly those pages plus the header. Only UPDATE can report unchanged. Keep the Python
   stop budget in sync with test_singleton.py. Run test_index_insert.py and test_index_delete.py.

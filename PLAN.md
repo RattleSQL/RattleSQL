@@ -16,27 +16,23 @@ wrong results and unconfirmed results. Tie proofs to a concrete failure and stat
 
 ## Now
 
-**M44 is active.** A worker needs to [enqueue another job](docs/transactions.md#when-the-table-leaf-is-full)
-when both table leaves are full. A two-page redistribution cannot fit job 355. This is still a
-disposable queue. Prioritize a reproducible application failure if one arrives.
+**M47 is active.** Grow a disposable indexed queue from empty. The Python preview currently
+stops at job 178 because its table root is full. The v0.4 goal is to keep using the same file.
 
-**Next action.** In [the insert planner](src/update.rt), extend the Turso table balance to three leaves
-when the [Python test](bindings/test_experimental_update.py) test_both_table_leaves_full needs one more page.
-Use the same page allocator for table and index changes. Start with no free pages, then a single trunk,
-then one leaf on a trunk. See the [observed layouts](docs/transactions.md#when-the-table-leaf-is-full).
+**Next action.** In [the planner](src/update.rt) use the shared reservation for the first two
+table children. Check a simultaneous index root split with zero to four free pages.
+Exercise the full cycle in [Python](bindings/test_experimental_update.py).
 
-**Acceptance.** Check the third leaf, both signed dividers, exclusive ownership, both scans and
-a subsequent SQLite insert. Test rollback and every persistence boundary, with and without a free page.
-Reject unsupported shapes before journaling. Keep the two-leaf case and its 28 KiB file unchanged.
+**Acceptance.** Reach 355 jobs with RattleSQL, reopen both ways and let SQLite add a job.
+Check ownership, both scans, page counts, rollback, crashes, power cuts and I/O errors.
 
-**Queue.** Move the first item up when the current task passes. If blocked, record why and take the next.
+**Queue.** Take the first item next. Prioritize a reproducible application failure if one arrives.
 
-1. Try the [two-query prefetch](docs/applications.md#fetch-a-page-of-tags-in-two-queries) on a filtered
-   page of tags in the opposite direction. Start with an observed refusal from the upstream suites.
-   Check empty groups, stable ordering and cached access. Keep the export and restore as a control.
-2. Check whether an Optuna user can audit a study after resuming it with a changed search space.
-   Preserve typed conditional settings across the change. Compare both reports with Optuna on a backup.
-   Start with the public wheel and record any refusal or disagreement before changing the reader.
+1. Delete a job from a multi-page queue, including a promoted priority. Keep both scans and all ties.
+2. Drain a leaf, return pages to the freelist, then refill it. Exercise merges in both trees.
+3. Create the same indexed queue with user-chosen names in RattleSQL and repeat the cycle.
+4. Edit jobs across integer widths and check constraint failures before journaling.
+5. Keep a long job description intact through overflow, index edits, SQLite recovery and reuse.
 
 ## What stays on hold
 
@@ -162,7 +158,10 @@ Keep the [checks that already pass](docs/checks.md) green. No SQLite fallback in
 - [x] M40. [Restore shared tags and empty links](docs/applications.md#can-django-restore-the-export) through Django.
 - [x] M41. [Prefetch four Django tags](docs/applications.md#fetch-a-page-of-tags-in-two-queries) in two reads.
 - [x] M42. [Share space between table leaves](docs/transactions.md#when-the-table-leaf-is-full) as an index grows.
-- [ ] M43. Bound lookup cost when many Optuna trials tie.
+- [x] M43. [Fetch 200 tied settings in two batches](docs/applications.md#ten-thousand-trials).
+- [x] M44. [Add job 355 and grow both trees](docs/transactions.md#when-the-table-leaf-is-full).
+- [x] M45. [Read filtered tags in two queries](docs/applications.md#fetch-a-page-of-tags-in-two-queries).
+- [x] M46. [Compare settings after resuming](docs/applications.md#can-i-compare-trials-after-changing-the-search-space).
 
 ## How to iterate
 

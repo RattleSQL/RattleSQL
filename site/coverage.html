@@ -751,6 +751,9 @@ copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
           On main, <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#when-the-table-leaf-is-full">two table pages can share the load</a>.
           Pages 3 and 4 go from 177 and 8 jobs to 93 each. With two free pages for the index,
           the file stays at 28 KiB.</p>
+        <p>Fill both pages with 177 jobs each and add one more. On main the writer makes
+          room for job 355 by spreading the rows over three pages, with 133, 133 and 89 jobs.
+          SQLite reads all 355 and can add the next one.</p>
       </details>
       <div class="scores" aria-label="Matches out of 24 reads">
         <div><span>v0.1.0</span><div class="cells" aria-hidden="true"></div><strong>1 / 24</strong></div>

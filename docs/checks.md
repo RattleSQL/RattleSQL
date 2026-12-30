@@ -32,7 +32,9 @@ Test new syntax beyond those cases with small fixtures. Retain the [91 corpus ch
 - [Indexed INSERT](transactions.md#adding-job-186) covers 114 commit and 80 rollback stops.
   Check site/root.json with test_insert_replay, both ends of the size limit and `make update-preview`.
 - [Two table leaves](transactions.md#when-the-table-leaf-is-full) add 130 commit and 96 undo stops.
-  Check the copied divider, all 17 Python stops and the next SQLite insert. Retain the two-full-leaf refusal.
+  Check the copied divider, all 17 Python stops and the next SQLite insert. Keep the file at 28 KiB.
+- A [third table leaf](transactions.md#when-the-table-leaf-is-full) adds 92 commit and 68 undo stops.
+  Growing both trees adds 138 and 104. Check test_nine_writes through all 18 Python stops.
 - [Six edits](transactions.md#six-edits-with-free-pages-or-empty-leaves) compare checked writers with
   `transactions/compare_updates.py --reuse`. Keep the same input, inode, both scans and per-edit page counts.
 - [Ownership](transactions.md#accounting-for-every-page) covers 16 commit and 12 rollback stops.
@@ -44,7 +46,7 @@ Test new syntax beyond those cases with small fixtures. Retain the [91 corpus ch
 - `make counterexample` checks the [standalone decoder](../examples/varint/README.md) and
   replays both errors in the full reader. Use `make varint-case` to check only the small package.
 - `make fault-test disk-proof` checks [page coverage and call order](transactions.md#any-commit-any-power-cut).
-  Match Linux call traces, including the [644 UPDATE, 308 INSERT and 84 DELETE faults](transactions.md#failed-system-calls).
+  Match Linux call traces, including the [644 UPDATE, 604 INSERT and 84 DELETE faults](transactions.md#failed-system-calls).
 - `make crash-test crash-verify` replays [24 SQLite journals](transactions.md#replay-a-captured-journal)
   over stdin. Compare restored bytes, integrity and typed reads. Require empty output on malformed input.
 
@@ -130,7 +132,7 @@ The C API accepts paths and complete byte images. Column names arrive before sca
 The [fresh writer](../writer/README.md#create-a-unique-index) builds ordinary and unique indexes with user-chosen names.
 At 4,096 full-width keys both readers agree before and after SQLite deletes and reuses a promoted rank.
 [SQL recovery](transactions.md#when-the-index-outgrows-its-root) matches across 47 process stops.
-[Power model](transactions.md#power-loss-model) checks 12,538 cases, including 7,968 indexed UPDATEs, 3,512 INSERTs and 160 DELETEs.
+[Power model](transactions.md#power-loss-model) checks 21,034 cases, including 7,968 indexed UPDATEs, 12,008 INSERTs and 160 DELETEs.
 [Fresh typed batches](transactions.md#indexed-batches) match both SQL images and all 520 resize cases.
 [Supplied rows](transactions.md#reusing-a-database) also cross both boundaries on one disposable inode.
 [Receipt recovery](transactions.md#restart-without-the-original-rows) checks 90 stops and the 520 cases.

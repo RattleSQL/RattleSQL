@@ -175,8 +175,9 @@ partial indexes can prevent an insert. A repeated rowid is an error.
 repeat the example from the start with `VALUES({base-1},{base})`.
 The v0.3.2 archive refuses this insert. On main, page 3 can share its
 rows with page 4 while the index grows. The result is still 186 rows
-in 28 KiB. This requires exactly two table leaves with enough space
-between them. See [the recovery test](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#when-the-table-leaf-is-full).
+in 28 KiB. Now repeat that variation with `range(354)` instead of
+`range(185)`. Both leaves are full. The writer takes one free page and
+spreads 355 jobs over three leaves. The file stays at 36 KiB. See [the recovery test](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#when-the-table-leaf-is-full).
 
 ## What can change
 
@@ -209,8 +210,9 @@ one 4,096-byte leaf within the 64 MiB limit. Otherwise it can
 Allocation and release require auto-vacuum off. Before using the freelist the writer
 checks page ownership across all trees, including unrelated indexes and overflow.
 On INSERT a full single-page index can [grow two children](https://rattlesql.dev/coverage.html#root-split)
-by reusing or appending pages. Table splits and indexes deeper than
-two levels remain outside the preview.
+by reusing or appending pages. On main, two full table leaves can grow to
+three. The v0.3.2 preview requires the new row to fit its original table
+leaf. Indexes deeper than two levels remain outside the preview.
 SQLite may pack the same rows more tightly.
 
 The writer scans the table to verify the entire index. Constraints,
