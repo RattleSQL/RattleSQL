@@ -141,10 +141,9 @@ def worker(case, driver, samples):
     print(json.dumps(data))
 
 
-def check_digits(root, python, path, env, control, record):
+def check_digits(root, python, path, env, control):
     # Read the actual command's JSON in a different process. Pass only that
     # output to the classifier rebuild, not the database or a saved model.
-    from package import ROOT
 
     command = [python.parent / "rattlesql-study", path, "--json"]
     output = subprocess.check_output(command, cwd=root, env=env, timeout=90)
@@ -152,12 +151,37 @@ def check_digits(root, python, path, env, control, record):
     refit = subprocess.check_output([python, "-I", root / "digits_report.py"], input=output,
                                     cwd=root, env=env, timeout=120)
     control["test"] = json.loads(refit)
+    # Use the measured values as two objectives in a second, independent
+    # study. Keep the test results out of both selection decisions.
+    (root / "digits.json").write_text(json.dumps(control, allow_nan=False))
+    print("Rebuilt the classifier from the exported parameters", control["test"], flush=True)
+
+
+def check_frontier(root, python, path, env, control, record):
+    from package import ROOT
+
+    command = [python.parent / "rattlesql-study", path]
+    for name, expected in control.items():
+        data = subprocess.check_output([*command, "--study", name, "--pareto"], cwd=root, env=env, timeout=90)
+        assert json.loads(data) == expected
+    for name, flags, error in [
+        ("digits", ["--json"], "one objective"),
+        ("missing", ["--pareto"], "inconsistent constraints"),
+        ("none", ["--pareto"], "No feasible trials"),
+        ("three", ["--pareto"], "two objectives"),
+        ("infinite", ["--pareto"], "finite numbers"),
+    ]:
+        run = subprocess.run([*command, "--study", name, *flags], cwd=root, env=env, timeout=90,
+                             text=True, capture_output=True)
+        assert run.returncode == 2 and not run.stdout and error in run.stderr, name
+
+    replay = json.loads((root / "digits.json").read_text())
+    replay["frontier"] = [row["number"] for row in control["digits"]["frontier"]]
     dest = ROOT / "site/digits.json"
     if record:
-        dest.write_text(json.dumps(control, indent=2, allow_nan=False) + "\n")
-    elif json.loads(dest.read_text()) != control:
+        dest.write_text(json.dumps(replay, indent=2, allow_nan=False) + "\n")
+    elif json.loads(dest.read_text()) != replay:
         raise RuntimeError("digits result changed, inspect before updating the public replay")
-    print("Rebuilt the classifier from the exported parameters", control["test"], flush=True)
 
 
 def check(root, python, case, samples, *, record=False):
@@ -281,6 +305,8 @@ def check(root, python, case, samples, *, record=False):
             detail = control["report"] if case == "digits" else control
             if case == "articles":
                 detail = {k: v for k, v in control.items() if k != "fixture"}
+            if case == "pareto":
+                detail = {name: [t["number"] for t in doc["frontier"]] for name, doc in control.items()}
             print(f'{case} {driver}: {row["statements"]} reads on reopen, {detail}', flush=True)
     if case == "articles":
         # Restore the last native dump, never the control's fixture. SQLite
@@ -292,8 +318,11 @@ def check(root, python, case, samples, *, record=False):
                        input=row["result"]["fixture"], cwd=restored, text=True, env=env, check=True, timeout=90)
         assert path.read_bytes() == original and list(path.parent.iterdir()) == [path]
         print("Django restored the native export and reproduced it in SQLite", flush=True)
-    if case == "digits":
-        check_digits(root, python, path, env, control, record)
+    if case in ("digits", "pareto"):
+        if case == "digits":
+            check_digits(root, python, path, env, control)
+        else:
+            check_frontier(root, python, path, env, control, record)
         assert path.read_bytes() == original and list(path.parent.iterdir()) == [path]
 
 
@@ -305,7 +334,7 @@ def main():
     mode.add_argument("--bench", action="store_true", help="measure whole commands and repeated reads in both orders")
     mode.add_argument("--orders", action="store_true", help="run the upstream SQLAlchemy order example")
     mode.add_argument("--articles", action="store_true", help="navigate articles with Django's model API")
-    mode.add_argument("--digits", action="store_true", help="train, select and rebuild a digits classifier")
+    mode.add_argument("--digits", action="store_true", help="train, refit and compare accuracy and size")
     parser.add_argument("--record", action="store_true", help="refresh the verified digits results for the site")
     args = parser.parse_args()
     if args.record and not args.digits:
@@ -325,7 +354,7 @@ def main():
         if args.orders:
             cases = ["orders"]
         if args.digits:
-            cases = ["digits"]
+            cases = ["digits", "pareto"]
         if args.articles:
             cases = ["articles"]
         for case in cases:
