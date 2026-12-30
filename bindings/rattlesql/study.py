@@ -69,6 +69,60 @@ def winners(study):
     return tied
 
 
+def compact_winners(study, storage):
+    """Project scores and constraints, then ask Optuna for each winner."""
+    import optuna
+
+    if len(study.directions) != 1:
+        raise ValueError("--compact requires one objective")
+    # The pinned Optuna 5.1 storage has already checked the schema version.
+    # LEFT JOIN keeps a completed trial with a missing score visible so we
+    # refuse it. Scope both reads by study ID, never by the local trial number.
+    study_id = storage.get_study_id_from_name(study.study_name)
+    attrs = {}
+    completed = {}
+    with storage.engine.connect() as conn:
+        for key, name, raw in conn.exec_driver_sql(
+            "SELECT s.trial_id, s.key, s.value_json FROM trial_system_attributes s "
+            "JOIN trials t ON t.trial_id=s.trial_id WHERE t.study_id=? AND t.state='COMPLETE'", (study_id,)
+        ):
+            if name == "constraints" or name.startswith("constraints:"):
+                attrs.setdefault(key, {})[name] = json.loads(raw)
+        for key, number, objective, value, kind in conn.exec_driver_sql(
+            "SELECT t.trial_id, t.number, v.objective, v.value, v.value_type "
+            "FROM trials t LEFT JOIN trial_values v ON v.trial_id=t.trial_id "
+            "WHERE t.study_id=? AND t.state='COMPLETE'", (study_id,)
+        ):
+            if objective != 0 or type(number) is not int or number in completed:
+                raise ValueError("unexpected objective or trial number in backup")
+            if kind in ("INF_NEG", "INF_POS") and value is None:
+                value = float("-inf" if kind == "INF_NEG" else "inf")
+            elif kind != "FINITE" or type(value) not in (int, float) or not isfinite(value):
+                raise ValueError("invalid completed score in backup")
+            trial = optuna.trial.create_trial(value=value, system_attrs=attrs.pop(key, {}))
+            trial.number = number
+            completed[number] = (key, trial)
+    if attrs:
+        raise ValueError("constraint without a completed score")
+    feasible = feasible_trials(trial for _, trial in completed.values())
+    if not feasible:
+        raise ValueError("No feasible trials are completed yet.")
+    rank = min if study.direction == optuna.study.StudyDirection.MINIMIZE else max
+    score = rank(t.value for t in feasible)
+    # Let Optuna decode categorical and conditional parameters. Recheck
+    # each selected record before allowing the command to print any data.
+    selected = []
+    for trial in feasible:
+        if trial.value != score:
+            continue
+        item = storage.get_trial(completed[trial.number][0])
+        if (item.state != optuna.trial.TrialState.COMPLETE or item.number != trial.number or
+                item.value != score or item.constraints != trial.constraints):
+            raise ValueError("projected score and Optuna trial disagree")
+        selected.append(item)
+    return sorted(selected, key=lambda t: t.number)
+
+
 def pareto(study):
     """Return all feasible, nondominated trials in a two-objective study."""
     import optuna
@@ -129,11 +183,13 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--study", help="exact name, required if the backup contains several studies")
     mode.add_argument("--list", action="store_true", help="list the study names as a JSON array")
-    parser.add_argument("--pareto", action="store_true", help="export the two-objective Pareto frontier as JSON")
+    strategy = parser.add_mutually_exclusive_group()
+    strategy.add_argument("--compact", action="store_true", help="load parameters only for single-objective winners")
+    strategy.add_argument("--pareto", action="store_true", help="export the two-objective Pareto frontier as JSON")
     parser.add_argument("--json", action="store_true", help="export the winning settings, scores and constraints")
     args = parser.parse_args()
-    if args.pareto and args.list:
-        parser.error("--pareto cannot be used with --list")
+    if args.list and (args.compact or args.pareto):
+        parser.error("--list cannot be used with --compact or --pareto")
     path = str(args.backup.absolute())
     if any(c in path for c in "?{}"):
         parser.error("use a backup path without URL options or Optuna template braces")
@@ -148,8 +204,11 @@ def main():
         if args.list:
             print(json.dumps(sorted(optuna.study.get_all_study_names(storage=url))))
             return
-        study = load(url, args.study)
-        if args.pareto:
+        storage = optuna.storages.RDBStorage(url) if args.compact else url
+        study = load(storage, args.study)
+        if args.compact:
+            selected = compact_winners(study, storage)
+        elif args.pareto:
             result = pareto(study)
         else:
             selected = winners(study)
