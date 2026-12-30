@@ -11,6 +11,7 @@ from unittest.mock import patch
 import batches
 import experimental
 import sequence
+import test_delete_merge
 import test_delete_tree
 import test_index_cross
 import test_index_delete
@@ -143,6 +144,25 @@ class ExperimentalUpdate(unittest.TestCase):
 
     def test_delete_tied_divider(self):
         self.check_delete(test_delete_tree.build_divider, 13)
+
+    def test_collapse_two_roots(self):
+        self.check_delete(test_delete_merge.build_trunk, 17)
+        # Put the removed job back. The same file has room for the
+        # four children and the two pages free before the delete.
+        before = self.path.read_bytes()
+        sql = test_index_insert.statement((1 << 49) + 185, test_index_insert.BASE + 3*185)
+        self.assertTrue(experimental.insert(self.path, sql, expected_counter=counter(self.path), experimental=True))
+        with closing(sqlite3.connect(self.reference)) as db:
+            db.execute(sql)
+            db.commit()
+        after = self.path.read_bytes()
+        self.assertEqual(len(after), len(before))
+        self.assertEqual(unpack_from(">II", before, 32), (8, 6))
+        self.assertEqual(unpack_from(">II", after, 32), (8, 2))
+        check(self.path, self.reference, [
+            ("SELECT id,priority FROM tasks NOT INDEXED ORDER BY id", ()),
+            ('SELECT priority,id FROM tasks INDEXED BY "by priority" WHERE priority IS NOT NULL ORDER BY priority,id', ()),
+        ])
 
     def check_delete(self, fixture, stops):
         self.path.unlink()

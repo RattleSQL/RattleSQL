@@ -15,6 +15,7 @@ import retry
 import sequence
 import sql_crash
 import priority
+import test_delete_merge
 import test_delete_tree
 import test_index_cross
 import test_index_delete
@@ -290,6 +291,10 @@ def index_scans(path):
 def update_case(path, label):
     # Each edit starts with a closed SQLite file. Moving to a full leaf
     # changes the root and can involve a third child besides the endpoints.
+    merge = test_delete_merge.MERGES.get(label.removeprefix("undo "))
+    if merge:
+        build, writes, *_ = merge
+        return build(path), index_scans, writes
     if label in ("maximum", "unmaximum"):
         return test_delete_tree.build_leaf(path), index_scans, test_delete_tree.LEAF_PAGES
     if label in ("divider", "undivider"):
@@ -566,6 +571,9 @@ def main():
                   "maximum", "unmaximum", "divider", "undivider", "delete", "undelete",
                   "drain", "undrain", "refill", "unrefill"):
         update_faults(label)
+    for label in test_delete_merge.MERGES:
+        update_faults(label)
+        update_faults("undo " + label)
     lost_reply_faults()
     shared_faults()
     print("Both engines recovered identical files. A failed directory sync after commit kept the new balances.")

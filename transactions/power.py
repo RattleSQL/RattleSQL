@@ -13,6 +13,7 @@ import batches
 import crash
 import shrink
 import sql_crash
+import test_delete_merge
 import test_delete_tree
 import test_index_delete
 import test_index_insert
@@ -247,6 +248,7 @@ def resize(shrinking, split=False):
 
 # Fixture, written pages, original size in pages, final freelist head and length.
 EDITS = {
+    **test_delete_merge.MERGES,
     "table maximum": (test_delete_tree.build_leaf, test_delete_tree.LEAF_PAGES, 8, 0, 0),
     "tied divider": (test_delete_tree.build_divider, test_delete_tree.DIVIDER_PAGES, 8, 0, 0),
     "middle job": (test_index_delete.build_delete, test_index_delete.DELETE_PAGES, 3, 0, 0),

@@ -74,6 +74,20 @@ def build_trunk(path, direction="ASC"):
     return build_collapse(path, 2, direction)
 
 
+# Same layouts for the power model and syscall tests. Build, written
+# pages, starting page count, new freelist head and new free count.
+MERGES = {
+    "fold index": (build_index, INDEX_PAGES, 7, 6, 2),
+    "join index": (build_merge, MERGE_PAGES, 9, 9, 1),
+    "rebalance": (build_rotate, INDEX_PAGES, 7, 0, 0),
+    "fold table": (build_table, TABLE_PAGES, 5, 4, 2),
+    "prune": (build_prune, PRUNE_PAGES, 8, 5, 1),
+    "join both": (build_merges, MERGES_PAGES, 9, 9, 2),
+    "fold both": (build_collapse, COLLAPSE_PAGES, 7, 6, 4),
+    "extend trunk": (build_trunk, TRUNK_PAGES, 9, 8, 6),
+}
+
+
 class DeleteMerge(delete.DeleteCase):
     def edit(self, build, direction, pages, **kwargs):
         self.path.unlink(missing_ok=True)
