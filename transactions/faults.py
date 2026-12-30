@@ -15,6 +15,7 @@ import retry
 import sequence
 import sql_crash
 import priority
+import test_delete_tree
 import test_index_cross
 import test_index_delete
 import test_index_insert
@@ -289,6 +290,10 @@ def index_scans(path):
 def update_case(path, label):
     # Each edit starts with a closed SQLite file. Moving to a full leaf
     # changes the root and can involve a third child besides the endpoints.
+    if label in ("maximum", "unmaximum"):
+        return test_delete_tree.build_leaf(path), index_scans, test_delete_tree.LEAF_PAGES
+    if label in ("divider", "undivider"):
+        return test_delete_tree.build_divider(path), index_scans, test_delete_tree.DIVIDER_PAGES
     if label in ("delete", "undelete", "drain", "undrain", "refill", "unrefill"):
         build = {"delete": test_index_delete.build_delete, "drain": test_index_delete.build_drain,
                  "refill": test_index_delete.build_refill}[label.removeprefix("un")]
@@ -558,7 +563,7 @@ def main():
                   "table", "untable", "four", "unfour", "three", "unthree", "reuse4", "unreuse4",
                   "third", "unthird", "trunk", "untrunk", "nine", "unnine",
                   "both", "unboth", "pair", "unpair",
-                  "delete", "undelete",
+                  "maximum", "unmaximum", "divider", "undivider", "delete", "undelete",
                   "drain", "undrain", "refill", "unrefill"):
         update_faults(label)
     lost_reply_faults()

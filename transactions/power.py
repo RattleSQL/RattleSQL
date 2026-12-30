@@ -13,6 +13,7 @@ import batches
 import crash
 import shrink
 import sql_crash
+import test_delete_tree
 import test_index_delete
 import test_index_insert
 import test_index_reuse
@@ -246,6 +247,8 @@ def resize(shrinking, split=False):
 
 # Fixture, written pages, original size in pages, final freelist head and length.
 EDITS = {
+    "table maximum": (test_delete_tree.build_leaf, test_delete_tree.LEAF_PAGES, 8, 0, 0),
+    "tied divider": (test_delete_tree.build_divider, test_delete_tree.DIVIDER_PAGES, 8, 0, 0),
     "middle job": (test_index_delete.build_delete, test_index_delete.DELETE_PAGES, 3, 0, 0),
     "last job": (test_index_delete.build_drain, test_index_delete.DELETE_PAGES, 3, 0, 0),
     "first job": (test_index_delete.build_refill, test_index_delete.DELETE_PAGES, 3, 0, 0),
@@ -356,7 +359,8 @@ def update_index(kind):
         crash.require(lengths == set(range(len(start), len(final) + 1, SECTOR)), lengths)
         # With a fixed length the counts depend on the number of
         # distinct changed pages. An append adds a separate size choice.
-        fixed = {3: (80, 20, 43, 36), 5: (272, 24, 163, 132), 6: (528, 26, 323, 260),
+        fixed = {3: (80, 20, 43, 36), 4: (144, 22, 83, 68),
+                 5: (272, 24, 163, 132), 6: (528, 26, 323, 260),
                  7: (1040, 28, 643, 516), 8: (2064, 30, 1283, 1028), 9: (4112, 32, 2563, 2052)}
         growth = {"first table split": (184, 23, 91, 140), "four children": (568, 25, 283, 524),
                   "three appended": (608, 26, 307, 532),

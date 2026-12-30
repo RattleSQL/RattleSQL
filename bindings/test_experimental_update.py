@@ -11,6 +11,7 @@ from unittest.mock import patch
 import batches
 import experimental
 import sequence
+import test_delete_tree
 import test_index_cross
 import test_index_delete
 import test_index_insert
@@ -138,14 +139,20 @@ class ExperimentalUpdate(unittest.TestCase):
         check(self.path, self.reference, reads)
 
     def test_delete_and_retry(self):
+        self.check_delete(test_index_delete.build_delete, 12)
+
+    def test_delete_tied_divider(self):
+        self.check_delete(test_delete_tree.build_divider, 13)
+
+    def check_delete(self, fixture, stops):
         self.path.unlink()
-        sql = test_index_delete.build_delete(self.path)
+        sql = fixture(self.path)
         self.old = self.path.read_bytes()
         self.reference.write_bytes(self.old)
         self.token = counter(self.path)
         reads = [(f"SELECT priority,id FROM tasks {hint} WHERE priority IS NOT NULL ORDER BY priority,id", ())
                  for hint in ("NOT INDEXED", 'INDEXED BY "by priority"')]
-        self.check_stops(12, sql, reads, operation="delete")
+        self.check_stops(stops, sql, reads, operation="delete")
         self.path.write_bytes(self.old)
 
         def remove(token):
