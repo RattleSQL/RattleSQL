@@ -41,7 +41,7 @@ def snapshot(source):
             raise
 
 
-if __name__ == "__main__":
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     source = parser.parse_args().source
@@ -52,3 +52,7 @@ if __name__ == "__main__":
         if isinstance(error, sqlite3.Error) and Path(str(source.resolve()) + "-journal").exists():
             hint = ". Let the owning application finish or recover the transaction first"
         parser.exit(1, f"snapshot: {error}{hint}\n")
+
+
+if __name__ == "__main__":
+    main()

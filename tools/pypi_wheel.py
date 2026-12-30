@@ -64,6 +64,8 @@ def main():
             runtime.add("rattlesql/shadow.py")
         if "rattlesql/django/base.py" in before.namelist():
             runtime.update(("rattlesql/django/base.py", "rattlesql/django/__init__.py"))
+        if "rattlesql/snapshot.py" in before.namelist():
+            runtime.add("rattlesql/snapshot.py")
         if "rattlesql/study.py" in before.namelist():
             runtime.add("rattlesql/study.py")
         if "rattlesql/dialect.py" in before.namelist():

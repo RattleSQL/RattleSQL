@@ -24,6 +24,10 @@ if (package / "study.py").is_file():
     assert set(dist.metadata.get_all("Provides-Extra")) == ({"optuna", "django"} if django else {"optuna"})
     assert len(dist.requires) == (3 if django else 2) and all("extra ==" in req for req in dist.requires)
     assert not {"django", "optuna", "sqlalchemy"} & sys.modules.keys()
+if (package / "snapshot.py").is_file():
+    point, = dist.entry_points.select(group="console_scripts", name="rattlesql-snapshot")
+    assert point.value == "rattlesql.snapshot:main"
+    assert "rattlesql.snapshot" not in sys.modules
 files = {str(path) for path in dist.files}
 for name in ("LICENSE", "LICENSE-APACHE", "third_party/turso/LICENSE.md", "third_party/runtime/rattle/NOTICE"):
     assert any(path.endswith(".dist-info/licenses/" + name) for path in files)

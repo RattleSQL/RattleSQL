@@ -18,14 +18,19 @@ VERSION = "0.0.dev2"
 TAG = "py3-none-linux_x86_64"
 STEM = f"rattlesql-{VERSION}"
 DIST = f"{STEM}.dist-info"
-MODULES = ("__init__.py", "shadow.py", "dialect.py", "study.py", "django/__init__.py", "django/base.py")
+MODULES = {name: ROOT / "bindings/rattlesql" / name for name in (
+    "__init__.py", "shadow.py", "dialect.py", "study.py", "django/__init__.py", "django/base.py",
+)}
+# Keep one standalone SQLite helper for the source tree, CLI, SDK and wheel.
+MODULES["snapshot.py"] = ROOT / "examples/snapshot.py"
 ENTRY_POINTS = (b"[sqlalchemy.dialects]\nsqlite.rattlesql = rattlesql.dialect:RattleSQLDialect\n"
-                b"[console_scripts]\nrattlesql-study = rattlesql.study:main\n")
+                b"[console_scripts]\nrattlesql-study = rattlesql.study:main\n"
+                b"rattlesql-snapshot = rattlesql.snapshot:main\n")
 
 
 def entries():
-    for name in MODULES:
-        yield f"rattlesql/{name}", (ROOT / "bindings/rattlesql" / name).read_bytes()
+    for name, source in MODULES.items():
+        yield f"rattlesql/{name}", source.read_bytes()
     yield "rattlesql/librattlesql.so", shared_library()
     yield "rattlesql/rattlesql.h", (ROOT / "bindings/rattlesql.h").read_bytes()
     yield f"{DIST}/WHEEL", f"Wheel-Version: 1.0\nRoot-Is-Purelib: false\nTag: {TAG}\n".encode()
@@ -83,6 +88,21 @@ def verify(folder, wheel, version=VERSION, *, shadow=False):
         db.close()
     shutil.copyfile(ROOT / "bindings/installed.py", folder / "installed.py")
     run(python, "-I", "installed.py", version)
+    with ZipFile(wheel) as archive:
+        snapshot = "rattlesql/snapshot.py" in archive.namelist()
+    if snapshot:
+        # Exercise the installed console script without importing SQLite in
+        # the native consumer. An older repacked wheel may lack this helper.
+        command = python.with_name("rattlesql-snapshot")
+        path = Path(subprocess.check_output([command, "snapshot.db"], cwd=folder,
+                                            env=env, timeout=30, text=True).rstrip("\n"))
+        if path.parent.parent != folder or path.parent.stat().st_mode & 0o077 or list(path.parent.iterdir()) != [path]:
+            raise ValueError("expected one closed backup in a new private directory")
+        run(python, "-I", "-c", """
+import rattlesql, sys
+assert rattlesql.query(sys.argv[1], 'SELECT id FROM moons ORDER BY id') == [(1,), (128,)]
+assert "sqlite3" not in sys.modules
+""", path)
     if shadow:
         # Loading sqlite3 here must be opt-in. Keep installed.py independent.
         run(python, "-I", "-c", """
@@ -93,6 +113,8 @@ assert db.shadow_report()[0]["same" if hasattr(db, "serialize") else "refused"] 
 db.close()
 """)
     run(*pip, "uninstall", "-y", "rattlesql")
+    if any(python.with_name(tool).exists() for tool in ("rattlesql-snapshot", "rattlesql-study")):
+        raise ValueError("uninstall left a RattleSQL console script")
     run(python, "-I", "-c", "import importlib.util; assert importlib.util.find_spec('rattlesql') is None")
 
 

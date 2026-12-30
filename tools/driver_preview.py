@@ -55,8 +55,8 @@ def assemble(archive):
             raise ValueError("the packaged C headers differ")
         if whl.read(f"{METADATA}/entry_points.txt") != ENTRY_POINTS:
             raise ValueError("stale Python entry points")
-        for name in MODULES:
-            if whl.read(f"rattlesql/{name}") != (ROOT / "bindings/rattlesql" / name).read_bytes():
+        for name, source in MODULES.items():
+            if whl.read(f"rattlesql/{name}") != source.read_bytes():
                 raise ValueError(f"stale Python module: {name}")
         for name in ("index.js", "index.d.ts", "package.json"):
             if tar.extractfile("package/" + name).read() != (ROOT / "bindings/node" / name).read_bytes():

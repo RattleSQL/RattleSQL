@@ -184,19 +184,25 @@ def check_frontier(root, python, path, env, control, record):
         raise RuntimeError("digits result changed, inspect before updating the public replay")
 
 
+def report_environment():
+    env = {k: v for k, v in os.environ.items() if k not in ("RATTLESQL_LIB", "LD_LIBRARY_PATH", "PYTHONPATH")}
+    env["OPENBLAS_NUM_THREADS"] = env["OMP_NUM_THREADS"] = "1"
+    return env
+
+
 def check(root, python, case, samples, *, record=False):
     from package import ROOT
 
-    env = {k: v for k, v in os.environ.items() if k not in ("RATTLESQL_LIB", "LD_LIBRARY_PATH", "PYTHONPATH")}
-    env["OPENBLAS_NUM_THREADS"] = env["OMP_NUM_THREADS"] = "1"
+    env = report_environment()
     script = root / "direct_reports.py"
     source = root / case
     source.mkdir()
     subprocess.run([python, "-I", script, "--worker", case, "seed", "0"], cwd=source, env=env, check=True, timeout=180)
     name = {"articles": "articles.db", "orders": "orders.db"}.get(case, "study.db")
     # Run the same backup command documented for a user's own database.
-    backup = Path(subprocess.check_output([sys.executable, "-I", ROOT / "examples/snapshot.py", source / name],
-                                         cwd=root, text=True, env=env).strip())
+    backup = Path(subprocess.check_output([python.with_name("rattlesql-snapshot"), source / name],
+                                         cwd=root, text=True, env=env, timeout=60).rstrip("\n"))
+    assert backup.parent.parent == root and not backup.parent.stat().st_mode & 0o077
     path = backup.rename(backup.with_name(name))
     original = path.read_bytes()
     replay = json.loads((ROOT / "site/optuna.json").read_text())
@@ -359,6 +365,11 @@ def main():
             cases = ["articles"]
         for case in cases:
             check(root, python, case, 40 if args.bench else 0, record=args.record)
+        if "named" in cases:
+            live = root / "live"
+            live.mkdir()
+            shutil.copyfile(ROOT / "tools/live_report.py", root / "live_report.py")
+            subprocess.run([python, "-I", root / "live_report.py"], cwd=live, env=report_environment(), check=True, timeout=120)
 
 
 if __name__ == "__main__":
