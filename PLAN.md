@@ -16,23 +16,22 @@ wrong results and unconfirmed results. Tie proofs to a concrete failure and stat
 
 ## Now
 
-**M54 is active.** Check the v0.4 queue milestone from a clean checkout. The target is a disposable
-database with a user-named table and index. Keep the ordinary CLI, Python and Node packages read-only.
+**M55 is next.** Insert job 532 into a disposable queue with three full table leaves.
+Keep the ordinary CLI, Python and Node packages read-only.
 
-**Next action.** Run `make queue-cycle` with the checked writer. Follow the
-[cycle](transactions/queue_cycle.py) through all six free pages, then repeat the
-[nine edits](docs/transactions.md#nine-queue-edits) against the v0.3.2 preview.
+**Next action.** Reproduce the last refusal in
+[test_table_growth_limits](transactions/test_index_insert.py). Follow the two-child assumption in
+[table_pair](src/tree.rt) and the parent rebuild in [update.rt](src/update.rt).
 
-**Acceptance.** Verify both builds, the failure and power models, SDK and application checks.
-Record any affected refusals. Compare both scans with SQLite, retain the overflow case separately
-and keep release decisions with the owner.
+**Acceptance.** Fill a fourth table leaf. Compare table and index scans and integrity with SQLite
+after alternating ends and a middle insert. Refuse duplicate tickets without changing the file.
+Check append and free-page reuse with `make crash-test power-test fault-test queue-cycle`.
 
 **Queue.** Prioritize a reproducible application failure over an example.
 
-1. Fill a fourth table leaf in a larger queue. Test alternating ends, a middle range and duplicate tickets.
-2. Let a worker finish a job that has a long description. Recover and reuse the returned overflow chain.
-3. Exercise an ordinary unique priority constraint through an indexed edit and a failed duplicate.
-4. Keep the same database usable after a rejected batch. Check rollback from Python and Node on the v0.5 path.
+1. Let a worker finish a job that has a long description. Recover and reuse the returned overflow chain.
+2. Exercise an ordinary unique priority constraint through an indexed edit and a failed duplicate.
+3. Keep the same database usable after a rejected batch. Check rollback from Python and Node on the v0.5 path.
 
 ## What stays on hold
 
@@ -169,6 +168,7 @@ Keep the [checks that already pass](docs/checks.md) green. No SQLite fallback in
 - [x] M51. [Widen an integer priority](docs/transactions.md#changing-the-size-of-a-priority) through a root split.
 - [x] M52. [Move a job with a long description](docs/transactions.md#changing-the-size-of-a-priority).
 - [x] M53. [Alternate writers on a fresh queue](docs/transactions.md#one-queue-two-writers).
+- [x] M54. [Verify the v0.4 queue and nine former refusals](docs/transactions.md#nine-queue-edits).
 
 ## How to iterate
 

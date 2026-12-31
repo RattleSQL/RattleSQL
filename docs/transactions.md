@@ -960,11 +960,15 @@ both roots collapsing, a wider priority and a priority beside a long body.
 Run the [comparison](../transactions/compare_updates.py) from the checkout
 with the [v0.3.2 preview](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.3.2)
 unpacked elsewhere. The script runs each case 20 times, alternating
-which writer goes first. Timings include child startup and syncs.
+which writer goes first. Both fast and checked builds matched all 180
+commits. On a shared Linux x86-64 host, the checked writer's per-case
+medians ranged from 19.75 to 78.04 ms including child startup and syncs.
+The old writer refused all nine edits, so there is no speed comparison.
 
 ```sh
-make crash-test
-python3 transactions/compare_updates.py /path/to/v0.3.2/bin/transactions --queue-edits
+make queue-cycle
+RATTLESQL_TX=bazel-bin/transactions/transactions \
+  python3 transactions/compare_updates.py /path/to/v0.3.2/bin/transactions --queue-edits
 ```
 
 ### Moving an indexed key
@@ -1411,8 +1415,8 @@ full table and index reads. Each time we also check SQLite integrity,
 the inode, counter and journal. A separate [long job](#changing-the-size-of-a-priority)
 adds five checks and 15 comparisons. SQLite edits the priority again after
 the second native move. Both fixtures passed with SQLite
-3.46.1 and 3.53.1 using the fast transaction build. The make target
-uses the checked transaction executable. The Python adapter remains
+3.46.1 and 3.53.1 using the fast transaction build and with SQLite 3.53.1
+using the checked executable from `make queue-cycle`. The Python adapter remains
 experimental and the SDK read-only.
 
 ### From empty to 372 jobs
