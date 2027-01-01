@@ -354,6 +354,10 @@ def update_case(path, label):
     elif label in ("third", "unthird", "trunk", "untrunk"):
         free = int(label.endswith("trunk"))
         return test_index_insert.build_third(path, free), index_scans, test_index_insert.THIRD_PAGES
+    elif label in ("fourth", "unfourth"):
+        return test_index_insert.build_fourth(path), index_scans, test_index_insert.FOURTH_PAGES
+    elif label in ("free4", "unfree4"):
+        return test_index_insert.build_fourth_reuse(path), index_scans, test_index_insert.FOURTH_REUSE
     elif label in ("both", "unboth", "pair", "unpair"):
         free = 2 if label.endswith("pair") else 0
         return test_index_insert.build_both(path, free), index_scans, test_index_insert.BOTH_PAGES
@@ -574,6 +578,7 @@ def main():
                   "unmixed", "grow2", "ungrow2", "balance", "unbalance", "append", "unappend",
                   "table", "untable", "four", "unfour", "three", "unthree", "reuse4", "unreuse4",
                   "third", "unthird", "trunk", "untrunk", "nine", "unnine",
+                  "fourth", "unfourth", "free4", "unfree4",
                   "both", "unboth", "pair", "unpair",
                   "widen", "unwiden", "reusewide", "unreusewide", "longbody", "unlongbody",
                   "maximum", "unmaximum", "divider", "undivider", "delete", "undelete",

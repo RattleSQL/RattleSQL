@@ -280,6 +280,8 @@ EDITS = {
     "four reused": (lambda p: test_table_root.build_roots(p, 4), test_table_root.ROOTS_PAGES, 7, 0, 0),
     "third append": (test_index_insert.build_third, test_index_insert.THIRD_PAGES, 7, 0, 0),
     "third trunk": (lambda p: test_index_insert.build_third(p, 1), test_index_insert.THIRD_PAGES, 8, 0, 0),
+    "fourth append": (test_index_insert.build_fourth, test_index_insert.FOURTH_PAGES, 9, 0, 0),
+    "fourth reuse": (test_index_insert.build_fourth_reuse, test_index_insert.FOURTH_REUSE, 11, 10, 1),
     "third rotate": (test_index_insert.build_nine, tuple(range(1, 10)), 9, 8, 1),
     "both append": (test_index_insert.build_both, test_index_insert.BOTH_PAGES, 7, 0, 0),
     "both reuse": (lambda p: test_index_insert.build_both(p, 2), test_index_insert.BOTH_PAGES, 9, 0, 0),
@@ -373,6 +375,7 @@ def update_index(kind):
                   "first table split": (184, 23, 91, 140), "four children": (568, 25, 283, 524),
                   "three appended": (608, 26, 307, 532),
                   "split": (432, 26, 227, 292), "third append": (432, 26, 227, 292),
+                  "fourth append": (1680, 30, 899, 1156),
                   "both append": (1360, 29, 707, 1092), "one free": (224, 24, 115, 148),
                   "no free": (184, 23, 91, 140), "balance append": (688, 27, 355, 548)}
         totals = growth.get(kind, fixed[len(EDITS[kind][1])])
