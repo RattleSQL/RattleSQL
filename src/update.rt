@@ -12,8 +12,10 @@ pub enum Patch {
     Leaf(usize, Vec<Vec<u8>>, Changes),
     // Removing a table child leaves all surviving child pages untouched.
     Prune(usize, Vec<(u32, i64)>, Changes),
-    // Page, signed maximum rowid and exclusive end in the ordered cells.
-    Table { root: u32, children: Vec<(u32, i64, usize)>, cells: Vec<Vec<u8>>, index: Changes },
+    // All parent links, but only the consecutive leaves starting at
+    // first need repacking. Each end is exclusive in the ordered cells.
+    Table { root: u32, links: Vec<(u32, i64)>, first: usize, ends: Vec<usize>,
+            cells: Vec<Vec<u8>>, index: Changes },
 }
 
 struct Request { table: String, column: String, value: Value, key: String, id: i64 }
@@ -891,21 +893,26 @@ impl Database {
         }
         // Fuse Turso's balance_root and balance_non_root. A full root
         // keeps its page number and pushes every row into new leaves.
-        // An existing pair reuses both children before adding a third.
-        let (mut pages, cells) = if dest == root {
-            (Vec::new(), cells)
+        // Otherwise replace just one pair, preserving both outer
+        // bounds even when SQLite previously removed a boundary row.
+        let (mut links, first, cells) = if dest == root {
+            (Vec::new(), 0, cells)
         } else {
-            let (left, right, cells) = tree::table_pair(&self.db, root, dest, cells)?;
-            (vec![left, right], cells)
+            let links = tree::table_links(&self.db, root)?;
+            let (first, cells) = tree::table_pair(&self.db, &links, dest, cells)?;
+            (links, first, cells)
         };
         let ends = table_cuts(&cells)?;
-        let (index, added) = plan.insert(self, (value, id, 0), ends.len() - pages.len(), None)?;
-        pages.extend(added);
-        let mut children = Vec::new();
-        for (page, end) in pages.into_iter().zip(ends) {
-            children.push((page, tree::leaf_id(&cells[end-1])?, end));
+        let keep = if links.is_empty() { 0 } else { 2 };
+        let high = if keep == 0 { 0 } else { links[first+1].1 };
+        let (index, added) = plan.insert(self, (value, id, 0), ends.len() - keep, None)?;
+        for (i, page) in added.into_iter().enumerate() {
+            links.insert(first + keep + i, (page, high));
         }
-        Ok(Some(Patch::Table { root, children, cells, index }))
+        for i in 0..ends.len()-1 {
+            links[first+i].1 = tree::leaf_id(&cells[ends[i]-1])?;
+        }
+        Ok(Some(Patch::Table { root, links, first, ends, cells, index }))
     }
 
     // Reject every other schema object, including tables that could

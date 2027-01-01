@@ -31,13 +31,12 @@ pub fn plan(image: &[u8], query: &str, operation: Operation) -> Check<Option<Cha
         Patch::Bytes(at, bytes, index) => (at, bytes, index),
         Patch::Leaf(at, cells, index) => (at, images::packed_leaf(&cells)?, index),
         Patch::Prune(at, links, index) => (at, images::packed_table_root(&links)?, index),
-        Patch::Table { root, children, cells, mut index } => {
-            let mut links = Vec::new();
+        Patch::Table { root, links, first, ends, cells, mut index } => {
             let mut start = 0;
-            for (child, high, end) in children {
+            for (i, end) in ends.into_iter().enumerate() {
+                let child = links[first+i].0;
                 let leaf = images::packed_leaf(&cells[start..end])?;
                 index.push(((child as usize - 1) * PAGE, leaf));
-                links.push((child, high));
                 start = end;
             }
             if start != cells.len() { return Err("incomplete table split"); }

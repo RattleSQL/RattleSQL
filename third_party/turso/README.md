@@ -93,7 +93,9 @@ outside RattleSQL packages.
 * For table leaves, Turso [balances cell sizes](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4491-L4578)
   and [copies the new left maximum](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4791-L4807).
   Our [planner](../../src/update.rt) packs cells to the left, then balances from the right.
-  It keeps both old children and reserves any third leaf together with the index pages.
+  It takes the next sibling, or the previous one at the right edge. It reserves any new leaf
+  with the index pages, then splices the replacement links into the root. Other children and
+  the pair's outer bounds stay in place. Turso's pager maintains the parent cursor instead.
   [Tests](../../transactions/test_index_insert.py) cross a varint width boundary and check both
   signed dividers and every index key after SQLite reopens.
 * A longer move repeats [divider demotion](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L4350-L4453)
