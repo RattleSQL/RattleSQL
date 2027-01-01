@@ -140,6 +140,45 @@ class TableRoot(insert.InsertCase):
         self.check_divider(after, 89, b"\xff"*8 + b"\xfe", 178, (5, 4))
         self.assertEqual(self.readers(self.path, reference)[88:90], [(BASE, -2), (BASE, -1)])
 
+    def test_split_between_untouched_leaves(self):
+        # Four full leaves. Replace the third maximum with a lower
+        # ticket, leaving its old inclusive bound in the parent.
+        lost = BASE + 2*530
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute(insert.TABLE)
+            db.executemany("INSERT INTO tasks VALUES(?,?)", ((BASE+2*i, BASE+3*i) for i in range(708)))
+            db.execute('CREATE INDEX "by priority" ON tasks(priority)')
+            db.execute("DELETE FROM tasks WHERE id=?", (lost,))
+            db.execute(insert.statement(lost-3, BASE))
+            db.commit()
+
+        def divider(image, i):
+            at, = unpack_from(">H", image, PAGE+12+2*i)
+            return unpack_from(">I9s", image, PAGE+at)
+
+        before = self.path.read_bytes()
+        self.assertEqual(unpack_from(">B2xH3xI", before, PAGE), (5, 3, 6))
+        upper = b"\x88" + b"\x80"*6 + b"\x84\x24"
+        self.assertEqual(divider(before, 2), (5, upper))
+        sql = insert.statement(BASE+399, BASE)
+        reference = self.root / "reference.db"
+        reference.write_bytes(self.sqlite_does(sql))
+        batches.complete(self.root, "commit", ["insert", sql])
+        after = self.path.read_bytes()
+        self.assertEqual(unpack_from(">B2xH3xI", after, PAGE), (5, 4, 6))
+        self.assertEqual(divider(after, 0), divider(before, 0))
+        self.assertEqual(divider(after, 3), (len(after)//PAGE, upper))
+        for page in (3, 6):
+            self.assertEqual(after[(page-1)*PAGE:page*PAGE], before[(page-1)*PAGE:page*PAGE])
+        self.assertEqual(len(self.readers(self.path, reference)), 709)
+
+        # SQLite must be able to refill the old maximum in the new leaf.
+        for path in (self.path, reference):
+            with closing(sqlite3.connect(path)) as db:
+                db.execute(insert.statement(lost, -BASE))
+                db.commit()
+        self.assertEqual(len(self.readers(self.path, reference)), 710)
+
     def test_bad_fourth_allocation(self):
         sql = build_roots(self.path, free=5)
         damaged = bytearray(self.path.read_bytes())
