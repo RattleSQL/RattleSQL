@@ -29,16 +29,16 @@ def statement(key, priority):
     return f"INSERT INTO tasks VALUES({key},{priority})"
 
 
-def populate(path, count, direction, *, first=BASE):
+def populate(path, count, direction, *, first=BASE, stride=1):
     # Adapt Turso's padded_index depth test to full-width keys and
     # rowids. With its two-byte slot each full-width entry costs 22 bytes.
     step = 3 if direction == "ASC" else -3
     with closing(sqlite3.connect(path)) as db:
         db.execute(TABLE)
-        db.executemany("INSERT INTO tasks VALUES(?,?)", ((first+i, BASE+i*step) for i in range(count)))
+        db.executemany("INSERT INTO tasks VALUES(?,?)", ((first+i*stride, BASE+i*step) for i in range(count)))
         db.execute(f'CREATE INDEX "by priority" ON tasks(priority {direction})')
         db.commit()
-    return statement(first+count, BASE+30*step+1)
+    return statement(first+count*stride, BASE+30*step+1)
 
 
 def build_insert(path, free=2, direction="ASC"):
@@ -570,6 +570,37 @@ class IndexedInsert(InsertCase):
                     self.check_leaves(after, children, first, 532)
                     rows = self.readers(path, reference)
                     reuse.check_cuts(self, label, args, before, after, original, rows, pages, self.scans)
+
+    def test_fill_four_table_leaves(self):
+        # Reserve odd tickets so the next split can start in the middle.
+        # Alternate ends until all four leaves have only 17 bytes left.
+        populate(self.path, 531, "ASC", stride=2)
+        tickets = [BASE-1]
+        for i in range(88):
+            tickets.extend((BASE+1061+i, BASE-2-i))
+        self.alternate((statement(ticket, BASE), True) for ticket in tickets)
+        full = self.path.read_bytes()
+        self.assertEqual(unpack_from(">B2xH3xI", full, PAGE), (5, 3, 5))
+        for page in (3, 4, 10, 5):
+            self.assertEqual(unpack_from(">B2xH", full, (page-1)*PAGE), (13, 177))
+        for ticket in (tickets[0], tickets[-1], tickets[-2], BASE+350):
+            self.refuse(statement(ticket, -1), "duplicate rowid")
+
+        # SQLite removes the first leaf's maximum, leaving a stale but
+        # valid upper bound. Split the middle pair, then reuse that ticket.
+        self.alternate([(f"DELETE FROM tasks WHERE id={BASE+174}", False)])
+        before = self.path.read_bytes()
+        self.alternate([(statement(BASE+351, BASE), True)])
+        after = self.path.read_bytes()
+        self.assertEqual(unpack_from(">B2xH3xI", after, PAGE), (5, 4, 5))
+        for image in (before, after):
+            slot, = unpack_from(">H", image, PAGE+12)
+            self.assertEqual(unpack_from(">I9s", image, PAGE+slot), (3, b"\x88" + b"\x80"*7 + b"\xae"))
+        for page in (3, 5):
+            leaf = slice((page-1)*PAGE, page*PAGE)
+            self.assertEqual(after[leaf], before[leaf])
+        self.alternate([(statement(BASE+174, BASE), True)])
+        self.assertEqual(len(self.scans(self.path)), 709)
 
     def test_refill_slot(self):
         build_insert(self.path)
