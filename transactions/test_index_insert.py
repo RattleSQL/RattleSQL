@@ -19,6 +19,8 @@ TABLE = "CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INTEGER)"
 INSERT_PAGES = (1, 4, 5, 6, 7)
 BALANCE_PAGES = (1, 2, 3, 4, 5, 6, 7)
 THIRD_PAGES = (1, 2, 3, 4, 6, 8)
+FOURTH_PAGES = (1, 2, 3, 4, 6, 7, 8, 10)
+FOURTH_REUSE = (1, 2, 4, 5, 9, 10, 11)
 BOTH_PAGES = (1, 2, 3, 4, 5, 6, 8, 9)
 FIRST = 2**49 - 4
 
@@ -68,6 +70,21 @@ def build_third(path, free=0, direction="ASC"):
     return statement(BASE-1, BASE)
 
 
+def build_fourth(path, direction="ASC"):
+    # Tie the first priority. The left index child needs a rotation
+    # and the new table leaf belongs before the untouched last child.
+    populate(path, 531, direction)
+    return statement(BASE-1, BASE)
+
+
+def build_fourth_reuse(path, direction="ASC"):
+    # Tie the last priority instead. Page 11 becomes the new right
+    # child and page 10 remains an empty freelist trunk.
+    populate(path, 531, direction)
+    reuse.retire(path, 2)
+    return statement(BASE+531, BASE+530*(3 if direction == "ASC" else -3))
+
+
 def build_both(path, free=0, direction="ASC"):
     # The first four rowids need seven bytes in the table and eight
     # in the index. Page 3 fits exactly 186 rows. Fill the last index
@@ -105,6 +122,9 @@ class InsertCase(update.UpdateCase):
         self.assertEqual(self.scans(path), expected)
         output = subprocess.check_output([crash.READER, path, "--index", "by priority"], timeout=10)
         self.assertEqual([tuple(json.loads(line)) for line in output.splitlines()], expected)
+        output = subprocess.check_output([crash.READER, path, "--scan", "tasks"], timeout=10)
+        self.assertEqual([json.loads(line) for line in output.splitlines()],
+                         sorted([key, None, priority] for priority, key in expected))
         return expected
 
     def refuse(self, sql, reason=None):
@@ -407,13 +427,14 @@ class IndexedInsert(InsertCase):
                 self.path.write_bytes(data)
                 self.refuse(sql, reason)
 
-    def check_three_leaves(self, image, third, first):
+    def check_leaves(self, image, pages, first, rows):
         # As in Turso's table balance, each divider copies the last
         # rowid in the left child. The corresponding row stays there.
-        self.assertEqual(unpack_from(">B2xH3xI", image, PAGE), (5, 2, third))
-        slots = unpack_from(">HH", image, PAGE+12)
+        dividers = len(pages)-1
+        self.assertEqual(unpack_from(">B2xH3xI", image, PAGE), (5, dividers, pages[-1]))
+        slots = unpack_from(f">{dividers}H", image, PAGE+12)
         total = 0
-        for i, page in enumerate((3, 4, third)):
+        for i, page in enumerate(pages):
             at = (page-1)*PAGE
             kind, count = unpack_from(">B2xH", image, at)
             self.assertEqual(kind, 13)
@@ -425,9 +446,9 @@ class IndexedInsert(InsertCase):
             key = bytes(128 | ((high >> shift) & 127) for shift in range(57, 7, -7)) + bytes([high & 255])
             last, = unpack_from(">H", image, at+8+2*(count-1))
             self.assertEqual(unpack_from(">B9s", image, at+last), (11, key))
-            if i < 2:
+            if i < dividers:
                 self.assertEqual(unpack_from(">I9s", image, PAGE+slots[i]), (page, key))
-        self.assertEqual(total, 355)
+        self.assertEqual(total, rows)
 
     def test_both_table_leaves_full(self):
         for free in (0, 1, 2):
@@ -456,7 +477,7 @@ class IndexedInsert(InsertCase):
                         # Consume page 9 but retain the empty trunk.
                         self.assertEqual(unpack_from(">II", after, 7*PAGE), (0, 0))
                     for image in (after, reference.read_bytes()):
-                        self.check_three_leaves(image, pages[-1], BASE-1)
+                        self.check_leaves(image, (3, 4, pages[-1]), BASE-1, 355)
                     rows = self.readers(path, reference)
                     reuse.check_cuts(self, label, args, before, after, original, rows, pages, self.scans)
                     # SQLite must reach the new right child on its next insert.
@@ -505,7 +526,7 @@ class IndexedInsert(InsertCase):
         reference = self.root / "reference.db"
         reference.write_bytes(self.sqlite_does(sql))
         batches.complete(self.root, "commit", ["insert", sql])
-        self.check_three_leaves(self.path.read_bytes(), 8, -BASE)
+        self.check_leaves(self.path.read_bytes(), (3, 4, 8), -BASE, 355)
         self.readers(self.path, reference)
 
     def test_table_growth_limits(self):
@@ -518,9 +539,37 @@ class IndexedInsert(InsertCase):
                 pack_into(">I", damaged, 7*PAGE+8, page)
                 self.path.write_bytes(damaged)
                 self.refuse(sql)
-        self.path.unlink()
-        populate(self.path, 531, "ASC")
-        self.refuse(sql, "split the leaf")
+
+    def test_fourth_table_leaf(self):
+        for build, pages, children, first, untouched in (
+            (build_fourth, FOURTH_PAGES, (3, 4, 10, 5), BASE-1, 5),
+            (build_fourth_reuse, FOURTH_REUSE, (3, 4, 5, 11), BASE, 3),
+        ):
+            for direction in ("ASC", "DESC"):
+                with self.subTest(build=build.__name__, direction=direction):
+                    self.path.unlink(missing_ok=True)
+                    sql = build(self.path, direction)
+                    before = self.path.read_bytes()
+                    self.check_leaves(before, (3, 4, 5), BASE, 531)
+                    original = self.scans(self.path)
+                    reference = self.root / "reference.db"
+                    reference.write_bytes(self.sqlite_does(sql))
+                    label = f"{build.__name__}-{direction}"
+                    folder = update.batches_copy(self.root, label)
+                    args = ["insert", sql]
+                    steps = batches.complete(folder, "commit", args)
+                    path = folder / "transfer.db"
+                    after = path.read_bytes()
+                    self.assertEqual(steps[6:-3], [f"write-{n}" for n in pages])
+                    self.assertEqual(len(after), max(children)*PAGE)
+                    self.assertEqual(after[:PAGE], reference.read_bytes()[:PAGE])
+                    if build is build_fourth_reuse:
+                        self.assertEqual(unpack_from(">II", after, 9*PAGE), (0, 0))
+                    leaf = slice((untouched-1)*PAGE, untouched*PAGE)
+                    self.assertEqual(after[leaf], before[leaf])
+                    self.check_leaves(after, children, first, 532)
+                    rows = self.readers(path, reference)
+                    reuse.check_cuts(self, label, args, before, after, original, rows, pages, self.scans)
 
     def test_refill_slot(self):
         build_insert(self.path)
