@@ -20,6 +20,40 @@ class Progress(unittest.TestCase):
         batch_cases(self.path)
         self.image = self.path.read_bytes()
 
+    def test_ordered_queue_index(self):
+        # Count the pages added by the index on a fresh database. The
+        # ticket suffix breaks ties, including the NULL run, in both walks.
+        path = self.path.with_name("queue.db")
+        with closing(sqlite3.connect(path)) as db, db:
+            db.executescript("""PRAGMA page_size=4096;
+                CREATE TABLE jobs(ticket INTEGER PRIMARY KEY, priority INTEGER, body TEXT);""")
+            db.executemany("INSERT INTO jobs VALUES(?,?,?)",
+                           ((i, i%7 if i%5 else None, "雪"*500) for i in range(-600, 600)))
+            db.commit()
+            self.assertEqual(db.execute("PRAGMA freelist_count").fetchone(), (0,))
+            before, = db.execute("PRAGMA page_count").fetchone()
+            db.execute("CREATE INDEX pickup ON jobs(priority DESC)")
+            after, = db.execute("PRAGMA page_count").fetchone()
+            self.assertGreater(after-before, 2)
+            expected = []
+            for order in ("priority DESC,ticket", "priority,ticket DESC"):
+                sql = "SELECT priority,ticket FROM jobs INDEXED BY pickup ORDER BY " + order
+                expected.append((sql, db.execute(sql).fetchall()))
+        image = path.read_bytes()
+        for visit, source in [(rattlesql.visit, path), (rattlesql.visit_image, image)]:
+            for sql, reference in expected:
+                events = []
+                self.assertFalse(visit(source, sql, self.fail, on_columns=events.append,
+                                       on_progress=lambda n: events.append(n) or False, every=1))
+                self.assertEqual(events, [("priority", "ticket"), 1])
+                rows, pages = [], []
+                self.assertTrue(visit(source, sql, rows.append, every=1,
+                                      on_progress=lambda n: pages.append(n) or True))
+                self.assertEqual(rows, reference)
+                # Progress runs before the next visit, excluding schema reads.
+                self.assertEqual(pages, list(range(1, after-before)))
+        self.assertEqual(path.read_bytes(), image)
+
     def test_recursive_graph_progress(self):
         sql = ("WITH q(n) AS (VALUES(?) UNION SELECT dst FROM links JOIN q ON links.src=q.n) "
                "SELECT n FROM q ORDER BY n LIMIT 5")

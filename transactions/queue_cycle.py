@@ -276,7 +276,7 @@ def mixed(folder, order):
             db.executemany(add, ((k, (1 << 50)+k, "") for k in sorted(tickets)))
     table = 'SELECT * FROM "work list" NOT INDEXED ORDER BY ticket'
     index = ('SELECT priority,ticket FROM "work list" INDEXED BY "pick next" '
-             f'WHERE priority IS NOT NULL ORDER BY priority {order}')
+             f'ORDER BY priority {order}')
     run = Run(folder, [(table, ()), (index, ())])
     run.verify()
     rng = Random(670)
