@@ -5,6 +5,12 @@ for Linux x86-64 with AVX2. The CLI, SDK, PyPI and npm readers remain
 read-only. Use the [separate writer preview](update.md) on disposable
 files only. Drivers require glibc 2.34+ and Python 3.10+ or Node.js 22+.
 
+| Download | Guide | SHA-256 |
+| --- | --- | --- |
+| [Standalone CLI](https://github.com/RattleSQL/RattleSQL/releases/download/v0.4.0/rattlesql-v0.4.0-linux-x86_64.tar.gz) | [Read a snapshot](https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/docs/cli.md) | `76f70c57459681f4f0b9ec87c1760561168a31190157252dffe595279ec9271b` |
+| [SDK preview](https://github.com/RattleSQL/RattleSQL/releases/download/v0.4.0/rattlesql-sdk-preview-linux-x86_64.tar.gz) | [Use C, Python or Node.js offline](https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/bindings/README.md#offline-preview) | `ef445a19c9621ed9bba21920fef631a258e402bd8d03c0a7110914fe1cc0df4f` |
+| [Update preview](https://github.com/RattleSQL/RattleSQL/releases/download/v0.4.0/rattlesql-update-preview-linux-x86_64.tar.gz) | [Add a job](https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/docs/update.md#add-a-job-on-main) | `6411386343a234b9b0936fd4ca7be8686a1a603858e5553d4482b816de07a908` |
+
 ## Checks for v0.4.0
 
 Run `make queue-cycle` from the tag. RattleSQL creates a named queue,
@@ -24,6 +30,27 @@ from the installed language drivers remain future work.
 boundary and for [legacy descending indexes](indexes.md#older-files-with-descending-indexes).
 v0.4.0 refuses those ambiguous accesses and the [Boolean alias](cli.md#reading-a-query-result)
 that could previously produce a wrong answer.
+
+### Published downloads
+
+[Stage release](https://github.com/RattleSQL/RattleSQL/actions/runs/53224553043)
+built the archives on Ubuntu 24.04. With SQLite 3.45.1, the checked
+and extracted CLIs each ran 773 tests with three skips. All six public
+downloads matched the reviewed draft byte for byte. The standalone
+CLI and writer executable matched the local build. The native driver
+libraries differed across build hosts. We checked the downloaded C,
+Python and Node.js clients and repeated the queue tests with the
+packaged reader and writer.
+
+[Release packages](https://github.com/RattleSQL/RattleSQL/actions/runs/53226624405)
+repacked the published SDK. The [PyPI](https://github.com/RattleSQL/RattleSQL/actions/runs/53226678638)
+and [npm](https://github.com/RattleSQL/RattleSQL/actions/runs/53226678645)
+workflows published the read-only drivers.
+
+| Registry | File | SHA-256 |
+| --- | --- | --- |
+| [PyPI](https://pypi.org/project/RattleSQL/0.4.0/) | `rattlesql-0.4.0-py3-none-manylinux_2_34_x86_64.whl` | `3b61ed8205af803cc68538501b88307bbf4533ac59e659a0b78e10a628b8a491` |
+| [npm](https://www.npmjs.com/package/rattlesql/v/0.4.0) | `rattlesql-0.4.0.tgz` | `14fdfd46d90bed4896564c80e1768a49c4ee8b5587af8a0de1feb96f930880ab` |
 
 ### Local checks on the release source
 
