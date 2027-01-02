@@ -87,7 +87,7 @@ and an indexed integer priority, and no other schema objects beyond that
 one priority index. Keep auto-vacuum off. In v0.3.2 each tree must fit
 on one page. On main, a [multi-page queue](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#draining-a-multi-page-queue)
 can also give pages back as jobs finish. A final TEXT column can hold
-a [long description](transactions.md#finishing-a-long-job). Deleting the job
+a [long description](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#finishing-a-long-job). Deleting the job
 returns its overflow pages for reuse. An empty queue keeps both roots. A missing key is refused, even on retry. Quote identifiers
 such as `"NULL"`. An unquoted SQL constant in the predicate is refused
 even if the table has a column by that name. See the
@@ -175,8 +175,16 @@ must have integer affinity. Existing keys must be integers.
 Leave auto-vacuum off. Triggers, CHECK,
 REFERENCES, AUTOINCREMENT, additional indexes and partial indexes can
 prevent an insert. A repeated rowid is an error. The v0.3.2 preview
-requires a non-unique index. On main, use [one job per priority](transactions.md#one-job-per-priority)
+requires a non-unique index. On main, use [one job per priority](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#one-job-per-priority)
 to check a UNIQUE conflict and then reuse a released priority.
+
+**Add a job description on main.** On a disposable file containing just this
+queue, you can add a final TEXT column to the schema. Supply its value as
+a third literal, such as `VALUES(186,7,'worker''s notes')`. Use `NULL` only
+when the column allows it. Keep the rowid and priority first, with a single
+ordinary or UNIQUE index on priority. Each call inserts one row. The SQL
+must fit in a child process argument. The [refill test](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#refilling-a-queue-with-descriptions)
+shows how a 9,010-byte description can reuse two pages from a previous job.
 
 **Try a full table leaf on main.** Build the preview from this checkout and
 repeat the example from the start with `VALUES({base-1},{base})`.
@@ -257,7 +265,8 @@ Allocation and release require auto-vacuum off. Before using the freelist the wr
 checks page ownership across all trees, including unrelated indexes and overflow.
 On INSERT a full single-page index can [grow two children](https://rattlesql.dev/coverage.html#root-split)
 by reusing or appending pages. On main, a full table leaf can share space
-with its neighbor or split the pair into three. The [532nd job](transactions.md#when-the-table-leaf-is-full)
+with its neighbor or split the pair into three or four leaves.
+The [532nd job](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#when-the-table-leaf-is-full)
 adds a fourth leaf without disturbing the other end of the queue.
 The v0.3.2 preview requires the new row to fit its original table leaf. Indexes deeper than two levels remain outside the preview.
 SQLite may pack the same rows more tightly.

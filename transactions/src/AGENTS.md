@@ -25,7 +25,8 @@ database path. Keep it out of the CLI and bindings. It runs in a private tempora
   edits byte for byte with SQLite. For index moves check both scans, integrity and untouched pages. Journal
   changed old pages only. Check growth with wire::index_append. On reuse save the full preimage of every
   changed trunk and leaf, even for pages cleared in the same edit. Verify offsets and counts in faults.py.
-  For INSERT apply the shared allocation first. Validate both trees and the new row before journaling.
+  For INSERT apply the shared allocation first. Validate both trees and read back the full row
+  before journaling. A covering scan misses a changed description. See test_wrong_tail.
   For DELETE remove the row from both trees. Release all retired pages together, preserving the
   original file length. Journal even cleared leaves. Check test_delete_merge.py and test_table_root.py
   before changing page counts. Only UPDATE can report unchanged.
