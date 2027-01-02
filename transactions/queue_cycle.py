@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import batches
 from crash import require
 import experimental
+import test_delete_overflow
 import test_overflow_priority as long_job
 from update_demo import check, counter, queue_scripts
 
@@ -127,13 +128,16 @@ def queue(folder):
     print("2 refusals · duplicate ticket and unsupported NULL priority")
 
 
+DESCRIPTIONS = [
+    (test_delete_overflow.TABLE, ()),
+    ('SELECT priority,id FROM tasks INDEXED BY "by priority" WHERE priority IS NOT NULL ORDER BY priority,id', ()),
+]
+
+
 def overflow(folder):
     # A separate SQLite-created table adds a description on two
     # nonconsecutive overflow pages, with a live labels page between.
-    reads = [("SELECT * FROM tasks NOT INDEXED ORDER BY id", ()),
-             ('SELECT priority,id FROM tasks INDEXED BY "by priority" '
-              'WHERE priority IS NOT NULL ORDER BY priority,id', ()),
-             ("SELECT * FROM labels", ())]
+    reads = [*DESCRIPTIONS, ("SELECT * FROM labels", ())]
     for name in ("transfer.db", "control.db"):
         long_job.build_overflow(folder / name)
     run = Run(folder, reads)
@@ -148,8 +152,25 @@ def overflow(folder):
           f"{run.reopens} reopen checks")
 
 
+def finish(folder):
+    # DELETE requires one table. Here page 4 is a free trunk between
+    # the two pages holding the first description.
+    for name in ("transfer.db", "control.db"):
+        test_delete_overflow.build_finish(folder / name)
+    run = Run(folder, DESCRIPTIONS)
+    run.verify()
+    key = long_job.BASE
+    remove = (experimental.delete, "DELETE FROM tasks WHERE id=?", [(key,)], 3)
+    refill = (None, "INSERT INTO tasks VALUES(?,?,?)", [(key, key+3, long_job.LONG[::-1])], 1)
+    for edit, sql, rows, free in (remove, refill, remove):
+        run.batch(edit, sql, rows)
+        data = run.path.read_bytes()
+        require(len(data) == 10*4096 and unpack_from(">III", data, 28) == (10, 4, free), "unexpected free pages")
+    print(f"Finished two long jobs · SQLite reused both overflow pages in 40 KiB · {run.reopens} reopen checks")
+
+
 if __name__ == "__main__":
     print(f"SQLite {sqlite3.sqlite_version} · experimental queue on disposable files")
-    for experiment in (queue, overflow):
+    for experiment in (queue, overflow, finish):
         with TemporaryDirectory(prefix="rattlesql-cycle-") as tmp:
             experiment(Path(tmp))
