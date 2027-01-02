@@ -77,6 +77,7 @@ BASELINES = {
     release_compare.SCHEMA_TAG: set(),
     release_compare.WRITER_TAG: set(),
     release_compare.BLOB_TAG: set(),
+    release_compare.REPORT_TAG: set(),
     LATEST: set(),
     TURSO: set(),
 }
