@@ -29,7 +29,7 @@ def build_finish(path, direction="ASC"):
     return FINISH
 
 
-class DeleteOverflow(delete.DeleteCase):
+class DescriptionCase(delete.DeleteCase):
     def scans(self, path):
         with closing(sqlite3.connect(path)) as db:
             self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
@@ -44,6 +44,8 @@ class DeleteOverflow(delete.DeleteCase):
                 output = subprocess.check_output([crash.READER, path, *query], timeout=10)
                 self.assertEqual([tuple(json.loads(line)) for line in output.splitlines()], rows)
 
+
+class DeleteOverflow(DescriptionCase):
     def test_finish_and_reuse(self):
         for order in ("ASC", "DESC"):
             with self.subTest(order=order):

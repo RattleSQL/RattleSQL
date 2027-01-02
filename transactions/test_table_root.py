@@ -5,6 +5,7 @@ from struct import pack_into, unpack_from
 import unittest
 
 import batches
+import test_delete_overflow as described
 import test_index_insert as insert
 import test_index_reuse as reuse
 import test_update as update
@@ -29,6 +30,46 @@ def build_roots(path, free=0, direction="ASC"):
     if free:
         reuse.retire(path, free)
     return sql
+
+
+class DescriptionSplit(described.DescriptionCase):
+    def test_four_leaf_window(self):
+        # Two jobs share page 5. The new description's 2,606 local
+        # bytes fit beside neither one. The job on page 6 also needs
+        # a leaf to itself. The two outer leaves must stay untouched.
+        update.build(self.path, described.SCHEMA)
+        rows = [(0, 3300), (10, 1900), (30, 1900), (40, 2600), (50, 3500)]
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.executemany("INSERT INTO tasks VALUES(?,1,?)", ((k, "x"*n) for k, n in rows))
+        before = bytearray(self.path.read_bytes())
+        self.assertEqual(unpack_from(">B2xH3xI", before, PAGE), (5, 3, 7))
+        # Leave slack on both sides as SQLite can after a deletion.
+        for i, high in ((0, 8), (2, 48)):
+            slot, = unpack_from(">H", before, PAGE+12+2*i)
+            pack_into(">B", before, PAGE+slot+4, high)
+        self.path.write_bytes(before)
+        original = self.scans(self.path)
+        sql = "INSERT INTO tasks VALUES(20,1,'" + "t"*(2600+2*(PAGE-4)) + "')"
+        reference = self.root / "control.db"
+        reference.write_bytes(self.sqlite_does(sql))
+        folder = update.batches_copy(self.root, "four-leaves")
+        args = ["insert", sql]
+        steps = batches.complete(folder, "commit", args)
+        pages = (1, 2, 3, 5, 6, 8, 9, 10, 11)
+        self.assertEqual(steps[6:-3], [f"write-{n}" for n in pages])
+        path = folder / "transfer.db"
+        expected = self.scans(reference)
+        self.readers(path, reference)
+        after = path.read_bytes()
+        self.assertEqual(unpack_from(">B2xH3xI", after, PAGE), (5, 5, 7))
+        for i, link in enumerate(((4, 8), (5, 10), (6, 20), (8, 30), (9, 48))):
+            slot, = unpack_from(">H", after, PAGE+12+2*i)
+            self.assertEqual(unpack_from(">IB", after, PAGE+slot), link)
+        for n in (4, 7):
+            self.assertEqual(after[(n-1)*PAGE:n*PAGE], before[(n-1)*PAGE:n*PAGE])
+        self.assertEqual(unpack_from(">I", after, 9*PAGE), (11,))
+        self.assertEqual(unpack_from(">I", after, 10*PAGE), (0,))
+        reuse.check_cuts(self, "four", args, bytes(before), after, original, expected, pages, self.scans)
 
 
 class TableRoot(insert.InsertCase):
