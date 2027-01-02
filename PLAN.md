@@ -16,15 +16,14 @@ wrong results and unconfirmed results. Tie proofs to a concrete failure and stat
 
 ## Now
 
-**M58 is next.** Enqueue a replacement job with a long description on the same disposable file.
-Keep the ordinary CLI, Python and Node packages read-only.
+**M59 is next.** Read all priorities in order after each edit. The [mixed queue](transactions/queue_cycle.py)
+needs a redundant `WHERE priority IS NOT NULL` for the SDK to use its named index.
 
-**Next action.** In [queue_cycle.finish](transactions/queue_cycle.py), give the refill to RattleSQL.
-Follow the two-column assumption in [insert](src/update.rt) and reuse the [writer](writer/src/indexed.rt).
+**Next action.** Remove the filter in `mixed` and reproduce the refusal in [test_index.py](tests/test_index.py).
+Follow the forced covering plan in [sql.rt](src/sql.rt). Keep the table and both drivers read-only.
 
-**Acceptance.** Check append and reuse through commit and undo. Compare the full text, both scans,
-integrity and page ownership after alternating writers. Reject a duplicate priority before allocating.
-Run `make crash-test power-test fault-test queue-cycle`.
+**Acceptance.** Check both index directions and rowid ties, including NULL keys. Require actual index
+reads. Run `make test matrix queue-cycle bindings-test` and compare all 1,080 edits against SQLite.
 
 **Queue.** Prioritize a reproducible application failure over an example.
 
@@ -169,6 +168,7 @@ Keep the [checks that already pass](docs/checks.md) green. No SQLite fallback in
 - [x] M55. [Insert job 532](docs/transactions.md#when-the-table-leaf-is-full) and split between untouched leaves.
 - [x] M56. [Finish a long job](docs/transactions.md#finishing-a-long-job) and reuse the overflow chain.
 - [x] M57. [Give each priority one owner](docs/transactions.md#one-job-per-priority) across both writers.
+- [x] M58. [Refill a queue with descriptions](docs/transactions.md#refilling-a-queue-with-descriptions) in 36 KiB.
 
 ## How to iterate
 
