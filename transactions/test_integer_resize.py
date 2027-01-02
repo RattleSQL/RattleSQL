@@ -14,18 +14,19 @@ LOW, HIGH = -(2**63), 2**63-1
 WIDTH_PAGES = (1, 4, 5, 6, 7)
 
 
-def build_width(path, free=0, direction="ASC"):
+def build_width(path, free=0, direction="ASC", *, unique=False):
     # Adapt Turso's padded_index. With one zero the root uses 4,084
     # bytes for 186 entries and their slots. Widening it needs 4,092.
     with closing(sqlite3.connect(path)) as db:
         db.execute(insert.TABLE)
         rows = [(BASE, HIGH)] + [(BASE+i, BASE+i) for i in range(1, 185)] + [(BASE+185, 0)]
         db.executemany("INSERT INTO tasks VALUES(?,?)", rows)
-        db.execute(f'CREATE INDEX "by priority" ON tasks(priority {direction})')
+        kind = "UNIQUE INDEX" if unique else "INDEX"
+        db.execute(f'CREATE {kind} "by priority" ON tasks(priority {direction})')
         db.commit()
     if free:
         reuse.retire(path, free)
-    return f"UPDATE tasks SET priority={HIGH} WHERE id={BASE+185}"
+    return f"UPDATE tasks SET priority={LOW if unique else HIGH} WHERE id={BASE+185}"
 
 
 class IndexedResize(insert.InsertCase):

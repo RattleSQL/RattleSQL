@@ -184,7 +184,7 @@ class IndexUpdate(update.UpdateCase):
         self.assertEqual(self.path.read_bytes()[root*4096:], before[root*4096:])
 
     def test_unsupported_indexes(self):
-        for clause in ("UNIQUE INDEX ix ON tasks(priority)", "INDEX ix ON tasks(priority,body)",
+        for clause in ("UNIQUE INDEX ix ON tasks(priority) WHERE priority>0", "INDEX ix ON tasks(priority,body)",
                        "INDEX ix ON tasks(priority) WHERE id > 0", "INDEX ix ON tasks(abs(priority))",
                        "INDEX ix ON tasks(priority COLLATE NOCASE)",
                        "INDEX ix ON tasks(priority); CREATE INDEX iy ON tasks(priority DESC)"):

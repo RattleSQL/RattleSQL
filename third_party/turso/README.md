@@ -77,6 +77,12 @@ outside RattleSQL packages.
   and fragment count. Instead of retaining Turso's cursor, repeat its [table and index seeks](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L14970-L15065)
   after reopening each file. The [middle-row test](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L14830-L14848)
   becomes an [indexed queue](../../transactions/test_index_delete.py) with SQLite recovery.
+* Turso checks [NoConflict and the matching rowid](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/emitter/update.rs#L2513-L2568)
+  before deleting the old index entry. Our [planner](../../src/update.rt) checks the sorted integer
+  keys already validated against the table, including promoted entries. It needs no VM or cursor
+  and refuses NULL keys. [Tests](../../transactions/test_index_unique.py) adapt
+  [unique-2.3 and unique-2.4](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/upstream/unique.test#L99-L109)
+  to a two-level queue and check recovery when a valid change splits the root.
 * [Interior deletion](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L7484-L7541)
   takes the last logical entry of the left child to replace a key in the parent.
   [RattleSQL](../../src/update.rt) keeps the child link and removes the donor once. When moving

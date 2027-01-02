@@ -167,8 +167,13 @@ class OverflowPriority(update.UpdateCase):
         self.assertEqual(update.rows(self.path, ("t",)), [[(1, 1, 1, LONG)]])
         with closing(sqlite3.connect(self.path)) as db:
             db.execute("CREATE UNIQUE INDEX by_n ON t(n)")
+            db.execute("INSERT INTO t VALUES(2,0,NULL)")
             db.commit()
-        self.refuse("UPDATE t SET n=0 WHERE id=1", "index uses")
+        self.refuse("UPDATE t SET n=0 WHERE id=1", "UNIQUE")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("DELETE FROM t WHERE id=2")
+        batches.complete(self.root, "commit", ["update", "UPDATE t SET n=0 WHERE id=1"])
+        self.assertEqual(update.rows(self.path, ("t",)), [[(1, 1, 0, LONG)]])
 
     def test_constant_after_overflow(self):
         # A zero-byte integer lives entirely in its header tag, even if

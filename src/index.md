@@ -14,7 +14,10 @@
   quoted columns but are constants in an unquoted WHERE. Test both forms in test_index_delete.py.
   Repack a resized priority through the same integer encoder as the index. An overflowing row
   permits only a local, same-width integer overwrite after checking the chain in test_overflow_priority.py.
-  For DELETE require exactly one table and its ordinary index. An incoming foreign key in another
+  For UNIQUE check the column without its rowid suffix, even for promoted keys. Only the same
+  row can retain its key. Refuse possible incoming foreign keys on UPDATE. A NULL schema SQL
+  value requires the exact queue declaration and matching autoindex name. See test_index_unique.py.
+  For DELETE require exactly one table and its index. An incoming foreign key in another
   table may impose additional work. Check the physical row, including the rowid placeholder and
   optional description, and both sides of every rowid bound. A scan alone misses a bad point seek.
   Release both trees' retired pages and the complete description chain together. See test_delete_overflow.py.

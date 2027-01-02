@@ -194,7 +194,7 @@ class IndexedDelete(DeleteCase):
     def test_dependencies(self):
         for ddl, indexes in (
             (TABLE, ""),
-            (TABLE, INDEX.replace("CREATE INDEX", "CREATE UNIQUE INDEX")),
+            (TABLE, "CREATE UNIQUE INDEX ix ON tasks(priority,id)"),
             (TABLE, INDEX + " WHERE priority>0"),
             (TABLE, INDEX + ";CREATE INDEX extra ON tasks(id)"),
             (TABLE, INDEX + ";CREATE TRIGGER t AFTER DELETE ON tasks BEGIN SELECT 1; END"),

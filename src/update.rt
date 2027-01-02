@@ -46,9 +46,24 @@ fn parse(query: &str) -> Check<Request> {
     Ok(Request { table, column, value, key, id })
 }
 
+#[derive(Clone, Copy)]
+struct EditIndex { page: u32, descending: bool, unique: bool }
+
+impl EditIndex {
+    // Adapt Turso's NoConflict and IdxRowId (MIT, see third_party/turso).
+    // Check the column alone, including promoted keys. Only the same
+    // row can keep its priority. INSERT already excludes existing rowids.
+    fn check_new(&self, keys: &[Key], id: i64, value: i64) -> Check<()> {
+        if self.unique && keys.iter().any(|k| k.0 == value && k.1 != id) {
+            return Err("UNIQUE constraint failed on indexed column");
+        }
+        Ok(())
+    }
+}
+
 // Anything else that depends on the column would also have to change. Compare
 // spellings and refuse too much rather than miss a use inside an expression.
-fn dependents(rows: &[crate::Row], table: &str, column: &str) -> Check<Option<(u32, bool)>> {
+fn dependents(rows: &[crate::Row], table: &str, column: &str) -> Check<Option<EditIndex>> {
     if column.bytes().any(|b| b"'\"`[]".contains(&b)) { return Err("unsupported column name"); }
     let wanted = column.to_ascii_lowercase();
     let mut index = None;
@@ -64,10 +79,10 @@ fn dependents(rows: &[crate::Row], table: &str, column: &str) -> Check<Option<(u
             let reason = "an index uses this column";
             let (Value::Text(name), Value::Integer(root)) = (name, root) else { return Err(reason); };
             let key = schema::index(ddl).map_err(|_| reason)?;
-            if index.is_some() || key.unique || !key.column.eq_ignore_ascii_case(column)
+            if index.is_some() || !key.column.eq_ignore_ascii_case(column)
                 || !key.name.eq_ignore_ascii_case(name) || !key.table.eq_ignore_ascii_case(table)
                 || *root < 2 || *root > 4294967295 { return Err(reason); }
-            index = Some((*root as u32, key.descending));
+            index = Some(EditIndex { page: *root as u32, descending: key.descending, unique: key.unique });
         }
     }
     Ok(index)
@@ -647,10 +662,10 @@ struct CheckedIndex {
     dividers: Vec<Key>,
 }
 
-fn checked_index(database: &Database, root: u32, slot: usize, index: (u32, bool),
+fn checked_index(database: &Database, root: u32, slot: usize, index: EditIndex,
                  entry: Entry) -> Check<CheckedIndex> {
     let db = &database.db;
-    let (page, descending) = index;
+    let EditIndex { page, descending, .. } = index;
     if db.header.usable != 4096 { return Err("need 4096-byte index pages"); }
     if be32(&db.page(1)?, 44) != 4 { return Err("need schema format 4"); }
     let raw = db.page(page)?;
@@ -691,6 +706,10 @@ fn checked_index(database: &Database, root: u32, slot: usize, index: (u32, bool)
     })?;
     if keys.len() != count { return Err(mismatch); }
     keys.sort_unstable_by(|a, b| compare(a, b, descending));
+    // Matching every encoded pair is insufficient for a UNIQUE index.
+    if index.unique && keys.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+        return Err("duplicate key in existing UNIQUE index");
+    }
     let mut dividers = Vec::new();
     for leaf in &leaves {
         let bytes = db.page(leaf.page)?;
@@ -704,13 +723,14 @@ fn checked_index(database: &Database, root: u32, slot: usize, index: (u32, bool)
 }
 
 fn move_key(
-    database: &Database, root: u32, slot: usize, index: (u32, bool),
+    database: &Database, root: u32, slot: usize, index: EditIndex,
     id: i64, value: i64, entry: Entry, pack: Pack,
 ) -> Check<Changes> {
-    let (page, descending) = index;
+    let EditIndex { page, descending, .. } = index;
     let CheckedIndex { raw, leaves, mut keys, mut dividers } = checked_index(database, root, slot, index, entry)?;
     let mismatch = "index disagrees with table";
     let i = keys.iter().position(|k| k.1 == id).ok_or(mismatch)?;
+    index.check_new(&keys, id, value)?;
     let new = (value, id, keys[i].2);
     let dest = dividers.iter().position(|d| compare(&new, d, descending) == Ordering::Less).unwrap_or(dividers.len());
     let bytes = entry(value, id)?;
@@ -870,11 +890,11 @@ impl Database {
         for record in &self.schema {
             if let [Value::Text(kind), _, Value::Text(owner), target, _] = &record.fields[..] {
                 if owner.eq_ignore_ascii_case(&table) && kind == "index"
-                    && !matches!(target, Value::Integer(n) if *n == index.0 as i64) { return Err(bad); }
+                    && !matches!(target, Value::Integer(n) if *n == index.page as i64) { return Err(bad); }
             }
         }
         let CheckedIndex { leaves, keys, dividers, .. } = checked_index(self, root, col.stored, index, entry)?;
-        let plan = IndexPlan { root: index.0, descending: index.1, leaves: &leaves, keys: &keys,
+        let plan = IndexPlan { root: index.page, descending: index.descending, leaves: &leaves, keys: &keys,
                                dividers: &dividers, entry, pack };
         let found = keys.iter().find(|k| k.1 == id);
         let (dest, mut cells, slot, present) =
@@ -886,6 +906,7 @@ impl Database {
             return Ok(None);
         }
         if found.is_some() { return Err("duplicate rowid"); }
+        index.check_new(&keys, id, value)?;
         plan.ownership(self, &plan.header(self)?)?;
         cells.insert(slot, row(id, value)?);
         if cost(&cells) <= 4088 {
@@ -969,7 +990,7 @@ impl Database {
         let index = dependents(&self.schema, &table, &col)?.ok_or(bad)?;
         let target = tree::delete_leaf(&self.db, root, id, description)?;
         let CheckedIndex { leaves, keys, dividers, .. } = checked_index(self, root, 1, index, entry)?;
-        let plan = IndexPlan { root: index.0, descending: index.1, leaves: &leaves, keys: &keys,
+        let plan = IndexPlan { root: index.page, descending: index.descending, leaves: &leaves, keys: &keys,
                                dividers: &dividers, entry, pack };
         plan.ownership(self, &plan.header(self)?)?;
         let item = keys.iter().position(|k| k.1 == id);
@@ -1013,6 +1034,17 @@ impl Database {
         if ask.table.to_ascii_lowercase().starts_with("sqlite_") { return Err("cannot change a system table"); }
         let (root, ddl) = find_table(&self.schema, &ask.table)?;
         let index = dependents(&self.schema, &ask.table, &ask.column)?;
+        // An incoming foreign key may reference a UNIQUE column. We do
+        // not run ON UPDATE actions or check for orphaned references.
+        if index.is_some_and(|i| i.unique) {
+            for row in &self.schema {
+                if let [Value::Text(kind), _, _, _, Value::Text(sql)] = &row.fields[..] {
+                    if kind == "table" && sql.to_ascii_lowercase().contains("references") {
+                        return Err("possible incoming foreign key");
+                    }
+                }
+            }
+        }
         let lower = ddl.to_ascii_lowercase();
         // The words can sit in a name or a string. Then this refuses a harmless update.
         if lower.contains("check") { return Err("the table has a CHECK constraint"); }
