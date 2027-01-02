@@ -14,7 +14,9 @@ pub enum Flow { More, Done }
 pub enum Access {
     Table,
     Index,    // physical inspection or a WITHOUT ROWID primary tree
-    KeyScan,  // IN and EXISTS read the whole index, including NULLs and rowid suffixes
+    // A full walk includes NULLs. Membership accepts either physical
+    // order, while an ordered scan may depend on SQLite honoring DESC.
+    KeyScan { ordered_desc: bool },
     GroupKeys(usize, bool), // physical column and declared DESC of (key, rowid) runs
     Covering(bool), // declared DESC of the secondary key
     Lookup(u32, bool), // table root and declared DESC of the secondary key
@@ -103,7 +105,7 @@ impl Scan<'_, '_> {
 
     pub fn accept<F: FnMut(Row) -> Check<Flow>>(&mut self, row: Row, emit: &mut F) -> Check<()> {
         let b = self.bounds;
-        if matches!(b.access, Access::KeyScan) && !matches!(&row.fields[..], [_, Value::Integer(_)]) {
+        if matches!(b.access, Access::KeyScan { .. }) && !matches!(&row.fields[..], [_, Value::Integer(_)]) {
             return Err("invalid covering entry");
         }
         let row = if let Access::Lookup(root, _) = b.access {
@@ -822,6 +824,10 @@ pub fn scan_until<'a, F: FnMut(Row) -> Check<Flow>>(
     db: &'a Snapshot, root: u32, bounds: &'a Bounds, progress: Option<Progress<'_>>, prior: usize, mut emit: F,
 ) -> Check<Stats> {
     if db.header.encoding != 1 { return Err("need UTF-8 text encoding"); }
+    // Legacy formats store every index ascending despite the declaration.
+    if matches!(bounds.access, Access::KeyScan { ordered_desc: true }) && db.header.schema_format != 4 {
+        return Err("descending index order needs schema format 4");
+    }
     if let Some(p) = &progress {
         if p.every == 0 { return Err("expected a positive progress interval"); }
     }

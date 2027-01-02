@@ -588,8 +588,8 @@ impl Membership {
         keys.sort_unstable();
         keys.dedup();
         let mut probe = Bounds::all();
-        if matches!(b.access, tree::Access::KeyScan) {
-            probe.access = tree::Access::KeyScan;
+        if let tree::Access::KeyScan { ordered_desc } = b.access {
+            probe.access = tree::Access::KeyScan { ordered_desc };
             probe.filter = Some(1);
         } else {
             probe.filter = self.left;

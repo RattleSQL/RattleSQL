@@ -14,6 +14,7 @@ pub struct Header {
     pub usable: usize,
     pub pages: usize,
     pub encoding: u32,
+    pub schema_format: u32,
 }
 
 pub fn header(data: &[u8], length: usize) -> Check<Header> {
@@ -39,7 +40,7 @@ pub fn header(data: &[u8], length: usize) -> Check<Header> {
     if be32(data, 24) == be32(data, 92) && declared != 0 && declared != pages {
         return Err("snapshot length disagrees with the header");
     }
-    Ok(Header { size, usable, pages, encoding: be32(data, 56) })
+    Ok(Header { size, usable, pages, encoding: be32(data, 56), schema_format: be32(data, 44) })
 }
 
 // All storage callers share the checked slice decoder. Keep error reporting

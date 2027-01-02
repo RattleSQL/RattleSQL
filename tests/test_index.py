@@ -107,6 +107,86 @@ class NumericFilterTests(DatabaseCase):
         self.assertEqual(actual, expected)
         self.assertEqual([list(map(type, row)) for row in actual], [list(map(type, row)) for row in expected])
 
+    def test_ordered_queue(self):
+        # Turso indexed-by-no-where with a covering projection and an
+        # explicit order. Include the integer alias and a non-key column.
+        for declared in ("ASC", "DESC"):
+            self.create(f'''CREATE TABLE "work list"(ticket INTEGER PRIMARY KEY, priority INTEGER, body TEXT);
+                CREATE UNIQUE INDEX "pick next" ON "work list"(priority {declared});''', 512)
+            query = 'SELECT priority,ticket FROM "work list" INDEXED BY "pick next" ORDER BY priority'
+            self.compare(query)
+            ids = [-2**63, *range(-180, 180), 2**63-1]
+            with closing(sqlite3.connect(self.file)) as db, db:
+                db.executemany('INSERT INTO "work list" VALUES(?,?,?)',
+                               [(i, None if i % 5 == 0 else -1-i, str(i)) for i in ids])
+            self.assertEqual(self.file.read_bytes()[1024], 2)  # Includes promoted priorities.
+            for order in ("ASC", "DESC"):
+                with self.subTest(declared=declared, order=order):
+                    self.compare(f"{query} {order}")
+                    self.compare(f"{query} {order} LIMIT 27 OFFSET 49")
+                    self.compare(f"{query} {order} LIMIT 0")
+                    self.compare(f"{query} {order} LIMIT 4 OFFSET 400")
+                    self.compare(f"{query} {order}," + ("ticket" if order == declared else "ticket DESC"))
+
+    def test_ordered_covering_ties(self):
+        # The physical suffix is the signed rowid, even if a declared
+        # column shadows its SQL spelling. A reverse walk flips both keys.
+        ids = [-2**63, *range(-210, 210), 2**63-1]
+        for declared in ("ASC", "DESC"):
+            self.create(f'''CREATE TABLE t(rowid TEXT, id INTEGER PRIMARY KEY, k INTEGER);
+                           CREATE INDEX ix ON t(k {declared});''', 512,
+                        [(str(i), i, (None, 7, "雪", 1.25)[i % 4]) for i in ids])
+            for order in ("ASC", "DESC"):
+                tie = "ASC" if order == declared else "DESC"
+                query = f"SELECT id,k,_rowid_ FROM t INDEXED BY ix ORDER BY k {order}"
+                self.compare(query)
+                self.compare(f"{query},oid {tie} LIMIT 150 OFFSET 15")
+                self.compare(f"SELECT id FROM t INDEXED BY ix ORDER BY k {order},id {tie}")
+                self.compare(f"SELECT k AS place FROM t INDEXED BY ix ORDER BY place {order}")
+                self.cli(f"{query},id " + ("DESC" if tie == "ASC" else "ASC"), error=True)
+            self.cli("SELECT rowid FROM t INDEXED BY ix ORDER BY k", error=True)
+
+    def test_ordered_legacy_index(self):
+        # SQLite honors DESC only in schema format 4. Create the index
+        # after switching the closed, integer-only table to format 3.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER)", rows=[(2, 4), (3, 7)])
+        image = bytearray(self.file.read_bytes())
+        image[44:48] = (3).to_bytes(4, "big")
+        self.file.write_bytes(image)
+        with closing(sqlite3.connect(self.file)) as db:
+            db.execute("CREATE INDEX ix ON t(k DESC)")
+            db.execute("CREATE INDEX regular ON t(k)")
+            self.assertEqual(db.execute("PRAGMA index_xinfo(ix)").fetchone()[3], 0)
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+        sql = "SELECT k,id FROM t INDEXED BY ix ORDER BY k DESC"
+        self.assertIn("schema format 4", self.cli(sql, error=True))
+        self.compare(sql.replace("ix", "regular"))
+        self.compare("SELECT id FROM t WHERE id IN (SELECT k FROM t INDEXED BY ix) ORDER BY id")
+
+    def test_ordered_covering_limits(self):
+        self.create('''CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, v TEXT COLLATE NOCASE);
+                       CREATE INDEX ix ON t(k);
+                       CREATE INDEX ix_text ON t(v);
+                       CREATE INDEX ix_other ON t(k COLLATE RTRIM);
+                       CREATE INDEX ix_pair ON t(k,id);
+                       CREATE INDEX ix_partial ON t(k) WHERE k>0;
+                       CREATE TABLE other(k);
+                       CREATE INDEX ix_wrong ON other(k);''', rows=[(1, 2, "z"), (2, None, "A")])
+        for idx in ("missing", "ix_other", "ix_text", "ix_pair", "ix_partial", "ix_wrong"):
+            self.cli(f"SELECT k,id FROM t INDEXED BY {idx} ORDER BY k", error=True)
+        self.cli("SELECT v FROM t INDEXED BY ix_text ORDER BY v", error=True)
+        for sql in (
+            "SELECT k,id FROM t INDEXED BY ix",
+            "SELECT v FROM t INDEXED BY ix ORDER BY k",
+            "SELECT k FROM t INDEXED BY ix WHERE id<5 ORDER BY k",
+            "SELECT k FROM t INDEXED BY ix WHERE v='A' ORDER BY k",
+            "SELECT count(*) FROM t INDEXED BY ix ORDER BY k",
+            "SELECT * FROM (SELECT k FROM t INDEXED BY ix ORDER BY k)",
+        ):
+            self.cli(sql, error=True)
+        for order in ("id", "k,v", "k,id,v", "k COLLATE NOCASE", "k NULLS LAST", "k DESC NULLS FIRST"):
+            self.cli(f"SELECT k,id FROM t INDEXED BY ix ORDER BY {order}", error=True)
+
     def test_descending_ranges(self):
         # Entries with equal keys cross leaf and interior pages. Keep the
         # signed rowid suffix ascending in a forward physical walk.

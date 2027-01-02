@@ -4338,7 +4338,7 @@ fn exists_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Sco
     // Bare equality collects every key before probing, so either physical order works.
     if !residual && slot < width && !matches!(hint, Some(Indexed::NotIndexed)) {
         if let Some((root, _)) = seek_candidate(schema, &name, &table.cols[slot].name, &hint, true) {
-            bounds.access = Access::KeyScan;
+            bounds.access = Access::KeyScan { ordered_desc: false };
             return Ok(Membership { right: root, bounds, slot: 0, width: 2, left, negate, kind, inner: None });
         }
     }
@@ -4414,7 +4414,7 @@ fn in_query(t: &mut Tokens<'_>, schema: &[Row], outer: &Table, visible: &Scope,
                 bounds.filter = Some(0);
                 bounds.test = test;
             }
-            bounds.access = Access::KeyScan;
+            bounds.access = Access::KeyScan { ordered_desc: false };
             return Ok(Some(crate::join::Membership { right: root, bounds, slot: 0, width: 2, left, negate, kind, inner: None }));
         }
     }
@@ -6046,6 +6046,25 @@ pub(crate) fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Proj
         return Ok(Plan { constants: None, transforms, membership, calculations, root, bounds, slots, real, column_names, join, sort, groups: None });
     }
 
+    // A forced full walk includes NULLs, unlike an IS NOT NULL seek.
+    // Follow Turso's coverage check before remapping the named outputs.
+    // The physical suffix is always ascending, even for a DESC index.
+    if forced && single_rowid && !nested && !filtered && !count && calculations.is_empty()
+        && let Some(key) = order
+        && key < cols.len() && cols[key].binary() && keys[0].1.nulls_last == keys[0].1.desc
+        && keys.iter().all(|(_, dir)| dir.collation == Collation::Binary)
+        && slots.iter().all(|&slot| slot == key || slot == cols.len())
+        && let Some((index, desc)) = seek_candidate(schema, &name, &cols[key].name, &hint, true) {
+        let reverse = keys[0].1.desc != desc;
+        if keys.len() == 1 || (rowid_tie && keys[1].1.desc == reverse) {
+            root = index;
+            bounds.access = Access::KeyScan { ordered_desc: desc };
+            bounds.desc = reverse;
+            for slot in &mut slots { *slot = if *slot == key { 0 } else { 1 }; }
+            real = vec![cols[key].real, false];
+        }
+    }
+
     // COUNT(*) with a rowid membership test needs only the rowid suffix.
     // Use a narrow, complete index without promising its traversal order.
     if count && !matches!(hint, Some(Indexed::NotIndexed)) {
@@ -6055,7 +6074,7 @@ pub(crate) fn bind_select(schema: &[Row], mut t: Tokens<'_>, projected: Vec<Proj
                     if col.integer && !col.alias && col.binary() {
                         if let Some((index, _)) = seek_candidate(schema, &name, &col.name, &hint, true) {
                             root = index;
-                            bounds.access = Access::KeyScan;
+                            bounds.access = Access::KeyScan { ordered_desc: false };
                             break;
                         }
                     }
