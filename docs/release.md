@@ -25,6 +25,29 @@ boundary and for [legacy descending indexes](indexes.md#older-files-with-descend
 v0.4.0 refuses those ambiguous accesses and the [Boolean alias](cli.md#reading-a-query-result)
 that could previously produce a wrong answer.
 
+### Local checks on the release source
+
+[Reader](https://github.com/RattleSQL/RattleSQL/actions/runs/53224342128)
+checked [fb1ce59](https://github.com/RattleSQL/RattleSQL/tree/v0.4.0).
+With SQLite 3.53.1 on Linux x86-64, the checked CLI and the copy from
+the local archive each passed 773 tests. The checked build matched
+21,472 joins and 26,310 window queries. Each of the 15 negative
+controls failed at its intended proof clause. Run `make verify mutation`.
+
+The [application comparison](applications.md#same-tests-two-drivers)
+reproduced 2,193 SQLAlchemy, Django and Wagtail test outcomes under
+CPython 3.12.16 and SQLite 3.40.1. SQLite supplied every answer.
+Of 9,439 SELECTs, 6,977 matched and 2,462 could not be compared.
+No completed comparison differed. Run `make application-shadow`.
+
+On the [10,000-trial backup](applications.md#ten-thousand-trials),
+the installed local wheel returned both feasible winners in both
+report modes. The full command used 185,160 and 183,932 KiB of peak
+RSS, compared with 84,456 and 86,836 KiB for `--compact`. With 128
+winners the compact command needed one parameter query. At 129 it
+needed two. Run `make long-report` on Linux with CPython 3.12.14
+and SQLite 3.53.1. The measurements exclude seeding and backup.
+
 ## Previous release · v0.3.2
 
 Check [an Optuna study](applications.md#check-your-own-settings) or
@@ -431,11 +454,11 @@ overflow columns, compact visited-page tracking and direct index inspection.
 
 ## Which build does what?
 
-| Capability | v0.1.0 | v0.2.x, v0.3.x and main readers | Separate experiments |
+| Capability | v0.1.0 | v0.2.x to v0.4.0 and main readers | Separate experiments |
 | --- | --- | --- | --- |
 | Read a closed snapshot | CLI | CLI, C, Python and Node | [Backup helper](cli.md#make-a-snapshot) uses SQLite |
 | Run a SELECT | [Released subset](https://github.com/RattleSQL/RattleSQL/blob/v0.1.0/docs/cli.md) | [36 application queries](dialect.md) across CLI, Python and Node | [358 pinned statements](dialect.md#reproduce) tested with the CLI |
-| Create a database | No | No | [Fixed schemas](../writer/README.md) on stdout |
+| Create a database | No | No | [Named queues](../writer/README.md#start-an-indexed-queue) from the source checkout |
 | Edit and roll back | No | No | [One-row edits](update.md) with SQLite recovery on disposable files |
 | Hold a read lock | No | No | [Private indexed fixture](transactions.md#holding-a-read-lock) only |
 | Recover a WAL | No | No | [Captured bytes](wal.md) only |
