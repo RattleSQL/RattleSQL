@@ -123,3 +123,49 @@ class InsertOverflow(insert.InsertCase):
         reference.write_bytes(self.sqlite_does(statement()))
         batches.complete(self.root, "commit", ["insert", statement()])
         self.readers(self.path, reference)
+
+    def test_split_both_roots_with_overflow(self):
+        # Seven-byte table rowids still need eight-byte index integers.
+        # Each tree has room for 185 slots of 22 bytes, including the
+        # empty description tag. The new job needs six distinct pages.
+        first = 2**48
+        for free, allocation in (
+            (0, (4, 5, 6, 7, 8, 9)), (3, (5, 6, 4, 7, 8, 9)),
+            (6, (5, 6, 7, 8, 9, 4)), (8, (5, 6, 7, 8, 9, 10)),
+        ):
+            with self.subTest(free=free):
+                self.path.unlink(missing_ok=True)
+                with closing(sqlite3.connect(self.path)) as db, db:
+                    db.execute(TABLE)
+                    db.executemany("INSERT INTO tasks VALUES(?,?,?)", ((first+i, BASE+i, "") for i in range(185)))
+                    db.execute('CREATE INDEX "by priority" ON tasks(priority DESC)')
+                reuse.retire(self.path, free)
+                before = self.path.read_bytes()
+                self.assertEqual(unpack_from(">B2xH", before, PAGE), (13, 185))
+                self.assertEqual(unpack_from(">B2xH", before, 2*PAGE), (10, 185))
+                sql = statement(ticket=first+185)
+                reference = self.root / "control.db"
+                reference.write_bytes(self.sqlite_does(sql))
+                label = f"together-{free}"
+                folder = update.batches_copy(self.root, label)
+                path = folder / "transfer.db"
+                args = ["insert", sql]
+                steps = batches.complete(folder, "commit", args)
+                writes = tuple(range(1, max(allocation)+1))
+                self.assertEqual(steps[6:-3], [f"write-{n}" for n in writes])
+                self.readers(path, reference)
+                after = path.read_bytes()
+                self.assertEqual(len(after), max(9, 3+free)*PAGE)
+                self.assertEqual(unpack_from(">II", after, 32), (4, 2) if free == 8 else (0, 0))
+                if free == 8:
+                    self.assertEqual(after[10*PAGE:], before[10*PAGE:])
+                left, right, low, high, start, end = allocation
+                for root, tag, a, b in ((3, 2, left, right), (2, 5, low, high)):
+                    at = (root-1)*PAGE
+                    self.assertEqual(unpack_from(">B2xH3xI", after, at), (tag, 1, b))
+                    slot, = unpack_from(">H", after, at+12)
+                    self.assertEqual(unpack_from(">I", after, at+slot), (a,))
+                self.assertEqual(unpack_from(">I", after, (start-1)*PAGE), (end,))
+                self.assertEqual(unpack_from(">I", after, (end-1)*PAGE), (0,))
+                reuse.check_cuts(self, label, args, before, after, self.scans(self.path),
+                                 self.scans(reference), writes, self.scans)
