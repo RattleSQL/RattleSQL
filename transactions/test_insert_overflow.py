@@ -77,3 +77,49 @@ class InsertOverflow(insert.InsertCase):
                         self.assertEqual(after[start+4:start+PAGE], tail[:PAGE-4])
                         tail = tail[PAGE-4:]
                     reuse.check_cuts(self, label, args, before, after, original, updated, writes, self.scans)
+
+    def test_storage_boundaries(self):
+        # Adapt Turso's payload_overflows thresholds to a 4 KiB leaf.
+        # The priority needs eight bytes. At length 4,048 the header uses
+        # five more, making this the last 4,061-byte local record.
+        for size, pages in (
+            (0, 3), (57, 3), (58, 3), (114, 3), (115, 3),  # serial type and payload varints
+            (4048, 3), (4049, 4), (4568, 4), (4569, 4),
+            (8140, 4), (8141, 5), (8185, 5), (8186, 5),
+        ):
+            with self.subTest(size=size):
+                self.path.unlink(missing_ok=True)
+                update.build(self.path, finish.SCHEMA)
+                sql = statement("z"*size)
+                expected = self.sqlite_does(sql)
+                self.assertEqual(len(expected), pages*PAGE)
+                batches.complete(self.root, "commit", ["insert", sql])
+                self.assertEqual(self.path.read_bytes(), expected)
+                self.refuse(statement("different"), "duplicate rowid")
+
+    def test_literals(self):
+        update.build(self.path, finish.SCHEMA)
+        for ticket, priority, body in ((0, 0, None), (-2**63, 1, ""), (2**63-1, -1, "'; -- ☃\n''")):
+            sql = statement(body, ticket, priority).replace("tasks VALUES", "tasks(id,priority,body) VALUES")
+            reference = self.root / "control.db"
+            reference.write_bytes(self.sqlite_does(sql))
+            batches.complete(self.root, "commit", ["insert", sql])
+            self.readers(self.path, reference)
+        self.path.unlink()
+        build_append(self.path)
+        self.refuse(statement(None), "NOT NULL")
+        self.refuse(statement(ticket=1), "duplicate rowid")
+        for value in ("42", "X'AB'", "'body' || 'extra'", "'ok'),(2,3,'other'", "'unterminated"):
+            self.refuse(f"INSERT INTO tasks VALUES(2,2,{value})")
+
+    def test_unique_priority(self):
+        update.build(self.path, f'{TABLE}; CREATE UNIQUE INDEX "by priority" ON tasks(priority);'
+                     "INSERT INTO tasks VALUES(1,1,'keep')")
+        sql = statement(priority=1)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.sqlite_does(sql)
+        self.refuse(sql, "UNIQUE")
+        reference = self.root / "control.db"
+        reference.write_bytes(self.sqlite_does(statement()))
+        batches.complete(self.root, "commit", ["insert", statement()])
+        self.readers(self.path, reference)
