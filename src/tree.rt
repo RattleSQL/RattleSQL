@@ -303,8 +303,8 @@ fn lower_bound(p: &[u8], slots: usize, cells: usize, inner: bool, target: i64) -
 // Turso integrity_check counts overflow pages on both kinds of index
 // cells and on table leaves. Follow links only, including for skipped
 // columns. An early terminator and an extra page are equally invalid.
-fn claim_payload(db: &Snapshot, seen: &mut std::collections::BTreeSet<u32>,
-                 payload: &[u8], len: usize, index: bool) -> Check<()> {
+fn claim_payload(db: &Snapshot, payload: &[u8], len: usize, index: bool,
+                 mut claim: impl FnMut(u32) -> bool) -> Check<()> {
     let bad = "cannot verify free page";
     let usable = db.header.usable;
     if len > db.header.pages * usable { return Err(bad); }
@@ -314,7 +314,7 @@ fn claim_payload(db: &Snapshot, seen: &mut std::collections::BTreeSet<u32>,
     if at + 4 > payload.len() { return Err(bad); }
     let mut n = be32(payload, at);
     while at < len {
-        if n < 2 || n as usize > db.header.pages || !seen.insert(n) { return Err(bad); }
+        if n < 2 || n as usize > db.header.pages || !claim(n) { return Err(bad); }
         n = db.link(n)?;
         at = wire::overflow_stop(at, len, usable);
     }
@@ -345,7 +345,7 @@ pub(crate) fn check_ownership(db: &Snapshot, mut seen: std::collections::BTreeSe
             }
             for i in 0..p.cells {
                 let (payload, len) = p.entry(i)?;
-                claim_payload(db, &mut seen, payload, len, true)?;
+                claim_payload(db, payload, len, true, |n| seen.insert(n))?;
             }
         } else {
             let p = TablePage::parse(bytes, n)?;
@@ -357,7 +357,7 @@ pub(crate) fn check_ownership(db: &Snapshot, mut seen: std::collections::BTreeSe
                     let mut at = 0;
                     let len = varint(cell, &mut at)? as usize;
                     varint(cell, &mut at)?;
-                    claim_payload(db, &mut seen, &cell[at..], len, false)?;
+                    claim_payload(db, &cell[at..], len, false, |n| seen.insert(n))?;
                 }
             }
         }
@@ -515,19 +515,36 @@ fn integer_id(cell: &[u8], at: &mut usize) -> Check<i64> {
     Ok(rowid as i64)
 }
 
-// Inspect even the unprojected primary key placeholder. Each local record
-// has two tags, NULL for the rowid alias and an integer for the indexed value.
-fn integer_leaf(page: &TablePage, id: i64) -> Check<(Vec<Vec<u8>>, usize, bool)> {
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Description { Absent, Text, NullableText }
+
+// Check the unprojected rowid alias and the complete physical record.
+// The two or three serial types always fit in the local prefix. The
+// description length includes bytes stored on overflow pages.
+fn integer_leaf(page: &TablePage, id: i64, description: Description)
+                -> Check<(Vec<Vec<u8>>, usize, bool)> {
     let cells = page.leaf_cells()?;
     let mut slot = cells.len();
     let mut present = false;
     for (i, cell) in cells.iter().enumerate() {
         let bad = "expected a local integer pair";
-        let mut at = 1; // payload length is 3 to 11 bytes, always a single byte
+        let mut at = 0;
+        let len = varint(cell, &mut at)? as usize;
+        if description == Description::Absent && at != 1 { return Err(bad); }
         let rowid = integer_id(cell, &mut at)?;
-        let [3, 0, tag, body @ ..] = &cell[at..] else { return Err(bad); };
-        if !matches!(*tag, 1..=6 | 8 | 9) || width(*tag as u64)? != body.len()
-            || cell[0] as usize != 3 + body.len() { return Err(bad); }
+        let payload = &cell[at..];
+        let [header, 0, tag, ..] = payload else { return Err(bad); };
+        if !matches!(*tag, 1..=6 | 8 | 9) { return Err(bad); }
+        let mut end = 3;
+        let mut size = width(*tag as u64)?;
+        if description != Description::Absent {
+            let text = varint(payload, &mut end)?;
+            if !(text >= 13 && text % 2 == 1 || text == 0 && description == Description::NullableText) {
+                return Err("expected a text description");
+            }
+            size += width(text)?;
+        }
+        if *header as usize != end || len != end + size { return Err(bad); }
         if rowid >= id && slot == cells.len() {
             slot = i;
             present = rowid == id;
@@ -540,7 +557,7 @@ fn integer_leaf(page: &TablePage, id: i64) -> Check<(Vec<Vec<u8>>, usize, bool)>
 // reaches every job. Check all leaves against their inherited (low, high]
 // intervals, retaining only the target leaf and its insertion slot.
 // SQLite can leave a bound in place after deleting the row that set it.
-pub(crate) fn integer_target(db: &Snapshot, root: u32, id: i64, max_depth: usize)
+pub(crate) fn integer_target(db: &Snapshot, root: u32, id: i64, max_depth: usize, description: Description)
                              -> Check<(u32, Vec<Vec<u8>>, usize, bool)> {
     let mut pending = vec![(root, None, None, 0usize)];
     let mut seen = std::collections::BTreeSet::new();
@@ -553,7 +570,7 @@ pub(crate) fn integer_target(db: &Snapshot, root: u32, id: i64, max_depth: usize
             if n != root && page.cells == 0 { return Err("empty table child"); }
             if level.is_some() && level != Some(depth) { return Err("unequal table depths"); }
             level = Some(depth);
-            let (cells, slot, present) = integer_leaf(&page, id)?;
+            let (cells, slot, present) = integer_leaf(&page, id, description)?;
             if let Some(bound) = low {
                 if leaf_id(&cells[0])? <= bound { return Err("invalid table divider"); }
             }
@@ -589,10 +606,22 @@ pub(crate) fn integer_target(db: &Snapshot, root: u32, id: i64, max_depth: usize
     found.ok_or("missing table leaf")
 }
 
-pub(crate) fn delete_leaf(db: &Snapshot, root: u32, id: i64)
+pub(crate) fn delete_leaf(db: &Snapshot, root: u32, id: i64, description: Description)
                           -> Check<Option<(u32, Vec<Vec<u8>>, usize)>> {
-    let (page, cells, slot, present) = integer_target(db, root, id, 1)?;
+    let (page, cells, slot, present) = integer_target(db, root, id, 1, description)?;
     Ok(if present { Some((page, cells, slot)) } else { None })
+}
+
+// Adapt Turso free_overflow_pages (MIT, see third_party/turso). Ownership
+// has excluded cycles and aliases on this locked snapshot. Collect the
+// chain in link order for a single release together with retired children.
+pub(crate) fn retired_payload(db: &Snapshot, cell: &[u8]) -> Check<Vec<u32>> {
+    let mut at = 0;
+    let len = varint(cell, &mut at)? as usize;
+    varint(cell, &mut at)?;
+    let mut pages = Vec::new();
+    claim_payload(db, &cell[at..], len, false, |n| { pages.push(n); true })?;
+    Ok(pages)
 }
 
 pub(crate) fn leaf_id(cell: &[u8]) -> Check<i64> {

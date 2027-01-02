@@ -64,6 +64,12 @@ outside RattleSQL packages.
   retains the whole chain for a local integer of the same width and repacks only unspilled rows
   on a width change. [Overflow tests](../../transactions/test_overflow_priority.py) check both sides
   of the final local byte and adapt the [inconsistent chain case](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L13457-L13486).
+* Turso's [free_overflow_pages](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L5675-L5757)
+  reads the next pointer before returning a page to the pager. On our [locked snapshot](../../src/tree.rt)
+  we collect all links before releasing the chain and any empty children together. The
+  [upstream test](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L13344-L13454)
+  checks the free count and trunk. Our [queue](../../transactions/test_delete_overflow.py)
+  separates two links with an existing trunk and checks reuse by SQLite after recovery.
 * [drop_cell](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L11265-L11286)
   frees the old bytes and shifts every later pointer left. For [DELETE](../../src/update.rt)
   we remove the same positions from ordered cells and repack the affected pages. For the last

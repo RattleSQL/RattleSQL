@@ -69,11 +69,11 @@ def _edit(operation, path, sql, expected_counter, experimental):
     except UnicodeEncodeError as exc:
         raise Refused("expected valid UTF-8") from exc
     # Only the native child opens the database. Six stops precede the writes
-    # and three follow them. An insert can change both roots, up to
-    # three leaves per tree, a surviving freelist trunk and the header.
+    # and three follow them. A DELETE can clear a long chain, with at
+    # most one write per page of the 16,384-page transaction image.
     try:
         result = subprocess.run([WRITER, "commit", operation, str(expected_counter), statement],
-                                cwd=path.parent, input=b"+" * 19, capture_output=True, timeout=30)
+                                cwd=path.parent, input=b"+" * (16384 + 9), capture_output=True, timeout=30)
     except subprocess.TimeoutExpired as exc:
         raise OutcomeUnknown("writer timed out") from exc
     except OSError as exc:

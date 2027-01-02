@@ -78,7 +78,9 @@ def reference(rows, edits):
 
 
 def execute(folder, mode, args):
-    return subprocess.run([crash.WRITER, mode, *args], cwd=folder, input=b"+" * 2048,
+    # A spilled description may return thousands of pages. Leave room
+    # for all writes, their undo and the fixed protocol checkpoints.
+    return subprocess.run([crash.WRITER, mode, *args], cwd=folder, input=b"+" * (2 * 16384 + 32),
                           timeout=10, capture_output=True)
 
 

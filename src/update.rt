@@ -877,7 +877,8 @@ impl Database {
         let plan = IndexPlan { root: index.0, descending: index.1, leaves: &leaves, keys: &keys,
                                dividers: &dividers, entry, pack };
         let found = keys.iter().find(|k| k.1 == id);
-        let (dest, mut cells, slot, present) = tree::integer_target(&self.db, root, id, 32)?;
+        let (dest, mut cells, slot, present) =
+            tree::integer_target(&self.db, root, id, 32, tree::Description::Absent)?;
         if present != found.is_some() { return Err("index disagrees with table"); }
         if verify {
             if found.map(|k| k.0) != Some(value) { return Err("the inserted row does not read back"); }
@@ -920,7 +921,7 @@ impl Database {
     // references, generated fields and constraints with side effects.
     pub fn delete(&self, query: &str, entry: Entry, pack: Pack, root_leaf: Pack,
                   verify: bool) -> Check<Option<Patch>> {
-        let bad = "DELETE requires one integer pair table and one ordinary index";
+        let bad = "DELETE requires one queue table and one ordinary index";
         let mut t = Tokens { rest: query };
         t.expect("delete")?;
         t.expect("from")?;
@@ -948,6 +949,15 @@ impl Database {
         if col.eq_ignore_ascii_case(&key) { return Err(bad); }
         if !def.eat("int") { def.expect("integer")?; }
         if def.eat("not") { def.expect("null")?; }
+        let description = if def.eat(",") {
+            let name = def.sql_name(false)?;
+            if name.eq_ignore_ascii_case(&key) || name.eq_ignore_ascii_case(&col) { return Err(bad); }
+            def.expect("text")?;
+            if def.eat("not") {
+                def.expect("null")?;
+                tree::Description::Text
+            } else { tree::Description::NullableText }
+        } else { tree::Description::Absent };
         def.expect(")")?;
         def.eat("strict");
         def.end()?;
@@ -957,7 +967,7 @@ impl Database {
         let id = integer(&mut t)?;
         t.end()?;
         let index = dependents(&self.schema, &table, &col)?.ok_or(bad)?;
-        let target = tree::delete_leaf(&self.db, root, id)?;
+        let target = tree::delete_leaf(&self.db, root, id, description)?;
         let CheckedIndex { leaves, keys, dividers, .. } = checked_index(self, root, 1, index, entry)?;
         let plan = IndexPlan { root: index.0, descending: index.1, leaves: &leaves, keys: &keys,
                                dividers: &dividers, entry, pack };
@@ -971,8 +981,7 @@ impl Database {
         // Remove by signed rowid in each ordering. Repack just the pages
         // losing or replacing a record. Only a root can become empty.
         let (page, mut cells, row) = target.ok_or("no such row")?;
-        cells.remove(row);
-        let mut retired = Vec::new();
+        let mut retired = tree::retired_payload(&self.db, &cells.remove(row))?;
         let mut changed = plan.delete(item.ok_or("index disagrees with table")?, root_leaf, &mut retired)?;
         let mut dest = page;
         let mut links = Vec::new();
