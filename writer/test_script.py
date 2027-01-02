@@ -169,7 +169,35 @@ class RankedScripts(unittest.TestCase):
             INSERT INTO "job""s" VALUES(9223372036854775807,-9223372036854775808);
             UPDATE "job""s" SET [Sort Key]=1 WHERE "key"=-9223372036854775808;''', 3, "")
 
-    def queue_image(self, script, pages, order):
+    def test_unique_queue(self):
+        # Adapt Turso unique.test to the named two-column queue.
+        # Build before or after loading. Once indexed, ties must fail.
+        schema = 'CREATE TABLE "job""s"("key" INTEGER PRIMARY KEY, [Sort Key] INTEGER NOT NULL);'
+        base = 1 << 60
+        data = 'INSERT INTO "job""s" VALUES ' + ",".join(
+            f"({base+i},{-base+i})" for i in reversed(range(372))) + ";"
+        def unique_index(order):
+            return f'CREATE UNIQUE INDEX "by""priority" ON "job""s"([Sort Key] {order});'
+
+        for order in ("ASC", "DESC"):
+            index = unique_index(order)
+            image = self.queue_image(schema + data + index, 9, order, unique=True)
+            self.assertEqual(image, subprocess.check_output([WRITER, "--sql", schema + index + data], timeout=10))
+
+        index = unique_index("ASC")
+        seed = 'INSERT INTO "job""s" VALUES(7,3),(9,3);'
+        fix = 'UPDATE "job""s" SET [Sort Key]=5 WHERE "key"=7;'
+        drop = 'DELETE FROM "job""s" WHERE "key"=9;'
+        again = 'INSERT INTO "job""s" VALUES(11,3);'
+        self.queue_image(schema + seed + fix + index + drop + again, 3, "ASC", unique=True)
+        for statements in (seed + index + fix, index + seed + drop, seed + fix + index + again + drop,
+                           seed + fix + index + 'UPDATE "job""s" SET [Sort Key]=3 WHERE "key"=7;' + drop):
+            with self.subTest(sql=statements), closing(sqlite3.connect(":memory:")) as db:
+                with self.assertRaises(sqlite3.IntegrityError):
+                    db.executescript(schema + statements)
+                self.reject(schema + statements, b"UNIQUE failed: indexed column")
+
+    def queue_image(self, script, pages, order, *, unique=False):
         scan = 'SELECT * FROM "job""s" NOT INDEXED ORDER BY "key"'
         keys = ('SELECT [Sort Key],"key" FROM "job""s" INDEXED BY "by""priority" '
                 f'WHERE [Sort Key] IS NOT NULL ORDER BY [Sort Key] {order},"key"')
@@ -184,14 +212,22 @@ class RankedScripts(unittest.TestCase):
                 with closing(sqlite3.connect(path)) as db:
                     if edited:
                         for conn in (db, oracle):
-                            conn.executescript('INSERT INTO "job""s" VALUES(-1,-1),(1,-1),(2,0);'
-                                               'DELETE FROM "job""s" WHERE "key"=1;'
-                                               'UPDATE "job""s" SET [Sort Key]=-1 WHERE "key"=2;')
+                            if unique:
+                                with self.assertRaises(sqlite3.IntegrityError):
+                                    conn.execute('INSERT INTO "job""s" VALUES(-1,8),(1,8)')
+                                conn.executescript('INSERT INTO "job""s" VALUES(-1,8),(1,9);'
+                                                   'DELETE FROM "job""s" WHERE "key"=1;'
+                                                   'UPDATE "job""s" SET [Sort Key]=9 WHERE "key"=-1;')
+                            else:
+                                conn.executescript('INSERT INTO "job""s" VALUES(-1,-1),(1,-1),(2,0);'
+                                                   'DELETE FROM "job""s" WHERE "key"=1;'
+                                                   'UPDATE "job""s" SET [Sort Key]=-1 WHERE "key"=2;')
                     self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
                     self.assertEqual(db.execute("SELECT rootpage FROM sqlite_schema ORDER BY type").fetchall(),
                                      [(3,), (2,)])
                     direction = f" {order}" if order else ""
-                    ddl = f'CREATE INDEX "by""priority" ON "job""s"("Sort Key"{direction})'
+                    kind = "UNIQUE INDEX" if unique else "INDEX"
+                    ddl = f'CREATE {kind} "by""priority" ON "job""s"("Sort Key"{direction})'
                     self.assertEqual(db.execute("SELECT sql FROM sqlite_schema WHERE type='index'").fetchone(), (ddl,))
                     for query in (scan, keys, 'PRAGMA table_info("job""s")', 'PRAGMA index_xinfo("by""priority")',
                                   'SELECT type,name,tbl_name FROM sqlite_schema ORDER BY type'):
@@ -209,7 +245,7 @@ class RankedScripts(unittest.TestCase):
         for sql in [create, script + index, script.replace("priority INTEGER", "ID INTEGER"),
                     script.replace("queue", "tasks"), script.replace("queue", "SQLITE_private"),
                     script.replace("priority", "\ufeffpriority"),
-                    script.replace("ON tasks(priority)", "ON tasks(id)"), create + "CREATE UNIQUE INDEX queue ON tasks(priority)",
+                    script.replace("ON tasks(priority)", "ON tasks(id)"),
                     script.replace("priority INTEGER", "priority INTEGER NOT NULL CHECK(priority >= 0)"),
                     script + "INSERT INTO tasks VALUES(1,NULL)", script + "INSERT INTO tasks VALUES(1,2,'extra')",
                     script + "INSERT INTO tasks(priority,id) VALUES(1,2)", script + "UPDATE tasks SET value='x' WHERE id=1",

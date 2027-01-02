@@ -70,8 +70,10 @@ WHERE priority IS NOT NULL ORDER BY priority DESC,id;
 
 Use signed 64-bit integers in both columns. You can omit `NOT NULL` from
 the declaration. The script still requires integer priorities and one
-ordinary index. Use `ASC` or omit the direction for lowest priority first.
-The script can also change a priority or delete a job by ID.
+index. Use `ASC` or omit the direction for lowest priority first.
+Use `CREATE UNIQUE INDEX` to reserve one job per priority. The two 3s
+above will then fail. Change one before creating the index or the script
+emits no image. Updating or deleting a job releases its old priority.
 
 With full-width integers in the [queue test](test_script.py), job 178
 needs a second table leaf and job 186 needs a second index leaf. SQLite

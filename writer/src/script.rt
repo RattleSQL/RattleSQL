@@ -193,7 +193,7 @@ fn ranked(t: &mut Tokens<'_>, table: String, key: String, rank: String) -> Check
     while t.eat(";") && !t.rest.trim().is_empty() {
         if t.eat("create") {
             if !items.schema.index.is_empty() { return Err("index already exists"); }
-            items.schema.unique = items.schema.value.is_some() && t.eat("unique");
+            items.schema.unique = t.eat("unique");
             t.expect("index")?;
             items.schema.index = identifier(t)?;
             t.expect("on")?;
