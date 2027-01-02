@@ -497,10 +497,10 @@ test_descending_group_bounds for [#1](https://github.com/RattleSQL/RattleSQL/iss
   Keep the first 52 queries and 269 rows. [Range counts](https://rattlesql.dev/coverage.html#title-range) use 2 pages.
   Run make turso-compare with the checked CLI, Python, installed Node and pyturso 0.8.4 on disposable copies.
   On the first 358 reads, RattleSQL matches 355 in order and 3 reordered. Turso matches 357 and refuses 1.
-- [Release comparison](release.md#comparing-releases) runs seven CLIs on three applications.
-  v0.1.0 matches 4/36. v0.2.0 through v0.3.2 match 36/36. Run `make release-compare` for SDK installation,
-  typed queries, page visits and peak RSS on the catalogue and one million events. The [v0.3.2 counters](../tools/v0.3.2-work.json)
-  match v0.2.1 through v0.3.0. The unassigned issue query decodes 133 records, down from 134 in v0.2.0.
+- [Release comparison](release.md#comparing-releases) runs eight CLIs on three applications.
+  v0.1.0 matches 4/36. v0.2.0 through v0.4.0 match 36/36. Run `make release-compare` for SDK installation,
+  typed queries, page visits and peak RSS on the catalogue and one million events. The [v0.4.0 counters](../tools/v0.4.0-work.json)
+  match v0.2.1 through v0.3.2. The unassigned issue query decodes 133 records, down from 134 in v0.2.0.
 - [SDK upgrades](../bindings/README.md#upgrading-the-preview) test the public dev1 and local dev2 drivers
   on 16 Chinook reads across [71 snapshots](../bindings/README.md#two-readers-one-commit). Run make preview-upgrade.
 - Every release since v0.2.0 includes a separate SDK preview. Python is on [PyPI](https://pypi.org/project/RattleSQL/) since

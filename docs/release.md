@@ -360,30 +360,30 @@ matched the SHA-256 digests from the two builds.
 
 ## Comparing releases
 
-The seven Linux releases ran the same SQL on the same snapshots.
+The eight Linux releases ran the same SQL on the same snapshots.
 **Every release since v0.2.0 matched SQLite on all 36 requests.** v0.1.0
 matched four lookups and refused the other 32 before returning any rows.
 
-| Application | v0.1.0 | v0.2.0 | v0.2.1 | v0.2.2 | v0.3.0 | v0.3.1 | v0.3.2 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| [Chinook](../site/catalogue.json) | 3/16 | 16/16 | 16/16 | 16/16 | 16/16 | 16/16 | 16/16 |
-| [Issue tracker](../site/workloads.json) | 1/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 |
-| [Airport directory](../site/workloads.json) | 0/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 |
+| Application | v0.1.0 | v0.2.0 | v0.2.1 | v0.2.2 | v0.3.0 | v0.3.1 | v0.3.2 | v0.4.0 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Chinook](../site/catalogue.json) | 3/16 | 16/16 | 16/16 | 16/16 | 16/16 | 16/16 | 16/16 | 16/16 |
+| [Issue tracker](../site/workloads.json) | 1/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 |
+| [Airport directory](../site/workloads.json) | 0/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 |
 
 These are application examples. For a wider SQL sample, see the
 [358 Turso queries](dialect.md#reproduce).
 
 Run `make release-compare` on Linux x86-64 with AVX2, glibc 2.34+, a C compiler,
 pkg-config, Python with pip and venv, Node.js and npm. The test verifies the
-thirteen archive digests and installs all six SDKs offline. The v0.1.0 CLI predates
-parameters, so all seven CLIs get SQL literals. SQLite gets the original bound
+fifteen archive digests and installs all seven SDKs offline. The v0.1.0 CLI predates
+parameters, so all eight CLIs get SQL literals. SQLite gets the original bound
 request. A mismatch in value, type or order fails the test. A second pass uses
 parameters through the CLI, Python and Node.js for each SDK release. Both
 drivers also check column names and run from paths and byte images.
 The records for [v0.2.0](../tools/v0.2.0-work.json), [v0.2.1](../tools/v0.2.1-work.json),
-[v0.2.2](../tools/v0.2.2-work.json), [v0.3.0](../tools/v0.3.0-work.json), [v0.3.1](../tools/v0.3.1-work.json)
-and [v0.3.2](../tools/v0.3.2-work.json)
-preserve rows, page visits and records decoded per request. Every counter matched from v0.2.1 through v0.3.2.
+[v0.2.2](../tools/v0.2.2-work.json), [v0.3.0](../tools/v0.3.0-work.json), [v0.3.1](../tools/v0.3.1-work.json),
+[v0.3.2](../tools/v0.3.2-work.json) and [v0.4.0](../tools/v0.4.0-work.json)
+preserve rows, page visits and records decoded per request. Every counter matched from v0.2.1 through v0.4.0.
 The 16 Chinook requests visited 192 pages in total, the issue tracker 62
 and the airport directory 17,895. Repeated visits count each time.
 The [live results](https://rattlesql.dev/coverage.html) track the current reader.
@@ -392,18 +392,18 @@ The [live results](https://rattlesql.dev/coverage.html) track the current reader
 
 The [Linux probe](../tools/peak.c) takes the median of three fresh CLI
 processes per query. Peak resident memory includes the executable.
-Page visits exclude the schema. All seven releases visited the same number of table pages
+Page visits exclude the schema. All eight releases visited the same number of table pages
 on each query. Peak memory varies from process to process, even for the same binary.
 
-| Query | Page visits | v0.1.0 peak KiB | v0.2.0 peak KiB | v0.2.1 peak KiB | v0.2.2 peak KiB | v0.3.0 peak KiB | v0.3.1 peak KiB | v0.3.2 peak KiB |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Chinook track 1 | 2 | 312 | 1,604 | 2,268 | 2,200 | 3,044 | 3,044 | 2,272 |
-| Event 999,999 | 5 | 184 | 1,636 | 2,088 | 2,204 | 2,940 | 3,024 | 2,272 |
-| Count all events | 204,076 | 2,060 | 1,452 | 2,152 | 2,144 | 2,148 | 2,148 | 2,144 |
+| Query | Page visits | v0.1.0 peak KiB | v0.2.0 peak KiB | v0.2.1 peak KiB | v0.2.2 peak KiB | v0.3.0 peak KiB | v0.3.1 peak KiB | v0.3.2 peak KiB | v0.4.0 peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chinook track 1 | 2 | 308 | 1,600 | 2,280 | 2,144 | 2,276 | 2,148 | 2,272 | 2,220 |
+| Event 999,999 | 5 | 160 | 1,600 | 2,280 | 2,144 | 2,148 | 2,212 | 2,272 | 2,220 |
+| Count all events | 204,076 | 2,184 | 1,772 | 2,280 | 3,012 | 3,020 | 3,008 | 2,272 | 2,156 |
 
 This run of `make release-compare` used SQLite 3.53.1, Linux 6.18.64 and an
-Intel Xeon Platinum 8370C. The [event table](../tools/footprint.py) has one
-million rows on 512-byte pages. All seven CLIs counted cells without decoding
+AMD EPYC 9V74. The [event table](../tools/footprint.py) has one
+million rows on 512-byte pages. All eight CLIs counted cells without decoding
 records. Memory depends on the host and which executable pages become resident.
 
 The [earlier run](https://github.com/RattleSQL/RattleSQL/blob/v0.2.1/docs/release.md#page-visits-and-memory)
