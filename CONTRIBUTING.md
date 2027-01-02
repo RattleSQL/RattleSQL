@@ -261,7 +261,7 @@ affected workflow on the original event. Check both registries after publication
 **Rehearsal.** This manual dispatch can only verify. It never requests a publishing token.
 
 ```sh
-gh workflow run distribute.yml --ref main -f version=v0.3.2
+gh workflow run distribute.yml --ref main -f version=v0.4.0
 ```
 
 Check all three runs in [Actions](https://github.com/RattleSQL/RattleSQL/actions). Both verify jobs

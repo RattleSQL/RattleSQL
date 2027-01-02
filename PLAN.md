@@ -38,7 +38,7 @@ refusal. Run `make crash-test crash-verify` and record the client commands in [c
 as a refusal until a workload needs a deeper index. Rerun `make crash-test power-test fault-test update-preview`
 when widening writes. Preserve [the commit order proof](docs/transactions.md#any-commit-any-power-cut).
 
-**Shipping writes.** The [v0.3.2](docs/release.md) CLI and SDK are read-only. Keep the writer out of
+**Shipping writes.** The [v0.4.0](docs/release.md) CLI and SDK are read-only. Keep the writer out of
 the Python wheel. Use the separate [preview](docs/update.md) on disposable files and leave recovery to
 SQLite. Only canonical items batches support receipt replay. Repeat `make application-shadow` and follow the
 [staging guide](CONTRIBUTING.md#stage-a-linux-release) before release. The owner publishes the stable GitHub release.
@@ -56,6 +56,7 @@ Passing a finite query set measures that workload alone. Track silent mismatches
 - v0.4. Create user-defined tables and maintain multi-page indexes across INSERT, UPDATE and DELETE.
   Exercise splits, merges, free pages, constraints and overflow. After each batch, reopen, check integrity
   and edit in SQLite. Reopen in RattleSQL and compare table scans and indexed reads with SQLite.
+  [v0.4.0](docs/release.md#checks-for-v040) covers this for the disposable queue with one priority index.
 - v0.5. Commit or roll back single-writer transactions from Python and Node. Kill the writer at each sync,
   inject I/O failures and check that either complete state survives. Require exclusive ownership and recovery.
 - v0.6. Test concurrent readers, lock contention and live WAL interoperability with SQLite in both roles.
