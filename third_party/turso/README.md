@@ -82,7 +82,9 @@ outside RattleSQL packages.
   keys already validated against the table, including promoted entries. It needs no VM or cursor
   and refuses NULL keys. [Tests](../../transactions/test_index_unique.py) adapt
   [unique-2.3 and unique-2.4](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/upstream/unique.test#L99-L109)
-  to a two-level queue and check recovery when a valid change splits the root.
+  to a two-level queue and check recovery when a valid change splits the root. For the
+  [column constraint](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/upstream/unique.test#L32-L78)
+  use two integer fields and verify the autoindex after every edit.
 * [Interior deletion](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L7484-L7541)
   takes the last logical entry of the left child to replace a key in the parent.
   [RattleSQL](../../src/update.rt) keeps the child link and removes the donor once. When moving

@@ -61,6 +61,52 @@ impl EditIndex {
     }
 }
 
+// A NULL sqlite_schema.sql does not identify the indexed columns. Resolve
+// it only from an exact queue declaration with one possible autoindex.
+fn queue_pair(def: &mut Tokens<'_>, table: &str) -> Check<(String, String, bool)> {
+    let bad = "expected an integer queue declaration";
+    def.expect("create")?;
+    def.expect("table")?;
+    if !def.sql_name(false)?.eq_ignore_ascii_case(table) { return Err(bad); }
+    def.expect("(")?;
+    let key = def.sql_name(false)?;
+    def.expect("integer")?;
+    def.expect("primary")?;
+    def.expect("key")?;
+    def.eat("asc");
+    def.expect(",")?;
+    let col = def.sql_name(false)?;
+    if col.eq_ignore_ascii_case(&key) { return Err(bad); }
+    if !def.eat("int") { def.expect("integer")?; }
+    let mut unique = def.eat("unique");
+    if def.eat("not") { def.expect("null")?; }
+    if !unique { unique = def.eat("unique"); }
+    if !unique {
+        let saved = def.rest;
+        if def.eat(",") && def.eat("unique") {
+            def.expect("(")?;
+            if !def.sql_name(false)?.eq_ignore_ascii_case(&col) { return Err(bad); }
+            def.expect(")")?;
+            unique = true;
+        } else {
+            def.rest = saved;
+        }
+    }
+    Ok((key, col, unique))
+}
+
+fn autoindex(rows: &[crate::Row], table: &str, name: &str, column: &str) -> Check<()> {
+    let bad = "unsupported UNIQUE or PRIMARY KEY index";
+    if name != format!("sqlite_autoindex_{}_1", table) { return Err(bad); }
+    let (_, ddl) = find_table(rows, table)?;
+    let mut def = Tokens { rest: ddl };
+    let (_, col, unique) = queue_pair(&mut def, table).map_err(|_| bad)?;
+    if !unique || !col.eq_ignore_ascii_case(column) { return Err(bad); }
+    def.expect(")")?;
+    def.eat("strict");
+    def.end()
+}
+
 // Anything else that depends on the column would also have to change. Compare
 // spellings and refuse too much rather than miss a use inside an expression.
 fn dependents(rows: &[crate::Row], table: &str, column: &str) -> Check<Option<EditIndex>> {
@@ -74,15 +120,24 @@ fn dependents(rows: &[crate::Row], table: &str, column: &str) -> Check<Option<Ed
         if !owner.eq_ignore_ascii_case(table) { continue; }
         if kind == "trigger" { return Err("the table has a trigger"); }
         if kind == "index" {
-            let Value::Text(ddl) = sql else { return Err("the table has a UNIQUE or PRIMARY KEY index"); };
-            if !ddl.to_ascii_lowercase().contains(&wanted) { continue; }
             let reason = "an index uses this column";
             let (Value::Text(name), Value::Integer(root)) = (name, root) else { return Err(reason); };
-            let key = schema::index(ddl).map_err(|_| reason)?;
-            if index.is_some() || !key.column.eq_ignore_ascii_case(column)
-                || !key.name.eq_ignore_ascii_case(name) || !key.table.eq_ignore_ascii_case(table)
-                || *root < 2 || *root > 4294967295 { return Err(reason); }
-            index = Some(EditIndex { page: *root as u32, descending: key.descending, unique: key.unique });
+            let (descending, unique) = match sql {
+                Value::Text(ddl) => {
+                    if !ddl.to_ascii_lowercase().contains(&wanted) { continue; }
+                    let key = schema::index(ddl).map_err(|_| reason)?;
+                    if !key.column.eq_ignore_ascii_case(column) || !key.name.eq_ignore_ascii_case(name)
+                        || !key.table.eq_ignore_ascii_case(table) { return Err(reason); }
+                    (key.descending, key.unique)
+                }
+                Value::Null => {
+                    autoindex(rows, owner, name, column)?;
+                    (false, true)
+                }
+                _ => return Err(reason),
+            };
+            if index.is_some() || *root < 2 || *root > 4294967295 { return Err(reason); }
+            index = Some(EditIndex { page: *root as u32, descending, unique });
         }
     }
     Ok(index)
@@ -956,20 +1011,7 @@ impl Database {
             }
         }
         let mut def = Tokens { rest: ddl };
-        def.expect("create")?;
-        def.expect("table")?;
-        if !def.sql_name(false)?.eq_ignore_ascii_case(&table) { return Err(bad); }
-        def.expect("(")?;
-        let key = def.sql_name(false)?;
-        def.expect("integer")?;
-        def.expect("primary")?;
-        def.expect("key")?;
-        def.eat("asc");
-        def.expect(",")?;
-        let col = def.sql_name(false)?;
-        if col.eq_ignore_ascii_case(&key) { return Err(bad); }
-        if !def.eat("int") { def.expect("integer")?; }
-        if def.eat("not") { def.expect("null")?; }
+        let (key, col, _) = queue_pair(&mut def, &table)?;
         let description = if def.eat(",") {
             let name = def.sql_name(false)?;
             if name.eq_ignore_ascii_case(&key) || name.eq_ignore_ascii_case(&col) { return Err(bad); }

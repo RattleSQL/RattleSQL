@@ -1,10 +1,13 @@
 """An integer UNIQUE key can move or be reused, but cannot belong to two jobs."""
 from contextlib import closing
+import json
 import sqlite3
 from struct import unpack_from
+import subprocess
 import unittest
 
 import batches
+import crash
 import test_index_delete as delete
 import test_index_insert as insert
 import test_index_reuse as reuse
@@ -27,7 +30,7 @@ class UniqueIndex(delete.DeleteCase):
                 db.execute(sql)
             db.rollback()
         self.assertEqual(self.path.read_bytes(), before)
-        self.refuse(sql, "UNIQUE", operation=sql.split()[0].lower())
+        self.refuse(sql, "UNIQUE constraint failed", operation=sql.split()[0].lower())
 
     def test_split_and_reuse(self):
         for direction in ("ASC", "DESC"):
@@ -73,6 +76,49 @@ class UniqueIndex(delete.DeleteCase):
                         db.execute("UPDATE tasks SET priority=0 WHERE id=1")
                 self.readers(self.path, self.scans(reference))
                 self.duplicate(insert.statement(2, 0))
+
+    def test_autoindex(self):
+        # Adapt unique-1.1b through unique-1.9: a second job may not copy
+        # the first priority, even though its own rowid is available.
+        for declaration in ("UNIQUE", "NOT NULL UNIQUE", "UNIQUE NOT NULL", ", UNIQUE([priority])"):
+            with self.subTest(declaration=declaration):
+                self.path.unlink(missing_ok=True)
+                update.build(self.path, f"""CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INT {declaration});
+                    INSERT INTO tasks VALUES(1,2);""")
+                self.refuse(insert.statement(1, 3), "duplicate rowid", operation="insert")
+                self.duplicate(insert.statement(3, 2))
+                control = self.root / "control.db"
+                control.write_bytes(self.path.read_bytes())
+                for edit in (insert.statement(3, 4), "UPDATE TASKS SET priority=-128 WHERE id=3",
+                             "DELETE FROM tasks WHERE id=1", insert.statement(4, 2)):
+                    with closing(sqlite3.connect(control)) as db, db:
+                        self.assertEqual(db.execute(edit).rowcount, 1)
+                        expected = db.execute("SELECT priority,id FROM tasks NOT INDEXED ORDER BY priority").fetchall()
+                    batches.complete(self.root, "commit", [edit.split()[0].lower(), edit])
+                    self.assertEqual(update.typed(self.path, ("tasks",)), update.typed(control, ("tasks",)))
+                    name = "sqlite_autoindex_tasks_1"
+                    output = subprocess.check_output([crash.READER, self.path, "--index", name], timeout=10)
+                    self.assertEqual([tuple(json.loads(line)) for line in output.splitlines()], expected)
+                self.duplicate("UPDATE tasks SET priority=2 WHERE id=3")
+
+    def test_other_autoindexes(self):
+        for definition in ("UNIQUE ON CONFLICT REPLACE", "UNIQUE ON CONFLICT IGNORE", "COLLATE NOCASE UNIQUE",
+                           ", UNIQUE(id)", ", UNIQUE(priority,id)", ", UNIQUE(priority DESC)"):
+            with self.subTest(definition=definition):
+                self.path.unlink(missing_ok=True)
+                update.build(self.path, f"""CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INT {definition});
+                    INSERT INTO tasks VALUES(1,2);""")
+                for sql in (insert.statement(3, 4), "UPDATE tasks SET priority=5 WHERE id=1",
+                            "DELETE FROM tasks WHERE id=1"):
+                    self.refuse(sql, operation=sql.split()[0].lower())
+
+    def test_non_integer(self):
+        # SQLite accepts multiple NULLs. This writer only validates integer keys.
+        update.build(self.path, f"""{insert.TABLE};
+            CREATE UNIQUE INDEX ix ON tasks(priority);
+            INSERT INTO tasks VALUES(1,2),(2,NULL),(3,NULL);""")
+        self.refuse("UPDATE tasks SET priority=5 WHERE id=1", "non-integer", operation="update")
+        self.refuse(insert.statement(4, 4), "non-integer", operation="insert")
 
     def test_corrupt_duplicate(self):
         # The index can match every (priority, rowid) pair while violating
