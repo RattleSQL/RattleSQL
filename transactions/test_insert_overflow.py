@@ -169,3 +169,59 @@ class InsertOverflow(insert.InsertCase):
                 self.assertEqual(unpack_from(">I", after, (end-1)*PAGE), (0,))
                 reuse.check_cuts(self, label, args, before, after, self.scans(self.path),
                                  self.scans(reference), writes, self.scans)
+
+    def test_split_between_long_jobs(self):
+        # Neither neighbor has room for the local prefix. The right
+        # job moves to a new leaf but must still reach its own page 5.
+        update.build(self.path, finish.SCHEMA)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.executemany("INSERT INTO tasks VALUES(?,1,?)", [(1, "a"*7400), (3, "b"*7400)])
+        before = self.path.read_bytes()
+        sql = statement(ticket=2, priority=1)
+        reference = self.root / "control.db"
+        reference.write_bytes(self.sqlite_does(sql))
+        steps = batches.complete(self.root, "commit", ["insert", sql])
+        self.assertEqual(steps[6:-3], [f"write-{n}" for n in (1, 2, 3, 7, 8, 9, 10)])
+        self.readers(self.path, reference)
+        after = self.path.read_bytes()
+        self.assertEqual(after[3*PAGE:6*PAGE], before[3*PAGE:6*PAGE])
+        for page, link in ((6, 4), (7, 9), (8, 5)):
+            self.assertEqual(unpack_from(">I", after, page*PAGE-4), (link,))
+        for path in (self.path, reference):
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("UPDATE tasks SET body='done' WHERE id=2")
+        self.readers(self.path, reference)
+
+    def test_recycled_suffix(self):
+        # Turso's stale payload regression. Only 3,573 bytes of the last
+        # free leaf will hold text. Clear the previous occupant's suffix.
+        build_reuse(self.path)
+        old = bytearray(self.path.read_bytes())
+        old[4*PAGE:5*PAGE] = b"\xab"*PAGE
+        self.path.write_bytes(old)
+        sql = statement("z"*8141)
+        reference = self.root / "control.db"
+        reference.write_bytes(self.sqlite_does(sql))
+        batches.complete(self.root, "rollback", ["insert", sql])
+        self.assertEqual(self.path.read_bytes(), old)
+        batches.complete(self.root, "commit", ["insert", sql])
+        self.readers(self.path, reference)
+        leaf = self.path.read_bytes()[4*PAGE:5*PAGE]
+        self.assertEqual(leaf, bytes(4) + b"z"*3573 + bytes(519))
+
+    def test_wrong_tail(self):
+        # A valid UTF-8 substitution survives both integrity_check and
+        # a covering scan. Recovery checks must read the description.
+        sql = build_append(self.path)
+        batches.complete(self.root, "commit", ["insert", sql])
+        copy = self.root / "detached.db"
+        image = self.path.read_bytes()
+        self.assertEqual(image[-4:], "🧰".encode())
+        copy.write_bytes(image[:-4] + "🧱".encode())
+        with closing(sqlite3.connect(self.path)) as db:
+            expected_keys, expected_rows = contents(db, "NOT INDEXED")
+        with closing(sqlite3.connect(copy)) as db:
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+            keys, rows = contents(db, 'INDEXED BY "by priority"')
+        self.assertEqual(keys, expected_keys)
+        self.assertNotEqual(rows, expected_rows)
