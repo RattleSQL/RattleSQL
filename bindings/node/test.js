@@ -62,6 +62,12 @@ for (const [read, stream, input] of [[query, visit, path], [queryImage, visitIma
   assert.deepEqual(read(input, 'SELECT id FROM t WHERE id=?', [maximum]).rows, [[maximum]]);
   assert.deepEqual(read(input, 'SELECT n,id FROM t INDEXED BY ix WHERE n BETWEEN ? AND ? ORDER BY n',
                         [-99, maximum]).rows, [[-99n, 42n], [200n, maximum]]);
+  const ordered = 'SELECT n,id FROM t INDEXED BY ix ORDER BY n';
+  const allKeys = [[null, minimum], [-99n, 42n], [200n, maximum]];
+  assert.deepEqual(read(input, ordered).rows, allKeys);
+  const backward = [];
+  assert.equal(stream(input, ordered + ' DESC', row => { backward.push(row); return true; }), true);
+  assert.deepEqual(backward, allKeys.slice().reverse());
   assert.deepEqual(read(input, sql + ' LIMIT 0'), { columns, rows: [] });
   const seen = [];
   assert.equal(stream(input, sql, row => { seen.push(row); return false; }), false);

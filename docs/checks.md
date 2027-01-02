@@ -54,7 +54,7 @@ Test new syntax beyond those cases with small fixtures. Retain the [91 corpus ch
   Keep test_wrong_tail, test_four_leaf_window and the 36 KiB handoff in `make queue-cycle`.
   Compare [six M54 refusals](transactions.md#six-queue-edits-since-m54) with `compare_updates.py --queue-growth`.
 - [All jobs in priority order](indexes.md#all-jobs-in-priority-order) includes 240 jobs with NULL priorities.
-  Run `make test bindings-test queue-cycle` for legacy DESC refusals, visit counts and 1,080 mixed edits.
+  Run `make test bindings-test bindings-node queue-cycle` for legacy DESC, signed IDs and 1,080 mixed edits.
 - [Nine edits across releases](transactions.md#nine-queue-edits) compare v0.3.2 with main and SQLite.
   Run `transactions/compare_updates.py --queue-edits` on the same inputs as the sector model.
 - [Six edits](transactions.md#six-edits-with-free-pages-or-empty-leaves) compare checked writers with
