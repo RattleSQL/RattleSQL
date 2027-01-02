@@ -280,6 +280,8 @@ a different call trips or execution proceeds past the fault.
 | Undo the wider integer and return two pages | 11 | 11 | 7 | 0 |
 | Move a priority beside a spilled field | 17 | 17 | 12 | 1 |
 | Undo that move | 10 | 10 | 6 | 0 |
+| DELETE a job with two overflow pages | 19 | 19 | 14 | 1 |
+| Restore the description and the free trunk | 12 | 12 | 8 | 0 |
 | DELETE a table maximum | 16 | 16 | 11 | 1 |
 | Restore the maximum | 9 | 9 | 5 | 0 |
 | DELETE a tied divider or prune a table child (each) | 17 | 17 | 12 | 1 |
@@ -322,7 +324,7 @@ of 36 with a free leaf. Growing both trees restored 36 of 38 with
 and without free pages.
 Removing the middle job, deleting the last job and refilling the queue
 each restored 26 of 28. Only EIO and ENOSPC on the final directory sync
-left the new bytes. All 772 interruptions during explicit undo of these
+left the new bytes. All 792 interruptions during explicit undo of these
 edits recovered the old file, including its length when truncation failed. Each published journal
 had the expected old pages and original length. In-memory replay
 before recovery also restored the original file.
@@ -408,6 +410,7 @@ Counts include rollback. The same disk image can occur at several boundaries.
 | [UPDATE widening a priority](#changing-the-size-of-a-priority) | 23 | 184 | 91 |
 | UPDATE widening with two free pages | 24 | 272 | 163 |
 | UPDATE beside an overflow chain | 22 | 144 | 83 |
+| [DELETE a job with two overflow pages](#finishing-a-long-job) | 26 | 528 | 323 |
 | [DELETE a table maximum](#draining-a-multi-page-queue) | 20 | 80 | 43 |
 | DELETE a tied divider | 22 | 144 | 83 |
 | DELETE collapsing the index | 24 | 272 | 163 |
@@ -422,12 +425,12 @@ Counts include rollback. The same disk image can occur at several boundaries.
 | [DELETE the last job](#draining-and-refilling-a-queue) | 20 | 80 | 43 |
 | [INSERT into the empty queue](#draining-and-refilling-a-queue) | 20 | 80 | 43 |
 
-For each of these 40 edits, SQLite kept the commit in two cases and restored the
+For each of these 41 edits, SQLite kept the commit in two cases and restored the
 original bytes in every other case. We checked both scans, integrity and
 file length each time. With a published journal, RattleSQL independently
-replayed the bytes in memory. All 17,088 replays matched the original,
+replayed the bytes in memory. All 17,348 replays matched the original,
 including the unused bytes at the end of each old freelist page. Of
-those replays, 10,140 came from the INSERTs and 2,576 from the DELETEs.
+those replays, 10,140 came from the INSERTs and 2,836 from the DELETEs.
 The nine-write INSERT alone contributed 2,052.
 
 In the negative control, deleting the journal without first syncing the
@@ -954,6 +957,31 @@ before changing the local field. Only same-width integers qualify on
 these rows. Across both index directions we checked 26 commit and 18
 rollback stops. Run `make crash-test bindings-test`.
 
+### Finishing a long job
+
+When a worker finishes the job with the 9,007-byte description, who can
+reuse its two overflow pages? Run `make queue-cycle`. In this version
+SQLite drops the labels table first. Its former root, page 4, is now
+a free trunk between pages 3 and 5. The previous writer refused DELETE
+on a three-column queue. On main the worker removes the job, returns
+both pages to that trunk and leaves the other 299 jobs intact. SQLite
+adds a replacement with the description reversed. RattleSQL removes it
+again. The file stays at 40 KiB.
+
+[Recovery tests](../transactions/test_delete_overflow.py) check both
+index directions at 30 commit and 22 undo stops. After recovery SQLite
+can use the pages again. A zero-filled final page can join the freelist
+without a redundant write. The [Python tests](../bindings/test_experimental_update.py)
+also return 1,018 pages across two trunks and let SQLite reuse them all.
+Run `make crash-test bindings-test`. A [full-size journal](#replay-a-captured-journal)
+can be larger than the database.
+
+Use one table with an INTEGER PRIMARY KEY, an indexed INT or INTEGER
+priority and a final TEXT column. Both data columns may declare NOT NULL.
+Every priority must be an integer. The writer checks the entire chain,
+including its last link, before recycling any page. It refuses other
+tables because their foreign keys could depend on this job.
+
 ### Nine queue edits
 
 On the same nine inputs, the v0.3.2 Linux preview refused four INSERTs,
@@ -1299,7 +1327,7 @@ only when both roots are leaves.
 A three-row queue contains priorities 3, 3 and 7 for jobs 1, 2 and 3.
 `DELETE FROM tasks WHERE id=2` must remove exactly the second job, including
 the right member of the tie. On main, the [preview](update.md#finish-a-job-on-main)
-accepts a single two-column table and a single ordinary index. Here both
+uses a two-column table and a single ordinary index. Here both
 roots are leaves. The planner checks ownership and every (priority, id)
 pair. It removes the row and
 index entry by signed rowid, packs both pages and checks the rebuilt

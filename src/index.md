@@ -15,9 +15,9 @@
   Repack a resized priority through the same integer encoder as the index. An overflowing row
   permits only a local, same-width integer overwrite after checking the chain in test_overflow_priority.py.
   For DELETE require exactly one table and its ordinary index. An incoming foreign key in another
-  table may impose additional work. Check physical integer pairs and both sides of every rowid
-  bound on INSERT and DELETE. A scan alone misses a bad point seek. See test_table_root.py.
-  Release both trees' retired pages together. Test a full trunk and a refill in test_delete_merge.py.
+  table may impose additional work. Check the physical row, including the rowid placeholder and
+  optional description, and both sides of every rowid bound. A scan alone misses a bad point seek.
+  Release both trees' retired pages and the complete description chain together. See test_delete_overflow.py.
   Before freeing or taking a page, count every free and live page exactly once. Follow overflow even on
   index dividers and skipped columns through the final zero. Test aliases in test_index_ownership.py.
 - Keep bound text and BLOB bytes owned by the statement. Compare only within a storage class under

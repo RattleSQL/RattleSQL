@@ -86,8 +86,9 @@ only on the disposable fixture. Use one table with an INTEGER PRIMARY KEY
 and an indexed integer priority, and no other schema objects beyond that
 one ordinary index. Keep auto-vacuum off. In v0.3.2 each tree must fit
 on one page. On main, a [multi-page queue](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#draining-a-multi-page-queue)
-can also give pages back as jobs finish. Deleting the last row keeps both roots available for the next
-INSERT. A missing key is refused, even on retry. Quote identifiers
+can also give pages back as jobs finish. A final TEXT column can hold
+a [long description](transactions.md#finishing-a-long-job). Deleting the job
+returns its overflow pages for reuse. An empty queue keeps both roots. A missing key is refused, even on retry. Quote identifiers
 such as `"NULL"`. An unquoted SQL constant in the predicate is refused
 even if the table has a column by that name. See the
 [recovery checks and lost replies](https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/transactions.md#draining-and-refilling-a-queue).
