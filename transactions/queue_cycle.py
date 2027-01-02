@@ -10,7 +10,7 @@ from crash import require
 import experimental
 import test_delete_overflow
 import test_overflow_priority as long_job
-from update_demo import check, counter, queue_scripts
+from update_demo import check, counter, queue_schema, queue_scripts
 
 BASE, MAX = 1 << 49, (1 << 63) - 1
 INSERT = 'INSERT INTO "work list" VALUES(?,?)'
@@ -65,22 +65,24 @@ class Run:
         require(count == jobs and actual == (pages, free) and len(data) == 4096*pages,
                 (count, actual, jobs, pages, free))
         roots = [unpack_from(">B2xH", data, n*4096) for n in (1, 2)]
-        expected = [(5, children-1), (2, children-1)] if children else [(13, 0), (10, 0)]
+        expected = [(5, children-1), (2, children-1)] if children else [(13, jobs), (10, jobs)]
         require(roots == expected, (roots, expected))
         print(f"{jobs} jobs · {pages} pages · {free} free")
 
-    def refuse(self, ticket, priority, code, reason):
+    def refuse(self, ticket, priority, code, reason, *, update=False):
+        edit, sql, args = ((experimental.update, UPDATE, (priority, ticket)) if update
+                           else (experimental.insert, INSERT, (ticket, priority)))
         before = self.path.read_bytes()
         with closing(sqlite3.connect(self.control)) as db:
             try:
-                db.execute(INSERT, (ticket, priority))
+                db.execute(sql, args)
             except sqlite3.IntegrityError as error:
                 require(error.sqlite_errorcode == code, error)
             else:
                 raise AssertionError("SQLite accepted an invalid job")
-        sql = f'INSERT INTO "work list" VALUES({ticket},{priority if priority is not None else "NULL"})'
+        statement = sql.replace("?", "{}").format(*("NULL" if v is None else v for v in args))
         try:
-            experimental.insert(self.path, sql, expected_counter=self.token, experimental=True)
+            edit(self.path, statement, expected_counter=self.token, experimental=True)
         except experimental.Refused as error:
             require(str(error) == reason, error)
         else:
@@ -128,6 +130,36 @@ def queue(folder):
     print("2 refusals · duplicate ticket and unsupported NULL priority")
 
 
+def unique(folder):
+    # Reserve a priority for one worker. The next insert has to split
+    # both full roots on a RattleSQL-created file after a failed attempt.
+    schema, table, index = queue_schema(unique=True)
+    rows = [(BASE+i, BASE+i) for i in range(185)]
+    seed = 'INSERT INTO "work list" VALUES' + ",".join(f"({k},{v})" for k, v in rows)
+    batches.complete(folder, "commit", ["sql", schema, seed])
+    run = Run(folder, [(table, ()), (index, ()), (TIES, (BASE+93,))])
+    with closing(sqlite3.connect(run.control)) as db, db:
+        db.executescript(schema)
+        db.executemany(INSERT, rows)
+    run.verify()
+    run.size(185, children=0, free=0)
+    conflict = (sqlite3.SQLITE_CONSTRAINT_UNIQUE, "UNIQUE constraint failed on indexed column")
+    run.refuse(BASE+185, BASE+93, *conflict)
+    run.batch(experimental.insert, INSERT, [(BASE+185, BASE+185)])
+    run.size(186, children=2, free=0)
+
+    # The owner of the promoted key is still visible to both engines.
+    run.refuse(BASE, BASE+93, *conflict, update=True)
+    run.batch(None, UPDATE, [(MAX, BASE+93)])
+    run.batch(experimental.update, UPDATE, [(BASE+93, BASE)])
+    run.batch(experimental.delete, DELETE, [(BASE,)])
+    run.batch(None, INSERT, [(BASE+186, BASE+93)])
+    run.refuse(BASE, BASE+93, *conflict)
+    run.batch(experimental.insert, INSERT, [(BASE, BASE)])
+    print(f"Unique queue · 3 conflicts · {run.native} native and {run.peer} SQLite edits · "
+          f"{run.reopens} reopen checks")
+
+
 DESCRIPTIONS = [
     (test_delete_overflow.TABLE, ()),
     ('SELECT priority,id FROM tasks INDEXED BY "by priority" WHERE priority IS NOT NULL ORDER BY priority,id', ()),
@@ -171,6 +203,6 @@ def finish(folder):
 
 if __name__ == "__main__":
     print(f"SQLite {sqlite3.sqlite_version} · experimental queue on disposable files")
-    for experiment in (queue, overflow, finish):
+    for experiment in (queue, overflow, finish, unique):
         with TemporaryDirectory(prefix="rattlesql-cycle-") as tmp:
             experiment(Path(tmp))

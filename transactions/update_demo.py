@@ -111,17 +111,23 @@ def next_job(path):
     return token, rows[0] if rows else None
 
 
+def queue_schema(*, unique=False):
+    kind = "UNIQUE INDEX" if unique else "INDEX"
+    schema = f"""CREATE TABLE "work list"(ticket INTEGER PRIMARY KEY, priority INTEGER NOT NULL);
+                CREATE {kind} "pick next" ON "work list"(priority);"""
+    table = 'SELECT ticket,priority FROM "work list" NOT INDEXED ORDER BY ticket'
+    index = ('SELECT priority,ticket FROM "work list" INDEXED BY "pick next" '
+             'WHERE priority IS NOT NULL ORDER BY priority,ticket')
+    return schema, table, index
+
+
 def queue_scripts():
     """One more job makes both roots split on an 8-byte rowid boundary."""
-    schema = """CREATE TABLE "work list"(ticket INTEGER PRIMARY KEY, priority INTEGER NOT NULL);
-                CREATE INDEX "pick next" ON "work list"(priority);"""
+    schema, table, index = queue_schema()
     base = 1 << 49
     rows = ",".join(f"({base+i},{base+i%17})" for i in range(185))
     initial = schema + 'INSERT INTO "work list" VALUES' + rows + ';'
     insert = f'INSERT INTO "work list" VALUES({base+185},{base})'
-    table = 'SELECT ticket,priority FROM "work list" NOT INDEXED ORDER BY ticket'
-    index = ('SELECT priority,ticket FROM "work list" INDEXED BY "pick next" '
-             'WHERE priority IS NOT NULL ORDER BY priority,ticket')
     return initial, insert, table, index
 
 
