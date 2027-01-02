@@ -27,8 +27,9 @@
   Use UTF-8 byte lengths for serial types. Check varint boundaries against SQLite with `make writer-test`.
 - Page offsets include the 100-byte database header on page one. Cell pointers take two bytes each.
   Keep the capacity contract in sync with the append path. Test exact fits and the next byte.
-- Allocate at EOF by page number. Reacquire slices after resizing the image. Use wire::local_payload for
-  the prefix, then a four-byte next link per overflow page. Test a partial tail and an exact multiple.
+- Allocate at EOF using wire::local_payload and four-byte overflow links. In queue_row, offset zero
+  holds the first temporary page. Keep it distinct from no page. Test a partial tail and an exact multiple.
+  Only the transaction planner maps temporary page numbers to its shared allocation.
 - Keep page two as the table root. Every interior cell contains a left page number and that subtree’s
   maximum signed key. Store the rightmost pointer in the header. Test both sides of a separator.
 - For fresh index builds promote a complete rank/rowid pair exactly once. Never copy a table separator

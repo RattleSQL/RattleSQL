@@ -54,18 +54,19 @@ fn cell(image: &mut Vec<u8>, id: i64, record: &[u8]) -> Check<Vec<u8>> {
     put(&mut cell, id as u64)?;
     let mut pos = wire::local_payload(PAGE, record.len());
     cell.extend_from_slice(&record[..pos]);
-    let mut previous = 0;
+    let mut previous = None;
     while pos < record.len() {
         let page = allocate(image)?;
-        if previous == 0 {
+        if let Some(at) = previous {
+            be32(image, at, page);
+        } else {
             let link = cell.len();
             cell.resize(link + 4, 0);
             be32(&mut cell, link, page);
-        } else {
-            be32(image, previous, page);
         }
-        previous = (page - 1) * PAGE;
-        let start = previous + 4;
+        let base = (page - 1) * PAGE;
+        previous = Some(base);
+        let start = base + 4;
         let n = (record.len() - pos).min(PAGE - 4);
         image[start..start + n].copy_from_slice(&record[pos..pos + n]);
         pos += n;
@@ -114,8 +115,17 @@ fn integer_record(value: i64) -> Vec<u8> {
     record
 }
 
-pub fn integer_row(id: i64, value: i64) -> Check<Vec<u8>> {
-    cell(&mut Vec::new(), id, &integer_record(value))
+// Build a cell and a private overflow image numbered from one. The
+// transaction planner replaces the links after reserving the real pages.
+// The outer option distinguishes two columns from an explicit NULL.
+pub fn queue_row(id: i64, value: i64, description: Option<Option<&str>>) -> Check<(Vec<u8>, Vec<u8>)> {
+    let record = match description {
+        Some(text) => indexed::text_row(value, text)?,
+        None => integer_record(value),
+    };
+    let mut pages = Vec::new();
+    let local = cell(&mut pages, id, &record)?;
+    Ok((local, pages))
 }
 
 // Build a fresh non-root or root table leaf from complete cells. Starting

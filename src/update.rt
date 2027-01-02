@@ -908,13 +908,66 @@ fn resize<F: Fn(&mut Vec<u8>, u64) -> Check<()>>(
     Ok(Patch::Leaf(place.base, cells, index))
 }
 
+type QueueRow = fn(i64, i64, Option<Option<&str>>) -> Check<(Vec<u8>, Vec<u8>)>;
+
+// Adapt Turso fill_cell_payload (MIT, see third_party/turso). Remap
+// the fresh encoder's consecutive pages to the actual freelist and EOF
+// allocation. Balancing may have put a sibling before the inserted row.
+fn attach_description(cells: &mut [Vec<u8>], id: i64, image: &[u8], pages: &[u32],
+                      changed: &mut Changes) -> Check<()> {
+    let bad = "invalid description pages";
+    if pages.is_empty() || image.len() != pages.len()*4096 { return Err(bad); }
+    for cell in cells {
+        if tree::leaf_id(cell)? != id { continue; }
+        let at = cell.len().checked_sub(4).ok_or(bad)?;
+        if be32(cell, at) != 1 { return Err(bad); }
+        cell[at..].copy_from_slice(&pages[0].to_be_bytes());
+        for (i, bytes) in image.chunks_exact(4096).enumerate() {
+            let mut page = bytes.to_vec();
+            let next = pages.get(i+1).copied().unwrap_or(0);
+            page[..4].copy_from_slice(&next.to_be_bytes());
+            changed.push((offset(pages[i]), page));
+        }
+        return Ok(());
+    }
+    Err(bad)
+}
+
 impl Database {
+    // DELETE and three-column INSERT share a single exact table shape.
+    fn queue_shape(&self, table: &str) -> Check<(u32, String, String, tree::Description)> {
+        let bad = "need one queue table and one priority index";
+        if self.schema.len() != 2 || table.to_ascii_lowercase().starts_with("sqlite_") { return Err(bad); }
+        let (root, ddl) = find_table(&self.schema, table)?;
+        if root < 2 { return Err(bad); }
+        for record in &self.schema {
+            if !matches!(&record.fields[..], [_, _, Value::Text(owner), _, _] if owner.eq_ignore_ascii_case(table)) {
+                return Err(bad);
+            }
+        }
+        let mut def = Tokens { rest: ddl };
+        let (key, col, _) = queue_pair(&mut def, table)?;
+        let description = if def.eat(",") {
+            let name = def.sql_name(false)?;
+            if name.eq_ignore_ascii_case(&key) || name.eq_ignore_ascii_case(&col) { return Err(bad); }
+            def.expect("text")?;
+            if def.eat("not") {
+                def.expect("null")?;
+                tree::Description::Text
+            } else { tree::Description::NullableText }
+        } else { tree::Description::Absent };
+        def.expect(")")?;
+        def.eat("strict");
+        def.end()?;
+        Ok((root, key, col, description))
+    }
+
     // One explicit rowid and one indexed integer. Check the complete
     // schema because even an index on an unmentioned column needs an
     // entry. Never treat a repeated INSERT as an idempotent UPDATE.
-    pub fn insert(&self, query: &str, row: Entry, entry: Entry, pack: Pack,
+    pub fn insert(&self, query: &str, row: QueueRow, entry: Entry, pack: Pack,
                   verify: bool) -> Check<Option<Patch>> {
-        let bad = "need two integer columns and one ordinary index";
+        let bad = "need two integer columns, optional description and one priority index";
         let mut t = Tokens { rest: query };
         t.expect("insert")?;
         t.expect("into")?;
@@ -922,7 +975,12 @@ impl Database {
         if table.to_ascii_lowercase().starts_with("sqlite_") { return Err("cannot change a system table"); }
         let (root, ddl) = find_table(&self.schema, &table)?;
         let layout = schema::columns(ddl)?;
-        let [key, col] = &layout.cols[..] else { return Err(bad); };
+        let [key, col, extra @ ..] = &layout.cols[..] else { return Err(bad); };
+        let description = match extra {
+            [] => tree::Description::Absent,
+            [body] if body.stored == 2 => self.queue_shape(&table)?.3,
+            _ => return Err(bad),
+        };
         if layout.leading.is_some() || !key.alias || !col.integer || !col.binary() { return Err(bad); }
         let lower = ddl.to_ascii_lowercase();
         if lower.contains("check") || lower.contains("references") || lower.contains("autoincrement") {
@@ -932,6 +990,10 @@ impl Database {
             if !t.sql_name(false)?.eq_ignore_ascii_case(&key.name) { return Err(bad); }
             t.expect(",")?;
             if !t.sql_name(false)?.eq_ignore_ascii_case(&col.name) { return Err(bad); }
+            if let [body] = extra {
+                t.expect(",")?;
+                if !t.sql_name(false)?.eq_ignore_ascii_case(&body.name) { return Err(bad); }
+            }
             t.expect(")")?;
         }
         t.expect("values")?;
@@ -939,6 +1001,13 @@ impl Database {
         let id = integer(&mut t)?;
         t.expect(",")?;
         let value = integer(&mut t)?;
+        let text = if description == tree::Description::Absent { None } else {
+            t.expect(",")?;
+            if t.eat("null") {
+                if description == tree::Description::Text { return Err("NOT NULL description"); }
+                None
+            } else { Some(t.literal()?) }
+        };
         t.expect(")")?;
         t.end()?;
         let index = dependents(&self.schema, &table, &col.name)?.ok_or(bad)?;
@@ -952,38 +1021,58 @@ impl Database {
         let plan = IndexPlan { root: index.page, descending: index.descending, leaves: &leaves, keys: &keys,
                                dividers: &dividers, entry, pack };
         let found = keys.iter().find(|k| k.1 == id);
-        let (dest, mut cells, slot, present) =
-            tree::integer_target(&self.db, root, id, 32, tree::Description::Absent)?;
+        let depth = if description == tree::Description::Absent { 32 } else { 1 };
+        let (dest, mut cells, slot, present) = tree::integer_target(&self.db, root, id, depth, description)?;
         if present != found.is_some() { return Err("index disagrees with table"); }
         if verify {
             if found.map(|k| k.0) != Some(value) { return Err("the inserted row does not read back"); }
             plan.ownership(self, &plan.header(self)?)?;
+            if description != tree::Description::Absent {
+                // The index check only projects the priority. Read the
+                // complete description through every new overflow link.
+                let mut bounds = tree::Bounds::all();
+                bounds.low = id;
+                bounds.high = id;
+                let expected = text.map_or(Value::Null, Value::Text);
+                let mut matches = false;
+                tree::scan(&self.db, root, &bounds, None, |job| {
+                    matches = job.id == id && job.fields.get(2) == Some(&expected);
+                    Ok(())
+                })?;
+                if !matches { return Err("the description does not read back"); }
+            }
             return Ok(None);
         }
         if found.is_some() { return Err("duplicate rowid"); }
         index.check_new(&keys, id, value)?;
         plan.ownership(self, &plan.header(self)?)?;
-        cells.insert(slot, row(id, value)?);
-        if cost(&cells) <= 4088 {
-            let (changed, _) = plan.insert(self, (value, id, 0), 0, None)?;
-            return Ok(Some(Patch::Leaf(offset(dest), cells, changed)));
+        let body = if description == tree::Description::Absent { None } else { Some(text.as_deref()) };
+        let (local, overflow) = row(id, value, body)?;
+        cells.insert(slot, local);
+        // Determine every split before reserving any pages. The size of
+        // the first overflow pointer is independent of its final value.
+        let mut links = Vec::new();
+        let mut first = 0;
+        let mut ends = Vec::new();
+        if cost(&cells) > 4088 {
+            if dest != root {
+                links = tree::table_links(&self.db, root)?;
+                (first, cells) = tree::table_pair(&self.db, &links, dest, cells)?;
+            }
+            ends = table_cuts(&cells)?;
         }
-        // Fuse Turso's balance_root and balance_non_root. A full root
-        // keeps its page number and pushes every row into new leaves.
-        // Otherwise replace just one pair, preserving both outer
-        // bounds even when SQLite previously removed a boundary row.
-        let (mut links, first, cells) = if dest == root {
-            (Vec::new(), 0, cells)
-        } else {
-            let links = tree::table_links(&self.db, root)?;
-            let (first, cells) = tree::table_pair(&self.db, &links, dest, cells)?;
-            (links, first, cells)
-        };
-        let ends = table_cuts(&cells)?;
         let keep = if links.is_empty() { 0 } else { 2 };
+        let children = ends.len() - keep;
+        let need = children + overflow.len()/4096;
+        let (mut index, added) = plan.insert(self, (value, id, 0), need, None)?;
+        if !overflow.is_empty() {
+            attach_description(&mut cells, id, &overflow, &added[children..], &mut index)?;
+        }
+        if ends.is_empty() { return Ok(Some(Patch::Leaf(offset(dest), cells, index))); }
+        // A full root keeps its page number and pushes the rows into
+        // new leaves. Otherwise preserve both outer bounds of the pair.
         let high = if keep == 0 { 0 } else { links[first+1].1 };
-        let (index, added) = plan.insert(self, (value, id, 0), ends.len() - keep, None)?;
-        for (i, page) in added.into_iter().enumerate() {
+        for (i, &page) in added[..children].iter().enumerate() {
             links.insert(first + keep + i, (page, high));
         }
         for i in 0..ends.len()-1 {
@@ -997,33 +1086,12 @@ impl Database {
     // references, generated fields and constraints with side effects.
     pub fn delete(&self, query: &str, entry: Entry, pack: Pack, root_leaf: Pack,
                   verify: bool) -> Check<Option<Patch>> {
-        let bad = "DELETE requires one queue table and one ordinary index";
+        let bad = "need one queue table and one priority index";
         let mut t = Tokens { rest: query };
         t.expect("delete")?;
         t.expect("from")?;
         let table = t.sql_name(false)?;
-        if self.schema.len() != 2 || table.to_ascii_lowercase().starts_with("sqlite_") { return Err(bad); }
-        let (root, ddl) = find_table(&self.schema, &table)?;
-        if root < 2 { return Err(bad); }
-        for record in &self.schema {
-            if !matches!(&record.fields[..], [_, _, Value::Text(owner), _, _] if owner.eq_ignore_ascii_case(&table)) {
-                return Err(bad);
-            }
-        }
-        let mut def = Tokens { rest: ddl };
-        let (key, col, _) = queue_pair(&mut def, &table)?;
-        let description = if def.eat(",") {
-            let name = def.sql_name(false)?;
-            if name.eq_ignore_ascii_case(&key) || name.eq_ignore_ascii_case(&col) { return Err(bad); }
-            def.expect("text")?;
-            if def.eat("not") {
-                def.expect("null")?;
-                tree::Description::Text
-            } else { tree::Description::NullableText }
-        } else { tree::Description::Absent };
-        def.expect(")")?;
-        def.eat("strict");
-        def.end()?;
+        let (root, key, col, description) = self.queue_shape(&table)?;
         t.expect("where")?;
         if !t.sql_name(true)?.eq_ignore_ascii_case(&key) { return Err("DELETE needs the declared primary key"); }
         t.expect("=")?;

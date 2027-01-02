@@ -9,14 +9,14 @@ pub struct Item {
     pub value: String,
 }
 
-fn text_row(item: &Item) -> Check<Vec<u8>> {
+pub(crate) fn text_row(priority: i64, text: Option<&str>) -> Check<Vec<u8>> {
     let mut body = Vec::new();
-    let rank = integer::append(&mut body, item.rank);
+    let rank = integer::append(&mut body, priority);
     let mut record = vec![0u8, 0, rank];
-    put(&mut record, 13 + 2 * item.value.len() as u64)?;
+    put(&mut record, text.map_or(0, |s| 13 + 2 * s.len() as u64))?;
     record[0] = record.len() as u8;
     record.extend_from_slice(&body);
-    record.extend_from_slice(item.value.as_bytes());
+    if let Some(s) = text { record.extend_from_slice(s.as_bytes()); }
     Ok(record)
 }
 
@@ -104,7 +104,9 @@ fn encode(mut items: Vec<&Item>, version: u32, schema: &RankedSchema, ddl: &str,
     items.sort_unstable_by_key(|r| r.id);
     for item in items.iter() {
         if schema.nonnegative && item.rank < 0 { return Err("CHECK failed: rank >= 0"); }
-        let record = if schema.value.is_some() { text_row(item)? } else { crate::integer_record(item.rank) };
+        let record = if schema.value.is_some() {
+            text_row(item.rank, Some(&item.value))?
+        } else { crate::integer_record(item.rank) };
         table.insert(item.id, &record)?;
     }
     let mut image = table.complete()?;
