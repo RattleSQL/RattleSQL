@@ -7,6 +7,7 @@ Use a local filesystem with SQLite's usual POSIX locks and reliable syncs.
 
 **Use SQLite for schemas containing a [byte-order mark](#byte-order-marks-in-stored-sql).**
 The v0.3.2 preview can update the wrong column and leave an index inconsistent.
+The v0.4.0 preview refuses ambiguous declarations before writing.
 
 **Use v0.3.2 or newer for the examples below.** The v0.3.0 and v0.3.1 writer
 previews misread `WHERE NULL=2` as a key lookup on a table whose primary key
@@ -18,7 +19,7 @@ From the checkout, `make update-demo` runs the example with the fast writer.
 `make update-preview` builds the writer with checks enabled and runs an extracted
 bundle. It places the archive and digest in `.local/dist/` after the test.
 To try the prebuilt version, download the update preview and its checksum from
-[the v0.3.2 release](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.3.2).
+[the v0.4.0 release](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.4.0).
 From the directory containing both files, unpack in a new private directory.
 
 ```sh
@@ -85,13 +86,13 @@ Call `experimental.delete(path, "DELETE FROM tasks WHERE id=2", expected_counter
 only on the disposable fixture. Use one table with an INTEGER PRIMARY KEY
 and an indexed integer priority, and no other schema objects beyond that
 one priority index. Keep auto-vacuum off. In v0.3.2 each tree must fit
-on one page. On main, a [multi-page queue](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#draining-a-multi-page-queue)
+on one page. In v0.4.0, a [multi-page queue](https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/docs/transactions.md#draining-a-multi-page-queue)
 can also give pages back as jobs finish. A final TEXT column can hold
-a [long description](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#finishing-a-long-job). Deleting the job
+a [long description](https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/docs/transactions.md#finishing-a-long-job). Deleting the job
 returns its overflow pages for reuse. An empty queue keeps both roots. A missing key is refused, even on retry. Quote identifiers
 such as `"NULL"`. An unquoted SQL constant in the predicate is refused
 even if the table has a column by that name. See the
-[recovery checks and lost replies](https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/transactions.md#draining-and-refilling-a-queue).
+[recovery checks and lost replies](https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/docs/transactions.md#draining-and-refilling-a-queue).
 
 ## One change
 
@@ -131,7 +132,7 @@ locks. Closing it can release the locks.
 
 ## Add a job on main
 
-Use the v0.3.2 update preview or build it with `make update-preview`.
+Use the v0.4.0 update preview or build it with `make update-preview`.
 The v0.3.1 archive only supports UPDATE. Job 186 fills
 the first index past its limit. [Watch page 5 split](https://rattlesql.dev/coverage.html#root-split).
 Drop two temporary tables first to give the writer two free pages.
@@ -175,36 +176,36 @@ must have integer affinity. Existing keys must be integers.
 Leave auto-vacuum off. Triggers, CHECK,
 REFERENCES, AUTOINCREMENT, additional indexes and partial indexes can
 prevent an insert. A repeated rowid is an error. The v0.3.2 preview
-requires a non-unique index. On main, use [one job per priority](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#one-job-per-priority)
+requires a non-unique index. In v0.4.0, use [one job per priority](https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/docs/transactions.md#one-job-per-priority)
 to check a UNIQUE conflict and then reuse a released priority.
 
-**Add a job description on main.** On a disposable file containing just this
+**Add a job description in v0.4.0.** On a disposable file containing just this
 queue, you can add a final TEXT column to the schema. Supply its value as
 a third literal, such as `VALUES(186,7,'worker''s notes')`. Use `NULL` only
 when the column allows it. Keep the rowid and priority first, with a single
 ordinary or UNIQUE index on priority. Each call inserts one row. The SQL
-must fit in a child process argument. The [refill test](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#refilling-a-queue-with-descriptions)
+must fit in a child process argument. The [refill test](https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/docs/transactions.md#refilling-a-queue-with-descriptions)
 shows how a 9,010-byte description can reuse two pages from a previous job.
 
-**Try a full table leaf on main.** Build the preview from this checkout and
+**Try a full table leaf in v0.4.0.** Use the v0.4.0 archive and
 repeat the example from the start with `VALUES({base-1},{base})`.
-The v0.3.2 archive refuses this insert. On main, page 3 can share its
+The v0.3.2 archive refuses this insert. In v0.4.0, page 3 can share its
 rows with page 4 while the index grows. The result is still 186 rows
 in 28 KiB. Now repeat that variation with `range(354)` instead of
 `range(185)`. Both leaves are full. The writer takes one free page and
-spreads 355 jobs over three leaves. The file stays at 36 KiB. See [the recovery test](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#when-the-table-leaf-is-full).
+spreads 355 jobs over three leaves. The file stays at 36 KiB. See [the recovery test](https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/docs/transactions.md#when-the-table-leaf-is-full).
 
-**Start from an empty queue.** On main, the [fresh SQL writer](https://github.com/RattleSQL/RattleSQL/blob/main/writer/README.md#start-an-indexed-queue)
+**Start from an empty queue.** In v0.4.0, the [fresh SQL writer](https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/writer/README.md#start-an-indexed-queue)
 can create the table and index. A full root can split into two children.
 If both roots fill on the same job, the writer can reserve all four pages
-together. The [growth test](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#from-empty-to-372-jobs)
+together. The [growth test](https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/docs/transactions.md#from-empty-to-372-jobs)
 starts with a SQLite schema and uses only native inserts through job 372.
 The separate `make update-preview` demo starts with a RattleSQL schema.
 
-**Try both writers on one file.** From the main checkout, run `make queue-cycle`.
+**Try both writers on one file.** From the v0.4.0 checkout, run `make queue-cycle`.
 RattleSQL creates a named queue. SQLite and RattleSQL take turns. Draining
 372 jobs frees six pages. Putting them back uses all six, keeping the file
-at 36 KiB. After creation, each native call commits one row. See [the checks](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#one-queue-two-writers)
+at 36 KiB. After creation, each native call commits one row. See [the checks](https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/docs/transactions.md#one-queue-two-writers)
 for the separate long-description example and the two refused inserts.
 
 ## Byte-order marks in stored SQL
@@ -218,14 +219,14 @@ inside quoted text, where they may be intentional.
 SELECT name FROM sqlite_schema WHERE instr(sql, char(65279)) > 0;
 ```
 
-The [regression](https://github.com/RattleSQL/RattleSQL/blob/main/transactions/test_edit_names.py)
+The [regression](https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/transactions/test_edit_names.py)
 uses a table with an indexed column named `p` and a second column whose name
 starts with U+FEFF. Their values are 4 and 5. Asking for the second column
 returns 4 in the released CLI. Setting it to 7 with the preview changes the
 pair to (7, 5). SQLite 3.53.1 reports a missing index entry. SQLite alone
 produces (4, 7) and passes its integrity check.
 
-On main, the reader and writer refuse a mark at a token boundary. Quoted
+In v0.4.0, the reader and writer refuse a mark at a token boundary. Quoted
 names still preserve it. A refusal leaves the original file unchanged.
 If an older preview touched such a file, compare the rows with a known
 good copy. An integrity check alone cannot tell which column was intended.
@@ -242,13 +243,13 @@ or authenticate an image.
 
 For UPDATE, set one field by rowid or its INTEGER PRIMARY KEY alias. Use a literal
 integer or text. The v0.3.2 archive requires the same integer width.
-On main, a [wider integer](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#changing-the-size-of-a-priority)
+In v0.4.0, a [wider integer](https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/docs/transactions.md#changing-the-size-of-a-priority)
 or a longer string must still fit the table leaf. If the row already
 uses overflow, only a same-width integer wholly on the leaf can change.
 For an indexed field use one single-column BINARY
 index, schema format 4, integer affinity and all integer keys. The v0.3.1
 preview requires a single index leaf. The v0.3.2 preview also handles
-[a root over multiple leaves](https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/transactions.md#moving-an-indexed-key).
+[a root over multiple leaves](https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/docs/transactions.md#moving-an-indexed-key).
 A key in the root can stay there, trade places with an adjacent key
 or cross other separators. For a distant move the last key of the
 left child takes its place. A full destination can share entries with
@@ -260,13 +261,13 @@ as one edit frees it and the next puts it back.
 
 Splitting a child needs room in the root. With no free pages the writer can append
 one 4,096-byte leaf within the 64 MiB limit. Otherwise it can
-[reuse a free page](https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/transactions.md#reusing-a-free-page).
+[reuse a free page](https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/docs/transactions.md#reusing-a-free-page).
 Allocation and release require auto-vacuum off. Before using the freelist the writer
 checks page ownership across all trees, including unrelated indexes and overflow.
 On INSERT a full single-page index can [grow two children](https://rattlesql.dev/coverage.html#root-split)
-by reusing or appending pages. On main, a full table leaf can share space
+by reusing or appending pages. In v0.4.0, a full table leaf can share space
 with its neighbor or split the pair into three or four leaves.
-The [532nd job](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#when-the-table-leaf-is-full)
+The [532nd job](https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/docs/transactions.md#when-the-table-leaf-is-full)
 adds a fourth leaf without disturbing the other end of the queue.
 The v0.3.2 preview requires the new row to fit its original table leaf. Indexes deeper than two levels remain outside the preview.
 SQLite may pack the same rows more tightly.

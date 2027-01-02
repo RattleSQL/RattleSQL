@@ -1,4 +1,31 @@
-# RattleSQL v0.3.2
+# RattleSQL v0.4.0
+
+[Download v0.4.0](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.4.0)
+for Linux x86-64 with AVX2. The CLI, SDK, PyPI and npm readers remain
+read-only. Use the [separate writer preview](update.md) on disposable
+files only. Drivers require glibc 2.34+ and Python 3.10+ or Node.js 22+.
+
+## Checks for v0.4.0
+
+Run `make queue-cycle` from the tag. RattleSQL creates a named queue,
+then both engines take turns editing it. The [description test](transactions.md#refilling-a-queue-with-descriptions)
+splits both roots, rejects a duplicate priority, drains the queue and
+refills it in 36 KiB. The [mixed test](transactions.md#mixed-queue-edits)
+compares every row and the ordered index through both engines after
+each of 1,080 edits. Run `make crash-verify power-test fault-test` for
+the [recovery checks](transactions.md#power-loss-model).
+
+The writer supports a narrow schema, a single priority index up to two
+levels deep and one edit per call. SQLite handles recovery. Transactions
+from the installed language drivers remain future work.
+
+**Upgrading from v0.3.2.** Use SQLite for schemas with a
+[byte-order mark](update.md#byte-order-marks-in-stored-sql) at a token
+boundary and for [legacy descending indexes](indexes.md#older-files-with-descending-indexes).
+v0.4.0 refuses those ambiguous accesses and the [Boolean alias](cli.md#reading-a-query-result)
+that could previously produce a wrong answer.
+
+## Previous release · v0.3.2
 
 Check [an Optuna study](applications.md#check-your-own-settings) or
 [export Django records](applications.md#can-django-restore-the-export) from a private SQLite backup.

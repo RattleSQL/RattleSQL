@@ -5,6 +5,12 @@ read-only and performs no locking, checkpoint, repair or recovery. It cannot
 tell whether another process has the file open. Avoid live and hostile files.
 Keep the original separate and work with a disposable copy.
 
+In v0.4.0 you can [read an entire priority index](indexes.md#all-jobs-in-priority-order)
+in either direction, including NULL keys. Use SQLite for older files
+that declare descending indexes in schema formats 1 through 3.
+Use it also for schemas containing a [byte-order mark](update.md#byte-order-marks-in-stored-sql)
+at a token boundary. Earlier releases could return the wrong result.
+
 ## Make a snapshot
 
 Copying a database file can lose committed changes that are still in
@@ -16,7 +22,7 @@ and its standard SQLite module.
 python3 examples/snapshot.py app.db
 ```
 
-The v0.3.2 Python wheel also installs this helper as
+The v0.4.0 Python wheel also installs this helper as
 `rattlesql-snapshot app.db`. It runs SQLite in its own process.
 
 The helper opens the source with SQLite’s `mode=ro`, takes one read
@@ -2257,7 +2263,7 @@ or CTE has no schema, so `main.recent.Name` is invalid. On main,
 `SELECT * FROM (SELECT 42 AS true)` exposes `column1`, as in SQLite.
 Pick a descriptive alias such as `AS score`. In v0.3.2 an outer
 `SELECT true` can read the stored 42 where SQLite returns 1.
-On main the reader refuses that outer expression.
+In v0.4.0 the reader refuses that outer expression.
 
 On main, `AS MATERIALIZED` stores the CTE result before the outer query
 filters or limits it. For example, this query reads ten albums, then

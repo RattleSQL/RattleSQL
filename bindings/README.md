@@ -3,7 +3,7 @@
 The [Rattle library](../src/lib.rt) exposes typed rows. These experimental
 C, Python and [Node.js](node/README.md) adapters use it in process.
 The engine has no SQLite dependency.
-[Download](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.3.2) the SDK preview
+[Download](https://github.com/RattleSQL/RattleSQL/releases/tag/v0.4.0) the SDK preview
 for Linux x86-64 with AVX2 and glibc 2.34+, or build it from source.
 
 ```sh
@@ -38,12 +38,12 @@ The [example](node/npm.md) reads a closed SQLite file and returns integers as Ja
 
 ## Offline preview
 
-The v0.3.2 preview includes the checked CLI, a SQLite backup helper, a
+The v0.4.0 preview includes the checked CLI, a SQLite backup helper, a
 sample database and all three drivers. The APIs and ABI may change.
 These packages keep their own development versions and need no registry.
 
 ```sh
-url=https://github.com/RattleSQL/RattleSQL/releases/download/v0.3.2
+url=https://github.com/RattleSQL/RattleSQL/releases/download/v0.4.0
 name=rattlesql-sdk-preview-linux-x86_64
 curl -fLO "$url/$name.tar.gz"
 curl -fLO "$url/$name.tar.gz.sha256"
@@ -136,7 +136,7 @@ library, Python module and license notices.
 
 ## SQLAlchemy on a backup
 
-The [v0.3.2 wheel](https://pypi.org/project/RattleSQL/0.3.2/) registers
+The [v0.4.0 wheel](https://pypi.org/project/RattleSQL/0.4.0/) registers
 `sqlite+rattlesql`. SQLAlchemy stays optional.
 In an environment with SQLAlchemy 2.1.10 and the wheel, try a
 [closed backup](../docs/cli.md#make-a-snapshot) of a database with a
@@ -165,13 +165,13 @@ mapping to avoid binding its keys as values.
 exercise the driver with SQLite connections blocked in the candidate process.
 Use the original SQLite URL to resume normal work.
 
-The v0.3.2 wheel includes `rattlesql-snapshot app.db` to take a
+The v0.4.0 wheel includes `rattlesql-snapshot app.db` to take a
 private backup with SQLite in a separate process. Use the printed path
 with the native driver. Install the optional `[optuna]` extra to get
 the pinned dependencies for [rattlesql-study](../docs/applications.md#check-your-own-settings).
 Use `--list` to discover study names and `--study NAME --json` to export
 all feasible winners of one single-objective study. With [`--compact`](../docs/applications.md#ten-thousand-trials),
-v0.3.2 loads parameters separately for each winner. Main batches up to 128 winners.
+v0.3.2 loads parameters separately for each winner. v0.4.0 batches up to 128 winners.
 Use `--pareto` to
 [compare two objectives](../docs/applications.md#when-is-a-larger-model-worth-it).
 
@@ -559,7 +559,7 @@ a different job can have the same ID and priority.
 Which queries can RattleSQL answer for an application that uses SQLite?
 Try the opt-in Python module with a disposable application database.
 SQLite runs the application, including all writes. The native reader sees only
-a private copy. Use the v0.3.2 SDK wheel or a checkout, with Python's
+a private copy. Use the v0.4.0 SDK wheel or a checkout, with Python's
 `sqlite3.Connection.serialize` (usually 3.11+). Here is a checkout example.
 
 ```sh
