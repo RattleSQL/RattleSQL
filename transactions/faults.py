@@ -310,6 +310,10 @@ def update_case(path, label):
     if label in ("widen", "unwiden", "reusewide", "unreusewide"):
         free = 2 if label.endswith("reusewide") else 0
         return test_integer_resize.build_width(path, free), index_scans, test_integer_resize.WIDTH_PAGES
+    if label in ("spill", "unspill"):
+        return test_insert_overflow.build_append(path), body_scans, test_insert_overflow.APPEND
+    if label in ("respill", "unrespill"):
+        return test_insert_overflow.build_reuse(path), body_scans, test_insert_overflow.REUSE
     if label in ("longbody", "unlongbody"):
         return test_overflow_priority.build_overflow(path), body_scans, test_overflow_priority.WRITES
     if label in ("finish", "unfinish"):
@@ -594,6 +598,7 @@ def main():
                   "both", "unboth", "pair", "unpair",
                   "distinct", "undistinct",
                   "widen", "unwiden", "reusewide", "unreusewide", "longbody", "unlongbody",
+                  "spill", "unspill", "respill", "unrespill",
                   "maximum", "unmaximum", "divider", "undivider", "delete", "undelete",
                   "drain", "undrain", "refill", "unrefill", "finish", "unfinish"):
         update_faults(label)
