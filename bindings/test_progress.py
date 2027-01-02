@@ -46,12 +46,15 @@ class Progress(unittest.TestCase):
                 self.assertFalse(visit(source, sql, self.fail, on_columns=events.append,
                                        on_progress=lambda n: events.append(n) or False, every=1))
                 self.assertEqual(events, [("priority", "ticket"), 1])
-                rows, pages = [], []
-                self.assertTrue(visit(source, sql, rows.append, every=1,
-                                      on_progress=lambda n: pages.append(n) or True))
-                self.assertEqual(rows, reference)
-                # Progress runs before the next visit, excluding schema reads.
-                self.assertEqual(pages, list(range(1, after-before)))
+                # The table occupies every original page except the schema.
+                table = sql.replace("INDEXED BY pickup", "NOT INDEXED")
+                for query, count in ((sql, after-before), (table, before-1)):
+                    rows, pages = [], []
+                    self.assertTrue(visit(source, query, rows.append, every=1,
+                                          on_progress=lambda n: pages.append(n) or True))
+                    self.assertEqual(rows, reference)
+                    # Progress runs before the next visit, excluding schema reads.
+                    self.assertEqual(pages, list(range(1, count)))
         self.assertEqual(path.read_bytes(), image)
 
     def test_recursive_graph_progress(self):
