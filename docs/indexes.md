@@ -950,6 +950,44 @@ during `SELECT count(*) FROM t NOT INDEXED`. A callback stopped the count
 after eight data pages. Linux recorded 36,964 bytes including the schema
 and header. The reader delivered no aggregate row.
 
+## All jobs in priority order
+
+Which tickets come first, including jobs that still lack a priority?
+With an index named `pickup` on `priority DESC`, the reader on main
+can walk either way without fetching the job descriptions.
+
+```sql
+SELECT priority,ticket FROM jobs INDEXED BY pickup ORDER BY priority DESC,ticket;
+SELECT priority,ticket FROM jobs INDEXED BY pickup ORDER BY priority,ticket DESC;
+```
+
+At `d49fa37` the reader refused both queries. Adding a filter for
+non-NULL priorities would lose 240 jobs. On main both queries agree
+with SQLite 3.53.1 on all 1,200 jobs. In [the SDK test](../bindings/test_progress.py)
+the descriptions contain 500 copies of 雪 each. The index takes four
+page visits in either direction. Replacing `INDEXED BY pickup` with
+`NOT INDEXED` takes 603. These are logical visits to 4 KiB data pages,
+excluding the schema. Run `make bindings-test` to check both a file and
+its byte image, including cancellation on the first progress callback.
+
+Use an explicit single-column BINARY index on a rowid table. Select
+the key, the rowid or both. Order by the key with SQLite's default
+NULL placement. The optional rowid tie breaker must follow the walk.
+A forward walk always visits ties in ascending rowid order. Reversing
+the walk flips both columns. The [mixed queue](transactions.md#mixed-queue-edits)
+uses the same scan after each edit.
+
+### Older files with descending indexes
+
+SQLite schema formats 1 through 3 ignore the `DESC` in an index
+declaration. The [format 3 regression](../tests/test_index.py) builds
+an index on the values 4 and 7 with SQLite. The file passes integrity
+checks. At `d49fa37` a search for 7 counted two matches, a lookup for 4
+missed its row and a maximum above 1 returned 4. Each used the declared
+direction on ascending data. Main refuses reads that depend on a descending
+secondary index unless the schema format is 4. Run `make test` for the
+ascending controls and the unordered membership query.
+
 ## Paging a descending index
 
 On main, an index on `category DESC` can serve both orders below.

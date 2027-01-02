@@ -16,18 +16,21 @@ wrong results and unconfirmed results. Tie proofs to a concrete failure and stat
 
 ## Now
 
-**M59 is next.** Read all priorities in order after each edit. The [mixed queue](transactions/queue_cycle.py)
-needs a redundant `WHERE priority IS NOT NULL` for the SDK to use its named index.
+**M60 is next.** Keep a queue usable after a rejected batch. Start the v0.5 transaction work on a
+private disposable file. Keep the ordinary CLI and both language packages read-only.
 
-**Next action.** Remove the filter in `mixed` and reproduce the refusal in [test_index.py](tests/test_index.py).
-Follow the forced covering plan in [sql.rt](src/sql.rt). Keep the table and both drivers read-only.
+**Next action.** In [test_batch.py](transactions/test_batch.py), submit two edits to an existing
+canonical items file. Make the second conflict, then retry with a free key on the same inode.
+Use the [locked edit protocol](transactions/src/main.rt) from Python and a separate Node process.
 
-**Acceptance.** Check both index directions and rowid ties, including NULL keys. Require actual index
-reads. Run `make test matrix queue-cycle bindings-test` and compare all 1,080 edits against SQLite.
+**Acceptance.** Compare both clients with SQLite after refusal, explicit rollback and commit.
+Check the counter, complete rows, both scans and integrity. Require unchanged bytes and no journal on
+refusal. Run `make crash-test crash-verify` and record the client commands in [checks](docs/checks.md).
 
 **Queue.** Prioritize a reproducible application failure over an example.
 
-1. Keep the same database usable after a rejected batch. Check rollback from Python and Node on the v0.5 path.
+1. Interrupt both clients at each sync. Recover from the saved receipt after losing a reply.
+2. Inject failed writes and competing locks. Check that a second writer cannot see a partial batch.
 
 ## What stays on hold
 
@@ -169,6 +172,7 @@ Keep the [checks that already pass](docs/checks.md) green. No SQLite fallback in
 - [x] M56. [Finish a long job](docs/transactions.md#finishing-a-long-job) and reuse the overflow chain.
 - [x] M57. [Give each priority one owner](docs/transactions.md#one-job-per-priority) across both writers.
 - [x] M58. [Refill a queue with descriptions](docs/transactions.md#refilling-a-queue-with-descriptions) in 36 KiB.
+- [x] M59. [Read every job in priority order](docs/indexes.md#all-jobs-in-priority-order) after each edit.
 
 ## How to iterate
 

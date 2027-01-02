@@ -1542,8 +1542,9 @@ read the table and the named index at the start and after every edit.
 Compare each answer with a separate SQLite database that received
 the same values through bound parameters. In each index direction
 we checked 480 native edits, 60 SQLite edits and 541 snapshots.
-The index query needs `WHERE priority IS NOT NULL` even though the
-table declares the column NOT NULL.
+At `d49fa37` the SDK needed a redundant `WHERE priority IS NOT NULL`.
+The [ordered index walk](indexes.md#all-jobs-in-priority-order) now
+reads the whole queue without that filter.
 
 ### Six queue edits since M54
 
