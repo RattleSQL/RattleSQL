@@ -64,17 +64,23 @@ def by_priority(path):
         return [ordered(db, hint) for hint in ('INDEXED BY "by priority"', "NOT INDEXED")]
 
 
-def queue_edits(baseline):
-    """Compare the same nine edits as the crash model, starting from v0.3.2."""
+def queue_edits(baseline, *, growth=False):
+    """Compare a fixed set of previously refused edits from the crash model."""
     from power import EDITS
 
     full = "the new row would split the leaf"
     child = "DELETE requires a table root leaf"
-    for name, reason in (
+    pair = "need two integer columns and one ordinary index"
+    cases = (
+        ("fourth append", full), ("fourth reuse", full),
+        ("long job", "unsupported SQL or table definition"), ("unique", "an index uses this column"),
+        ("spill append", pair), ("spill reuse", pair),
+    ) if growth else (
         ("first table split", full), ("four children", full), ("third append", full), ("both reuse", full),
         ("tied divider", child), ("join both", child), ("fold both", child),
         ("widen", "the new value has a different size"), ("long body", "the row uses overflow pages"),
-    ):
+    )
+    for name, reason in cases:
         build, writes, *_ = EDITS[name]
         with TemporaryDirectory() as folder:
             path = Path(folder) / "transfer.db"
@@ -160,7 +166,7 @@ def measure(path, sql, label, baseline, pages, read=scans, refusal=None, *, queu
                     raise AssertionError("five-leaf move consumed a free page")
             if queue_edit:
                 if name == "baseline":
-                    raise AssertionError(f"{label}: expected the v0.3.2 refusal")
+                    raise AssertionError(f"{label}: expected the baseline refusal")
                 if layout(after) != sqlite_layout or len(after) % 4096:
                     raise AssertionError((label, len(after), layout(after), sqlite_layout))
             change = layout(after), writes
@@ -182,10 +188,11 @@ if __name__ == "__main__":
     fixtures.add_argument("--queues", action="store_true", help="compare the three recorded queue sizes")
     fixtures.add_argument("--reuse", action="store_true", help="compare six freelist and merge cases")
     fixtures.add_argument("--queue-edits", action="store_true", help="compare nine indexed edits with v0.3.2")
+    fixtures.add_argument("--queue-growth", action="store_true", help="compare six edits with the M54 writer")
     args = parser.parse_args()
     baseline = args.baseline.resolve(strict=True)
-    if args.queue_edits:
-        queue_edits(baseline)
+    if args.queue_edits or args.queue_growth:
+        queue_edits(baseline, growth=args.queue_growth)
         raise SystemExit(0)
     if args.reuse:
         reuse(baseline)
