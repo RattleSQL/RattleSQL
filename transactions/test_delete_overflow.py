@@ -131,6 +131,36 @@ class DeleteOverflow(delete.DeleteCase):
                 self.assertEqual(unpack_from(">III", self.path.read_bytes(), 28), (pages, 4, pages-3))
                 self.assertEqual(self.scans(self.path), [(2, 1, None)])
 
+    def test_full_journal(self):
+        # The largest DELETE saves every page. One nonzero byte at the
+        # end makes even the final overflow page differ from a cleared leaf.
+        pages = 16384
+        update.build(self.path, SCHEMA)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("INSERT INTO tasks VALUES(2,1,CAST(zeroblob(?) || 'x' AS TEXT))",
+                       ((pages-3)*(PAGE-4)+500,))
+        self.assertEqual(self.path.stat().st_size, pages*PAGE)
+        before = self.path.read_bytes()
+        steps = ["ready", "locked", "draft", "records", "published", "armed",
+                 *(f"write-{n}" for n in range(1, pages+1)), "synced"]
+        batches.interrupt(self.root, "commit", ["delete", delete.DELETE], steps, "synced")
+        log = self.log.read_bytes()
+        self.assertEqual(len(log), PAGE + pages*(PAGE+8))
+        replay = crash.replay(crash.journal_frame(self.path.read_bytes(), log))
+        self.assertEqual(replay.returncode, 0, replay.stderr)
+        self.assertTrue(replay.stdout == before, "full journal did not restore every page")
+        # The extra allowance is only for a complete single segment.
+        # A header counting one fewer record leaves unexpected bytes.
+        shortened = bytearray(log)
+        pack_into(">I", shortened, 8, pages-1)
+        refused = crash.replay(crash.journal_frame(b"", shortened))
+        self.assertEqual((refused.returncode, refused.stdout), (1, b""))
+        self.assertIn(b"unsupported SQLite journal length", refused.stderr)
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+            self.assertEqual(db.execute("SELECT priority,id FROM tasks").fetchall(), [(1, 2)])
+        self.assertTrue(self.path.read_bytes() == before, "SQLite recovery changed the original bytes")
+
     def test_shape(self):
         jobs.build_overflow(self.path)
         self.refuse(FINISH)  # Extra tables can reference the queue.

@@ -209,3 +209,5 @@ class JournalImage(unittest.TestCase):
         self.replay(frame(db[:18] + b"\2\2" + db[20:], log), b"WAL database")
         self.replay(frame(db[:16] + b"\x08\0" + db[18:], log), b"restored database header")
         self.replay(struct.pack(">II", 0xffffffff, 0), b"input limit")
+        self.replay(struct.pack(">II", 64*1024*1024 + 1, 0), b"input limit")
+        self.replay(struct.pack(">II", 0, 4096 + 16384*4104 + 1), b"input limit")

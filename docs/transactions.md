@@ -2033,8 +2033,14 @@ Use only complete, trusted pairs from a single transaction. SQLite checksums
 sample bytes and cannot identify a foreign pair or a whole missing segment.
 The adapter requires whole database pages, positive published record counts,
 power-of-two sectors from 512 through 65,536 bytes and at most 64 MiB each
-for the database, journal and result. WAL and super-journals are outside this
-experiment. The on-disk recovery restrictions above still apply.
+for the database and result. The journal has the same limit except for a
+single published segment with 4 KiB pages and sectors. It can hold the
+4,096-byte header and all 16,384 records of 4,104 bytes each. The
+[full-size DELETE](../transactions/test_delete_overflow.py) saves all
+67,244,032 journal bytes before a stop at database sync. SQLite and
+in-memory replay must both restore the original 64 MiB file exactly.
+WAL and super-journals are outside this experiment. The on-disk recovery
+restrictions above still apply.
 
 ## A thousand transactions on one file
 

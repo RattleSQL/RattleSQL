@@ -5,7 +5,7 @@ use crate::changes::Changes;
 use crate::journal::{MAGIC, checksum, word};
 
 // Next header starts at the next sector boundary, including the current
-// position if already aligned. The input file is capped at 64 MiB.
+// position if already aligned. Multi-segment journals stop at 64 MiB.
 #[total]
 fn aligned(pos: usize, sector: usize) -> usize
     ensures limited {
@@ -29,6 +29,9 @@ pub fn committed(bytes: &[u8], target: &[u8]) -> bool {
 }
 
 const LIMIT: usize = 64 * 1024 * 1024;
+// A full-image journal needs its own sector and one page number and
+// checksum per saved page. Keep the database and restored image at LIMIT.
+const JOURNAL_LIMIT: usize = PAGE + (LIMIT / PAGE) * (PAGE + 8);
 
 struct Journal {
     size: usize,
@@ -39,7 +42,7 @@ struct Journal {
 // Validate the entire log, including an optional unpublished final segment.
 // Only the fixed fixture has an independent copy of every original page.
 fn parse(bytes: &[u8], original: Option<&[u8]>) -> Check<Journal> {
-    if bytes.len() < 512 || bytes.len() > LIMIT { return Err("unsupported SQLite journal length"); }
+    if bytes.len() < 512 || bytes.len() > JOURNAL_LIMIT { return Err("unsupported SQLite journal length"); }
     let pages = word(bytes, 16) as usize;
     let sector = word(bytes, 20) as usize;
     let size = word(bytes, 24) as usize;
@@ -48,6 +51,14 @@ fn parse(bytes: &[u8], original: Option<&[u8]>) -> Check<Journal> {
     }
     if size < 512 || size > 65536 || size & (size - 1) != 0 || pages == 0 || pages > LIMIT / size {
         return Err("unsupported SQLite journal dimensions");
+    }
+    if bytes.len() > LIMIT {
+        // Only the writer's single published 4 KiB segment can exceed
+        // LIMIT. Such a segment never needs alignment for a next header.
+        let count = word(bytes, 8) as usize;
+        if sector != PAGE || size != PAGE || count > pages || bytes.len() != PAGE + count * (PAGE + 8) {
+            return Err("unsupported SQLite journal length");
+        }
     }
     if let Some(old) = original {
         if size != PAGE || pages * size != old.len() || sector > 4096 {
@@ -145,7 +156,7 @@ pub fn replay() -> Check<()> {
     input.read_exact(&mut lengths).map_err(|_| "missing journal input sizes")?;
     let n = word(&lengths, 0) as usize;
     let m = word(&lengths, 4) as usize;
-    if n > LIMIT || m > LIMIT { return Err("journal input limit exceeded"); }
+    if n > LIMIT || m > JOURNAL_LIMIT { return Err("journal input limit exceeded"); }
     let mut db = vec![0u8; n];
     let mut log = vec![0u8; m];
     input.read_exact(&mut db).map_err(|_| "short database input")?;
