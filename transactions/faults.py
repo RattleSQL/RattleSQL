@@ -24,6 +24,7 @@ import test_index_insert
 import test_index_reuse
 import test_index_unique
 import test_index_update
+import test_insert_overflow
 import test_integer_resize
 import test_overflow_priority
 import test_singleton
@@ -292,6 +293,11 @@ def index_scans(path):
         return [test_index_update.ordered(db, hint) for hint in ('INDEXED BY "by priority"', 'NOT INDEXED')]
 
 
+def body_scans(path):
+    with closing(sqlite3.connect(path)) as db:
+        return [test_insert_overflow.contents(db, hint) for hint in ('INDEXED BY "by priority"', 'NOT INDEXED')]
+
+
 def update_case(path, label):
     # Each edit starts with a closed SQLite file. Moving to a full leaf
     # changes the root and can involve a third child besides the endpoints.
@@ -305,9 +311,9 @@ def update_case(path, label):
         free = 2 if label.endswith("reusewide") else 0
         return test_integer_resize.build_width(path, free), index_scans, test_integer_resize.WIDTH_PAGES
     if label in ("longbody", "unlongbody"):
-        return test_overflow_priority.build_overflow(path), index_scans, test_overflow_priority.WRITES
+        return test_overflow_priority.build_overflow(path), body_scans, test_overflow_priority.WRITES
     if label in ("finish", "unfinish"):
-        return test_delete_overflow.build_finish(path), index_scans, test_delete_overflow.WRITES
+        return test_delete_overflow.build_finish(path), body_scans, test_delete_overflow.WRITES
     if label in ("maximum", "unmaximum"):
         return test_delete_tree.build_leaf(path), index_scans, test_delete_tree.LEAF_PAGES
     if label in ("divider", "undivider"):

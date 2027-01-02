@@ -21,6 +21,7 @@ import test_index_insert
 import test_index_reuse
 import test_index_unique
 import test_index_update
+import test_insert_overflow
 import test_integer_resize
 import test_overflow_priority
 import test_singleton
@@ -336,7 +337,10 @@ def update_index(kind):
         start, final = frames["ready"].db, frames["durable"].db
         reference = root / "reference.db"
         reference.write_bytes(start)
+        # A matching index cannot detect a missing or truncated description.
         ordered = test_index_update.ordered
+        if kind in ("long job", "long body"):
+            ordered = test_insert_overflow.contents
         with closing(sqlite3.connect(reference)) as db:
             original = ordered(db, "NOT INDEXED")
             crash.require(db.execute(sql).rowcount == 1, "expected one updated row")
