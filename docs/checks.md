@@ -38,6 +38,8 @@ Test new syntax beyond those cases with small fixtures. Retain the [91 corpus ch
   Check the copied divider, all 17 Python stops and the next SQLite insert. Keep the file at 28 KiB.
 - A [third table leaf](transactions.md#when-the-table-leaf-is-full) adds 92 commit and 68 undo stops.
   Growing both trees adds 138 and 104. Check test_nine_writes through all 18 Python stops.
+- [Job 532](transactions.md#when-the-table-leaf-is-full) adds 66 commit and 50 undo stops.
+  Check test_fill_four_table_leaves and test_split_between_untouched_leaves for both stale bounds.
 - [Grow both roots](transactions.md#from-empty-to-372-jobs) through 308 commit and 214 undo stops.
   Run test_grow_from_empty, test_partial_root_split and test_sql_queue with the fresh and SQLite schemas.
 - [Delete a promoted priority](transactions.md#draining-a-multi-page-queue) through 50 commit and 34 undo stops.
@@ -57,7 +59,7 @@ Test new syntax beyond those cases with small fixtures. Retain the [91 corpus ch
 - `make counterexample` checks the [standalone decoder](../examples/varint/README.md) and
   replays both errors in the full reader. Use `make varint-case` to check only the small package.
 - `make fault-test disk-proof` checks [page coverage and call order](transactions.md#any-commit-any-power-cut).
-  Match Linux call traces, including the [788 UPDATE, 816 INSERT and 592 DELETE faults](transactions.md#failed-system-calls).
+  Match Linux call traces, including the [788 UPDATE, 936 INSERT and 592 DELETE faults](transactions.md#failed-system-calls).
 - `make crash-test crash-verify` replays [24 SQLite journals](transactions.md#replay-a-captured-journal)
   over stdin. Compare restored bytes, integrity and typed reads. Require empty output on malformed input.
 

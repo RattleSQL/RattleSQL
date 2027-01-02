@@ -261,6 +261,10 @@ a different call trips or execution proceeds past the fault.
 | Undo all six writes | 12 | 12 | 8 | 0 |
 | Add a third table leaf and rotate the index | 22 | 22 | 17 | 1 |
 | Undo all nine writes | 15 | 15 | 11 | 0 |
+| Append a fourth table leaf and rotate the index | 21 | 21 | 16 | 1 |
+| Undo seven pages and truncate | 14 | 14 | 10 | 0 |
+| Take a fourth table leaf from a trunk | 20 | 20 | 15 | 1 |
+| Undo all seven writes | 13 | 13 | 9 | 0 |
 | Append a table leaf and an index leaf | 21 | 21 | 16 | 1 |
 | Restore six pages and truncate | 13 | 13 | 9 | 0 |
 | Reuse a trunk and leaf across both trees | 21 | 21 | 16 | 1 |
@@ -313,10 +317,12 @@ Each of the three INSERT layouts where only the index needs room restored
 restored 36 of 38. Appending both children restored 34 of 36.
 Adding a third table leaf restored 32 of 34 with either an append or a
 reused trunk. Rotating the index at the same time restored 38 of 40.
-Growing both trees restored 36 of 38 with and without free pages.
+Adding a fourth table leaf restored 36 of 38 with an append and 34
+of 36 with a free leaf. Growing both trees restored 36 of 38 with
+and without free pages.
 Removing the middle job, deleting the last job and refilling the queue
 each restored 26 of 28. Only EIO and ENOSPC on the final directory sync
-left the new bytes. All 726 interruptions during explicit undo of these
+left the new bytes. All 772 interruptions during explicit undo of these
 edits recovered the old file, including its length when truncation failed. Each published journal
 had the expected old pages and original length. In-memory replay
 before recovery also restored the original file.
@@ -391,6 +397,8 @@ Counts include rollback. The same disk image can occur at several boundaries.
 | [INSERT appending a third table leaf](#when-the-table-leaf-is-full) | 26 | 432 | 227 |
 | INSERT turning a trunk into a table leaf | 26 | 528 | 323 |
 | INSERT adding a table leaf and rotating the index | 32 | 4,112 | 2,563 |
+| INSERT appending a fourth table leaf | 30 | 1,680 | 899 |
+| INSERT reusing a fourth table leaf | 28 | 1,040 | 643 |
 | INSERT appending a leaf to each tree | 29 | 1,360 | 707 |
 | INSERT reusing a leaf and trunk across both trees | 30 | 2,064 | 1,283 |
 | [INSERT growing the table root](#from-empty-to-372-jobs) | 23 | 184 | 91 |
@@ -414,12 +422,12 @@ Counts include rollback. The same disk image can occur at several boundaries.
 | [DELETE the last job](#draining-and-refilling-a-queue) | 20 | 80 | 43 |
 | [INSERT into the empty queue](#draining-and-refilling-a-queue) | 20 | 80 | 43 |
 
-For each of these 38 edits, SQLite kept the commit in two cases and restored the
+For each of these 40 edits, SQLite kept the commit in two cases and restored the
 original bytes in every other case. We checked both scans, integrity and
 file length each time. With a published journal, RattleSQL independently
-replayed the bytes in memory. All 15,416 replays matched the original,
+replayed the bytes in memory. All 17,088 replays matched the original,
 including the unused bytes at the end of each old freelist page. Of
-those replays, 8,468 came from the INSERTs and 2,576 from the DELETEs.
+those replays, 10,140 came from the INSERTs and 2,576 from the DELETEs.
 The nine-write INSERT alone contributed 2,052.
 
 In the negative control, deleting the journal without first syncing the
@@ -1473,8 +1481,9 @@ takes a complete key out of a child. Dropping the table row or leaving
 a duplicate index entry would break one of the two scans.
 The [planner](../src/update.rt) accounts for cell bytes and two-byte slots,
 checks the old bounds and keeps the existing child links. Both leaves
-must be nonempty children of the same two-child table root. A split
-requiring a fourth table leaf is still refused.
+must be nonempty children of the same table root. The writer takes
+the next leaf, or the preceding one at the right edge. A split needs
+room for another child link in the root.
 
 **What happens at 355 jobs?** In the [Python test](../bindings/test_experimental_update.py)
 `test_both_table_leaves_full`, pages 3 and 4 each hold 177 jobs.
@@ -1494,6 +1503,24 @@ The [Python test](../bindings/test_experimental_update.py) also checks
 all 17 stops with a surviving freelist trunk. The third leaf adds 92 commit
 and 68 rollback stops. Rotate an index divider during that split and
 the writer changes nine pages. Python tests all 18 stops on that path.
+
+**What happens at 532 jobs?** Three leaves hold 177 full-width jobs
+each. [The previous writer](https://github.com/RattleSQL/RattleSQL/tree/cf6fc92445c935acc1ca943d95ddf6ea6bbda21c55cdffe3dbed962299d1433f)
+refused the next insert. On main, adding the smallest ticket splits
+the first two leaves into three. Page 10 is new but comes before page
+5 in ticket order. The four leaves hold 133, 133, 89 and 177 jobs.
+Inserting at the other end with two free pages instead takes page 11
+from the freelist and keeps page 10 as its trunk.
+
+Run `make crash-test power-test fault-test`. With SQLite 3.53.1,
+[test_fourth_table_leaf](../transactions/test_index_insert.py) checks
+both index directions at 66 commit and 50 undo stops. Alternating
+ends fills all four leaves with 708 jobs. Four duplicate tickets leave
+the file untouched. SQLite then removes a boundary ticket. Inserting
+in the middle and refilling that ticket gives 709 jobs. Both engines
+agree on the table and index after each edit. A
+[second test](../transactions/test_table_root.py) moves a stale upper
+bound onto a new leaf and lets SQLite refill it.
 
 **Can both trees grow together?** Start 371 jobs at rowid `2**49 - 4`.
 The first four rowids save one byte each in the table. The left leaf

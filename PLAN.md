@@ -16,22 +16,20 @@ wrong results and unconfirmed results. Tie proofs to a concrete failure and stat
 
 ## Now
 
-**M55 is next.** Insert job 532 into a disposable queue with three full table leaves.
+**M56 is next.** Finish a job whose description spills onto multiple pages.
 Keep the ordinary CLI, Python and Node packages read-only.
 
-**Next action.** Reproduce the last refusal in
-[test_table_growth_limits](transactions/test_index_insert.py). Follow the two-child assumption in
-[table_pair](src/tree.rt) and the parent rebuild in [update.rt](src/update.rt).
+**Next action.** Use the queue in [test_overflow_priority](transactions/test_overflow_priority.py)
+with just the tasks table. Follow the row through [delete_leaf](src/tree.rt) and [release](src/update.rt).
 
-**Acceptance.** Fill a fourth table leaf. Compare table and index scans and integrity with SQLite
-after alternating ends and a middle insert. Refuse duplicate tickets without changing the file.
-Check append and free-page reuse with `make crash-test power-test fault-test queue-cycle`.
+**Acceptance.** Return the entire overflow chain without losing other jobs. Check commit and undo,
+including zero-filled pages, then have SQLite reuse the pages. Run
+`make crash-test power-test fault-test queue-cycle` on disposable files.
 
 **Queue.** Prioritize a reproducible application failure over an example.
 
-1. Let a worker finish a job that has a long description. Recover and reuse the returned overflow chain.
-2. Exercise an ordinary unique priority constraint through an indexed edit and a failed duplicate.
-3. Keep the same database usable after a rejected batch. Check rollback from Python and Node on the v0.5 path.
+1. Exercise an ordinary unique priority constraint through an indexed edit and a failed duplicate.
+2. Keep the same database usable after a rejected batch. Check rollback from Python and Node on the v0.5 path.
 
 ## What stays on hold
 
@@ -169,6 +167,7 @@ Keep the [checks that already pass](docs/checks.md) green. No SQLite fallback in
 - [x] M52. [Move a job with a long description](docs/transactions.md#changing-the-size-of-a-priority).
 - [x] M53. [Alternate writers on a fresh queue](docs/transactions.md#one-queue-two-writers).
 - [x] M54. [Verify the v0.4 queue and nine former refusals](docs/transactions.md#nine-queue-edits).
+- [x] M55. [Insert job 532](docs/transactions.md#when-the-table-leaf-is-full) and split between untouched leaves.
 
 ## How to iterate
 

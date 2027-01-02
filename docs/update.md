@@ -253,9 +253,10 @@ one 4,096-byte leaf within the 64 MiB limit. Otherwise it can
 Allocation and release require auto-vacuum off. Before using the freelist the writer
 checks page ownership across all trees, including unrelated indexes and overflow.
 On INSERT a full single-page index can [grow two children](https://rattlesql.dev/coverage.html#root-split)
-by reusing or appending pages. On main, two full table leaves can grow to
-three. The v0.3.2 preview requires the new row to fit its original table
-leaf. Indexes deeper than two levels remain outside the preview.
+by reusing or appending pages. On main, a full table leaf can share space
+with its neighbor or split the pair into three. The [532nd job](transactions.md#when-the-table-leaf-is-full)
+adds a fourth leaf without disturbing the other end of the queue.
+The v0.3.2 preview requires the new row to fit its original table leaf. Indexes deeper than two levels remain outside the preview.
 SQLite may pack the same rows more tightly.
 
 The writer scans the table to verify the entire index. Constraints,
