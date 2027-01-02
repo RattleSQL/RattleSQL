@@ -7,6 +7,7 @@ import batches
 import test_delete_overflow as finish
 import test_index_insert as insert
 import test_index_reuse as reuse
+import test_index_update as index
 import test_update as update
 from test_split_chain import BASE, PAGE
 
@@ -15,6 +16,11 @@ BODY = "worker's " + "雪"*2999 + "🧰"
 APPEND = (1, 2, 3, 4, 5)
 REUSE = (1, 3, 4, 5, 6, 9)
 TABLE = "CREATE TABLE tasks(id INTEGER PRIMARY KEY, priority INTEGER NOT NULL, body TEXT NOT NULL)"
+
+
+def contents(db, hint):
+    # A good covering index alone cannot tell us if the body survived.
+    return index.ordered(db, hint), db.execute(finish.TABLE).fetchall()
 
 
 def statement(body=BODY, ticket=BASE, priority=BASE):
