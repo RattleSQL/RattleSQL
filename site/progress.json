@@ -1,7 +1,7 @@
 {
-  "release": "v0.3.2",
-  "updated": "2026-12-30",
-  "today": "Python can recover winning Optuna settings and export linked Django records from a private SQLite backup. The separate experimental writer can add, move and remove jobs in a disposable queue. SQLite handles recovery.",
+  "release": "v0.4.0",
+  "updated": "2027-01-02",
+  "today": "The CLI and drivers are read-only. The separate experimental writer emptied a disposable queue of 186 jobs. SQLite and RattleSQL refilled it without growing the 36 KiB file. SQLite handles recovery.",
   "rows": [
     {
       "name": "Open SQLite files",
@@ -27,8 +27,8 @@
     {
       "name": "Save changes",
       "detail": "Create tables, add, edit and delete rows",
-      "works": [1, "One-row write preview"],
-      "tested": [1, "Index splits, merges and reuse"],
+      "works": [1, "One-row queue edits"],
+      "tested": [1, "Unique priorities and long text"],
       "proved": [0, "Not yet"]
     },
     {
