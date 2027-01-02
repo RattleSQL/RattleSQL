@@ -1,7 +1,7 @@
 # What did Python applications ask SQLite to do?
 
 Which settings should I use to retrain a classifier that fits in
-64 KiB? In v0.3.2, the [Optuna command](#which-model-fits-in-64-kib)
+64 KiB? In v0.4.0, the [Optuna command](#which-model-fits-in-64-kib)
 exports a three-tree forest's settings from a SQLite backup.
 The same wheel runs a [discount report](#which-customers-got-a-discount)
 and follows [Django article links](#next-and-previous-articles).
@@ -96,7 +96,7 @@ filters. A total order lets the test check which rows survive pagination.
 
 ## Can Optuna find the best trial on a backup?
 
-**Yes, with the v0.3.2 wheel.** Change `sqlite:///study.db` to
+**Yes, with the v0.4.0 wheel.** Change `sqlite:///study.db` to
 `sqlite+rattlesql:///study.db`. Optuna 5.1.0 returns trial **2**,
 score **0.1** and `{"x": 0.1}` through SQLAlchemy 2.1.10.
 [Try three outcomes](https://rattlesql.dev/coverage.html#optuna).
@@ -111,7 +111,7 @@ The optional extra installs Optuna and SQLAlchemy. The base wheel needs neither.
 
 ```sh
 python3 -m venv .local/report
-.local/report/bin/python -m pip install 'rattlesql[optuna]==0.3.2'
+.local/report/bin/python -m pip install 'rattlesql[optuna]==0.4.0'
 copy=$(.local/report/bin/rattlesql-snapshot study.db) &&
 .local/report/bin/rattlesql-study "$copy" --list
 ```
@@ -580,7 +580,7 @@ on all three projects.
 | [Django 6.0.11](../tools/django-shadow.lock) | basic, lookup, aggregation, expressions, queries | 1,008 | 30 | 3 |
 | [Wagtail 8.1.1](../tools/wagtail-shadow.lock) | Page querysets, collections, locales and revisions with Django 6.0.11 | 127 | 0 | 0 |
 
-On main **6,977 of 9,439 SELECTs matched**. None of the completed
+With [v0.4.0](release.md#checks-for-v040) **6,977 of 9,439 SELECTs matched**. None of the completed
 comparisons differed. The remaining 2,462 couldn't be compared. A passing
 upstream test can include many refusals or never execute a SELECT.
 
@@ -615,7 +615,7 @@ See [Django's earlier results](django.md) for changes across reader builds.
 backend and uses Django's own [lookup models](../tools/article_report.py)
 from the verified source archive. SQLite creates the example and takes
 a private backup. Each backend reads that backup in two fresh processes.
-The v0.3.2 wheel supports this read-only configuration for a separate
+The v0.4.0 wheel supports this read-only configuration for a separate
 report process. Install it with the `[django]` extra in place of `[optuna]`
 in the [setup above](#check-your-own-settings).
 
