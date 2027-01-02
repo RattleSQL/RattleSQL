@@ -22,6 +22,7 @@ import test_index_cross
 import test_index_delete
 import test_index_insert
 import test_index_reuse
+import test_index_unique
 import test_index_update
 import test_integer_resize
 import test_overflow_priority
@@ -298,6 +299,8 @@ def update_case(path, label):
     if merge:
         build, writes, *_ = merge
         return build(path), index_scans, writes
+    if label in ("distinct", "undistinct"):
+        return test_index_unique.build_unique(path), index_scans, test_integer_resize.WIDTH_PAGES
     if label in ("widen", "unwiden", "reusewide", "unreusewide"):
         free = 2 if label.endswith("reusewide") else 0
         return test_integer_resize.build_width(path, free), index_scans, test_integer_resize.WIDTH_PAGES
@@ -583,6 +586,7 @@ def main():
                   "third", "unthird", "trunk", "untrunk", "nine", "unnine",
                   "fourth", "unfourth", "free4", "unfree4",
                   "both", "unboth", "pair", "unpair",
+                  "distinct", "undistinct",
                   "widen", "unwiden", "reusewide", "unreusewide", "longbody", "unlongbody",
                   "maximum", "unmaximum", "divider", "undivider", "delete", "undelete",
                   "drain", "undrain", "refill", "unrefill", "finish", "unfinish"):

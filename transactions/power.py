@@ -19,6 +19,7 @@ import test_delete_tree
 import test_index_delete
 import test_index_insert
 import test_index_reuse
+import test_index_unique
 import test_index_update
 import test_integer_resize
 import test_overflow_priority
@@ -255,6 +256,7 @@ EDITS = {
     "long job": (test_delete_overflow.build_finish, test_delete_overflow.WRITES, 10, 4, 3),
     "table maximum": (test_delete_tree.build_leaf, test_delete_tree.LEAF_PAGES, 8, 0, 0),
     "tied divider": (test_delete_tree.build_divider, test_delete_tree.DIVIDER_PAGES, 8, 0, 0),
+    "unique": (test_index_unique.build_unique, test_integer_resize.WIDTH_PAGES, 5, 0, 0),
     "widen": (test_integer_resize.build_width, test_integer_resize.WIDTH_PAGES, 5, 0, 0),
     "widen reuse": (lambda p: test_integer_resize.build_width(p, 2), test_integer_resize.WIDTH_PAGES, 7, 0, 0),
     "long body": (test_overflow_priority.build_overflow, test_overflow_priority.WRITES, 10, 0, 0),
@@ -373,7 +375,7 @@ def update_index(kind):
         fixed = {3: (80, 20, 43, 36), 4: (144, 22, 83, 68),
                  5: (272, 24, 163, 132), 6: (528, 26, 323, 260),
                  7: (1040, 28, 643, 516), 8: (2064, 30, 1283, 1028), 9: (4112, 32, 2563, 2052)}
-        growth = {"widen": (184, 23, 91, 140),
+        growth = {"widen": (184, 23, 91, 140), "unique": (184, 23, 91, 140),
                   "first table split": (184, 23, 91, 140), "four children": (568, 25, 283, 524),
                   "three appended": (608, 26, 307, 532),
                   "split": (432, 26, 227, 292), "third append": (432, 26, 227, 292),
