@@ -278,6 +278,8 @@ a different call trips or execution proceeds past the fault.
 | Grow an index by widening an integer, append or reuse (each) | 18 | 18 | 13 | 1 |
 | Undo the wider integer and truncate | 10 | 10 | 6 | 0 |
 | Undo the wider integer and return two pages | 11 | 11 | 7 | 0 |
+| Grow a UNIQUE index by widening an integer | 18 | 18 | 13 | 1 |
+| Undo the UNIQUE split and truncate | 10 | 10 | 6 | 0 |
 | Move a priority beside a spilled field | 17 | 17 | 12 | 1 |
 | Undo that move | 10 | 10 | 6 | 0 |
 | DELETE a job with two overflow pages | 19 | 19 | 14 | 1 |
@@ -324,7 +326,7 @@ of 36 with a free leaf. Growing both trees restored 36 of 38 with
 and without free pages.
 Removing the middle job, deleting the last job and refilling the queue
 each restored 26 of 28. Only EIO and ENOSPC on the final directory sync
-left the new bytes. All 792 interruptions during explicit undo of these
+left the new bytes. All 808 interruptions during explicit undo of these
 edits recovered the old file, including its length when truncation failed. Each published journal
 had the expected old pages and original length. In-memory replay
 before recovery also restored the original file.
@@ -409,6 +411,7 @@ Counts include rollback. The same disk image can occur at several boundaries.
 | INSERT growing both roots with four free pages | 28 | 1,040 | 643 |
 | [UPDATE widening a priority](#changing-the-size-of-a-priority) | 23 | 184 | 91 |
 | UPDATE widening with two free pages | 24 | 272 | 163 |
+| [UPDATE growing a UNIQUE index](#one-job-per-priority) | 23 | 184 | 91 |
 | UPDATE beside an overflow chain | 22 | 144 | 83 |
 | [DELETE a job with two overflow pages](#finishing-a-long-job) | 26 | 528 | 323 |
 | [DELETE a table maximum](#draining-a-multi-page-queue) | 20 | 80 | 43 |
@@ -425,10 +428,10 @@ Counts include rollback. The same disk image can occur at several boundaries.
 | [DELETE the last job](#draining-and-refilling-a-queue) | 20 | 80 | 43 |
 | [INSERT into the empty queue](#draining-and-refilling-a-queue) | 20 | 80 | 43 |
 
-For each of these 41 edits, SQLite kept the commit in two cases and restored the
+For each of these 42 edits, SQLite kept the commit in two cases and restored the
 original bytes in every other case. We checked both scans, integrity and
 file length each time. With a published journal, RattleSQL independently
-replayed the bytes in memory. All 17,348 replays matched the original,
+replayed the bytes in memory. All 17,488 replays matched the original,
 including the unused bytes at the end of each old freelist page. Of
 those replays, 10,140 came from the INSERTs and 2,836 from the DELETEs.
 The nine-write INSERT alone contributed 2,052.
@@ -923,7 +926,7 @@ wins and the update returns busy.
 | A change of storage class | The replacement must keep its type |
 | An UPDATE needing new overflow or a table split | The changed row must fit its table leaf |
 | Triggers, CHECKs, foreign keys or unsupported dependent indexes | They would need to change or run too |
-| Tables with a UNIQUE or PRIMARY KEY index of their own | We don't yet work out which columns it covers |
+| Other implicit indexes | Only the [queue declaration](#one-job-per-priority) identifies the key unambiguously |
 | Editing the spilled bytes, WITHOUT ROWID, page sizes other than 4,096 | Outside this experiment |
 
 The tests for CHECK and foreign keys look for the word anywhere in the
@@ -1423,7 +1426,7 @@ In `test_refill` (seed 10611) SQLite deletes 60 jobs from each of two
 Each insert preserves the inode. SQLite's forced index and table scans
 and RattleSQL's physical index read match a separate SQLite file after
 every commit. Existing index children can redistribute or split.
-A duplicate rowid, unique or partial index prevents the insert.
+A duplicate rowid, a [conflicting priority](#one-job-per-priority) or a partial index prevents the insert.
 A retry with an old change counter fails before journaling.
 
 ### One queue, two writers
@@ -1454,6 +1457,38 @@ the second native move. Both fixtures passed with SQLite
 3.46.1 and 3.53.1 using the fast transaction build and with SQLite 3.53.1
 using the checked executable from `make queue-cycle`. The Python adapter remains
 experimental and the SDK read-only.
+
+### One job per priority
+
+Can a second worker take a priority that moved out of a leaf? Run
+`make queue-cycle` on Linux. RattleSQL creates a named two-column
+queue with `CREATE UNIQUE INDEX`. The earlier writer refused this
+schema. On main, an attempted duplicate leaves all 185 jobs and the
+entire file unchanged. A free priority lets job 186 split both roots.
+
+The promoted priority still belongs to its job. RattleSQL refuses to
+give it to another ticket. SQLite then moves the original owner to a
+different priority. RattleSQL takes the freed value and deletes its
+new owner. SQLite claims it again. After a third refusal the next
+insert succeeds with a free value. The [test](../transactions/queue_cycle.py)
+checks the file, two scans and an equality lookup on ten reopens.
+
+The [index tests](../transactions/test_index_unique.py) also widen
+zero to the smallest signed integer, splitting a UNIQUE index in
+both directions. SQLite recovery covers 28 commit and 18 undo stops.
+A self assignment is a no-op. A different ticket with the same
+priority fails, even if the key is in the root. Run
+`make writer-fast-test crash-test power-test fault-test`.
+
+For existing queues the writer accepts an explicit single-column
+BINARY index in either direction. It also recognizes SQLite's one
+implicit index on a two-column table declared with `INTEGER PRIMARY KEY`
+and an `INT` or `INTEGER` priority, optionally NOT NULL, with
+`UNIQUE` on that column or `UNIQUE(priority)` on the table.
+The [fresh writer](../writer/README.md#start-an-indexed-queue) needs
+an explicit index. All priority keys must be integers. Composite
+constraints, conflict policies and partial indexes remain outside
+these cases. UPDATE refuses a possible incoming foreign key.
 
 ### From empty to 372 jobs
 
@@ -1659,7 +1694,7 @@ The run used CPU 4 of an Intel Xeon Platinum 8370C on Linux 6.18.64,
 Python 3.12.14 and SQLite 3.53.1. The new transaction executable had
 SHA-256 `7b37bf516292124de17838559c21996a005c1cc2249820a301feb518db4938b0`.
 
-Use one explicit non-unique BINARY index on one integer-affinity column,
+The measured workload uses one non-unique BINARY index on one integer-affinity column,
 all keys stored as integers, and schema format 4. The v0.3.1 preview
 requires one index leaf. Main also accepts a root above nonempty leaves.
 A split needs space in the parent and auto-vacuum off. It can append

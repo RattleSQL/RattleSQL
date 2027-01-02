@@ -84,7 +84,7 @@ also checks file identity, size, the counter and SQLite integrity.
 Call `experimental.delete(path, "DELETE FROM tasks WHERE id=2", expected_counter=token, experimental=True)`
 only on the disposable fixture. Use one table with an INTEGER PRIMARY KEY
 and an indexed integer priority, and no other schema objects beyond that
-one ordinary index. Keep auto-vacuum off. In v0.3.2 each tree must fit
+one priority index. Keep auto-vacuum off. In v0.3.2 each tree must fit
 on one page. On main, a [multi-page queue](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#draining-a-multi-page-queue)
 can also give pages back as jobs finish. A final TEXT column can hold
 a [long description](transactions.md#finishing-a-long-job). Deleting the job
@@ -173,8 +173,10 @@ column list in the same order. Use a two-column table with an INTEGER
 PRIMARY KEY and one ordinary BINARY index on the other column, which
 must have integer affinity. Existing keys must be integers.
 Leave auto-vacuum off. Triggers, CHECK,
-REFERENCES, AUTOINCREMENT, additional indexes, unique indexes and
-partial indexes can prevent an insert. A repeated rowid is an error.
+REFERENCES, AUTOINCREMENT, additional indexes and partial indexes can
+prevent an insert. A repeated rowid is an error. The v0.3.2 preview
+requires a non-unique index. On main, use [one job per priority](transactions.md#one-job-per-priority)
+to check a UNIQUE conflict and then reuse a released priority.
 
 **Try a full table leaf on main.** Build the preview from this checkout and
 repeat the example from the start with `VALUES({base-1},{base})`.
@@ -235,7 +237,7 @@ integer or text. The v0.3.2 archive requires the same integer width.
 On main, a [wider integer](https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#changing-the-size-of-a-priority)
 or a longer string must still fit the table leaf. If the row already
 uses overflow, only a same-width integer wholly on the leaf can change.
-For an indexed field use one ordinary, non-unique, single-column BINARY
+For an indexed field use one single-column BINARY
 index, schema format 4, integer affinity and all integer keys. The v0.3.1
 preview requires a single index leaf. The v0.3.2 preview also handles
 [a root over multiple leaves](https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/transactions.md#moving-an-indexed-key).

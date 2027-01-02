@@ -16,20 +16,19 @@ wrong results and unconfirmed results. Tie proofs to a concrete failure and stat
 
 ## Now
 
-**M56 is next.** Finish a job whose description spills onto multiple pages.
+**M58 is next.** Enqueue a replacement job with a long description on the same disposable file.
 Keep the ordinary CLI, Python and Node packages read-only.
 
-**Next action.** Use the queue in [test_overflow_priority](transactions/test_overflow_priority.py)
-with just the tasks table. Follow the row through [delete_leaf](src/tree.rt) and [release](src/update.rt).
+**Next action.** In [queue_cycle.finish](transactions/queue_cycle.py), give the refill to RattleSQL.
+Follow the two-column assumption in [insert](src/update.rt) and reuse the [writer](writer/src/indexed.rt).
 
-**Acceptance.** Return the entire overflow chain without losing other jobs. Check commit and undo,
-including zero-filled pages, then have SQLite reuse the pages. Run
-`make crash-test power-test fault-test queue-cycle` on disposable files.
+**Acceptance.** Check append and reuse through commit and undo. Compare the full text, both scans,
+integrity and page ownership after alternating writers. Reject a duplicate priority before allocating.
+Run `make crash-test power-test fault-test queue-cycle`.
 
 **Queue.** Prioritize a reproducible application failure over an example.
 
-1. Exercise an ordinary unique priority constraint through an indexed edit and a failed duplicate.
-2. Keep the same database usable after a rejected batch. Check rollback from Python and Node on the v0.5 path.
+1. Keep the same database usable after a rejected batch. Check rollback from Python and Node on the v0.5 path.
 
 ## What stays on hold
 
@@ -168,6 +167,8 @@ Keep the [checks that already pass](docs/checks.md) green. No SQLite fallback in
 - [x] M53. [Alternate writers on a fresh queue](docs/transactions.md#one-queue-two-writers).
 - [x] M54. [Verify the v0.4 queue and nine former refusals](docs/transactions.md#nine-queue-edits).
 - [x] M55. [Insert job 532](docs/transactions.md#when-the-table-leaf-is-full) and split between untouched leaves.
+- [x] M56. [Finish a long job](docs/transactions.md#finishing-a-long-job) and reuse the overflow chain.
+- [x] M57. [Give each priority one owner](docs/transactions.md#one-job-per-priority) across both writers.
 
 ## How to iterate
 

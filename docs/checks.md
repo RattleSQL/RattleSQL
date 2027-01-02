@@ -48,6 +48,8 @@ Test new syntax beyond those cases with small fixtures. Retain the [91 corpus ch
   Test 4,088 bytes and one byte more. Keep the local end of a spilled row in test_overflow_priority (26 and 18 stops).
 - [Finish a long job](transactions.md#finishing-a-long-job) at 30 commit and 22 undo stops.
   Keep test_full_journal at 64 MiB and test_delete_across_trunks at 1,018 free pages.
+- [One job per priority](transactions.md#one-job-per-priority) checks 28 commit and 18 undo stops.
+  Keep test_unique_queue, test_index_unique and three refusals on the same file in `make queue-cycle`.
 - [Nine edits across releases](transactions.md#nine-queue-edits) compare v0.3.2 with main and SQLite.
   Run `transactions/compare_updates.py --queue-edits` on the same inputs as the sector model.
 - [Six edits](transactions.md#six-edits-with-free-pages-or-empty-leaves) compare checked writers with
@@ -61,7 +63,7 @@ Test new syntax beyond those cases with small fixtures. Retain the [91 corpus ch
 - `make counterexample` checks the [standalone decoder](../examples/varint/README.md) and
   replays both errors in the full reader. Use `make varint-case` to check only the small package.
 - `make fault-test disk-proof` checks [page coverage and call order](transactions.md#any-commit-any-power-cut).
-  Match Linux call traces, including the [788 UPDATE, 936 INSERT and 646 DELETE faults](transactions.md#failed-system-calls).
+  Match Linux call traces, including the [836 UPDATE, 936 INSERT and 646 DELETE faults](transactions.md#failed-system-calls).
 - `make crash-test crash-verify` replays [24 SQLite journals](transactions.md#replay-a-captured-journal)
   over stdin. Compare restored bytes, integrity and typed reads. Require empty output on malformed input.
 
