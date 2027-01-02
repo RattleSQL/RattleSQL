@@ -76,6 +76,11 @@
       #optuna :is(th, td) { padding: .45rem .12rem; font-size: .76rem; }
     }
     .page-replay { max-width: 52rem; }
+    #queue-refill :is(th,td):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+    #queue-refill td:last-child { white-space: nowrap; }
+    @media (max-width: 420px) {
+      #queue-refill :is(th,td) { padding-inline: .2rem; font-size: .77rem; }
+    }
     #root-split { border-bottom: 1px solid var(--line); }
     #root-length { color: var(--cream); margin: 1.25rem 0 .65rem; font: 600 1.25rem Space, sans-serif; }
     #root-tree { text-align: center; margin: 1rem 0; }
@@ -603,7 +608,7 @@
         <ol id="trial-bars" start="0" aria-label="First five trials"></ol>
         <output id="trial-answer" aria-live="polite"></output>
       </div>
-      <p>With the <a href="https://pypi.org/project/RattleSQL/0.3.2/">v0.3.2 wheel</a>, switch the URL to
+      <p>With the <a href="https://pypi.org/project/RattleSQL/0.4.0/">v0.4.0 wheel</a>, switch the URL to
         <code>sqlite+rattlesql:///study.db</code> on a private, closed backup.
         If scores tie, the engines can return different settings for <code>best_trial</code>.</p>
       <details>
@@ -613,7 +618,7 @@
           and Python 3.12, install the reader separately from training. The snapshot command uses SQLite
           to copy committed data, including changes in the WAL. Training can continue.</p>
         <pre>python3 -m venv .local/report
-.local/report/bin/python -m pip install 'rattlesql[optuna]==0.3.2'
+.local/report/bin/python -m pip install 'rattlesql[optuna]==0.4.0'
 copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
 .local/report/bin/rattlesql-study "$copy" --json</pre>
         <p>For multiple studies, use <code>--list</code> to find the name, then add <code>--study "model-A"</code>.
@@ -634,8 +639,8 @@ copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
           <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/release.md#checks-for-v032">repeat run</a>
           took 1.1 to 2.6 seconds in compact mode.
           In v0.3.2 each extra winner needs a separate lookup. With
-          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md#ten-thousand-trials">200 tied winners</a>,
-          main read all their parameters in two queries instead of 200.</p>
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/docs/applications.md#ten-thousand-trials">200 tied winners</a>,
+          v0.4.0 can read all their parameters in two queries instead of 200.</p>
         <p>With 5 or 1,000 trials, both drivers returned trial 2. Full exports include Python startup
           and checking every completed trial for ties. Repeated <code>best_trial</code> calls took
           longer with RattleSQL at the 95th percentile in both orders.</p>
@@ -655,11 +660,47 @@ copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
     </section>
     <section id="releases" aria-labelledby="releases-title">
       <h2 id="releases-title">Release by release</h2>
-      <p>Each release runs the same 24 queries on one sample database. A filled square means the values, types and row order matched SQLite. An empty square means the reader refused the query.</p>
-      <p><strong>Use the writer preview on disposable files only.</strong>
+      <p>In <a href="https://github.com/RattleSQL/RattleSQL/releases/tag/v0.4.0">v0.4.0</a>,
+        the CLI and drivers can list jobs in priority order without reading their descriptions.
+        They remain read-only. Use the separate writer preview on disposable files only.</p>
+      <details id="queue-refill" class="page-replay">
+        <summary>Can two writers refill a 186-job queue in 36 KiB?</summary>
+        <p>Each priority belongs to one job. When job 186 requests a priority already in use,
+          the writer leaves every byte unchanged. The next attempt uses a free priority and succeeds.
+          The 9,010-byte description needs two overflow pages. The table and index each need two new pages.</p>
+        <table>
+          <caption>One queue with unique priorities · 4 KiB pages</caption>
+          <thead><tr><th scope="col">Step</th><th scope="col">Jobs</th><th scope="col">Free pages</th><th scope="col">File</th></tr></thead>
+          <tbody>
+            <tr><td>RattleSQL creates the queue</td><td>185</td><td>0</td><td>12 KiB</td></tr>
+            <tr><td>RattleSQL adds the long job</td><td>186</td><td>0</td><td>36 KiB</td></tr>
+            <tr><td>RattleSQL empties the queue</td><td>0</td><td>6</td><td>36 KiB</td></tr>
+            <tr><td>SQLite adds the long job</td><td>1</td><td>4</td><td>36 KiB</td></tr>
+            <tr><td>RattleSQL restores the short jobs</td><td>186</td><td>0</td><td>36 KiB</td></tr>
+          </tbody>
+        </table>
+        <p>Why check every description? Changing the final 🧰 to 🧱 on a copy passed both the
+          index scan and SQLite’s <code>integrity_check</code>. Reading the full row caught it.</p>
+        <p>Run <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/docs/transactions.md#refilling-a-queue-with-descriptions"><code>make queue-cycle</code></a>
+          on Linux from the v0.4.0 checkout. After setup, each edit commits one row. SQLite handles recovery.</p>
+      </details>
+      <details id="queue-scan" class="page-replay">
+        <summary>Can four page visits find all 1,200 jobs?</summary>
+        <p>On a separate queue, filtering out missing priorities would skip 240 jobs.
+          This query keeps them all, without fetching any descriptions.</p>
+        <pre>SELECT priority, ticket
+FROM jobs INDEXED BY pickup
+ORDER BY priority DESC, ticket</pre>
+        <p>With an index on <code>priority DESC</code>, the reader visited four index pages.
+          Forcing a table scan with <code>NOT INDEXED</code> took 603 visits.
+          Both results matched SQLite. These counts exclude schema pages.</p>
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/docs/indexes.md#all-jobs-in-priority-order">Check both scan directions</a>
+      </details>
+      <p><strong>Upgrading from an older preview?</strong>
         If a table declaration contains a
-        <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/update.md#byte-order-marks-in-stored-sql">byte-order mark</a>,
+        <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/docs/update.md#byte-order-marks-in-stored-sql">byte-order mark</a>,
         use SQLite. The v0.3.2 reader can select the wrong column and the preview can write to it.
+        v0.4.0 refuses these ambiguous declarations.
         The v0.3.0 and v0.3.1 previews can also update the wrong row if the key is named <code>"NULL"</code>.</p>
       <details id="full-leaf" class="page-replay">
         <summary>How did 1,100 jobs become 1,101 index entries?</summary>
@@ -749,20 +790,21 @@ copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
         <p>Reusing a page saves space in the database. The journal grows because it must save the page’s old bytes for rollback.</p>
         <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/update.md#add-a-job-on-main">Try this INSERT in v0.3.2</a>
         <p>What if the new job belongs on a full table page? v0.3.2 refuses that insert.
-          On main, <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#when-the-table-leaf-is-full">two table pages can share the load</a>.
+          In v0.4.0, <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/docs/transactions.md#when-the-table-leaf-is-full">two table pages can share the load</a>.
           Pages 3 and 4 go from 177 and 8 jobs to 93 each. With two free pages for the index,
           the file stays at 28 KiB.</p>
-        <p>Fill both pages with 177 jobs each and add one more. On main the writer makes
+        <p>Fill both pages with 177 jobs each and add one more. The v0.4.0 writer makes
           room for job 355 by spreading the rows over three pages, with 133, 133 and 89 jobs.
           SQLite reads all 355 and can add the next one.</p>
-        <p><a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#from-empty-to-372-jobs">Start from empty</a>
+        <p><a href="https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/docs/transactions.md#from-empty-to-372-jobs">Start from empty</a>
           and RattleSQL now gets past the first split at job 178. On this queue
           the first 372 inserts grow a 12 KiB file to 36 KiB. SQLite adds job 373.</p>
         <p>Can we finish every job and use the space again? Run
-          <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/transactions.md#one-queue-two-writers"><code>make queue-cycle</code></a>
-          on main. RattleSQL creates a separate queue. Finishing 372 jobs frees six pages.
+          <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/docs/transactions.md#one-queue-two-writers"><code>make queue-cycle</code></a>
+          in v0.4.0. RattleSQL creates a separate queue. Finishing 372 jobs frees six pages.
           Refilling the queue uses all six and keeps the file at 36 KiB.</p>
       </details>
+      <p>Each release runs the same 24 queries on one sample database. A filled square means the values, types and row order matched SQLite. An empty square means the reader refused the query.</p>
       <div class="scores" aria-label="Matches out of 24 reads">
         <div><span>v0.1.0</span><div class="cells" aria-hidden="true"></div><strong>1 / 24</strong></div>
         <div><span>v0.2.0</span><div class="cells" aria-hidden="true"></div><strong>15 / 24</strong></div>
@@ -771,6 +813,7 @@ copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
         <div><span>v0.3.0</span><div class="cells" aria-hidden="true"></div><strong>24 / 24</strong></div>
         <div><span>v0.3.1</span><div class="cells" aria-hidden="true"></div><strong>24 / 24</strong></div>
         <div><span>v0.3.2</span><div class="cells" aria-hidden="true"></div><strong>24 / 24</strong></div>
+        <div><span>v0.4.0</span><div class="cells" aria-hidden="true"></div><strong>24 / 24</strong></div>
       </div>
       <div class="replay">
       <div class="pick">
@@ -789,6 +832,7 @@ copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
           <span>v0.3.0<strong class="pass">Match</strong></span>
           <span>v0.3.1<strong class="pass">Match</strong></span>
           <span>v0.3.2<strong class="pass">Match</strong></span>
+          <span>v0.4.0<strong class="pass">Match</strong></span>
         </div>
       </div>
       <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/features.md#reproduce-in-sqlite">Reproduce the 24 reads ↗</a>
@@ -797,7 +841,7 @@ copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
     <details id="engines">
       <summary>SQLite, RattleSQL and Turso</summary>
       <p>On <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/features.md">24 fixed reads</a>,
-        v0.1.0 matched SQLite once, v0.2.0 matched 15 times and <a href="#releases">v0.2.1 through v0.3.2 matched all 24</a>.
+        v0.1.0 matched SQLite once, v0.2.0 matched 15 times and <a href="#releases">v0.2.1 through v0.4.0 matched all 24</a>.
         The last gap was <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/cli.md#recursive-integer-series">an integer series</a>.</p>
       <p>What did SQLAlchemy, Django and Wagtail ask SQLite to do?
         With v0.3.2, 6,974 of 9,439 SELECTs matched SQLite.
@@ -806,7 +850,7 @@ copy=$(.local/report/bin/rattlesql-snapshot study.db) &amp;&amp;
         two from Django and one from Wagtail.</p>
       <p>Django’s <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.3.2/docs/applications.md#can-django-restore-the-export">export in v0.3.2</a>
         kept all eight tag links, two untagged articles and an unused tag.
-        On main, <a href="https://github.com/RattleSQL/RattleSQL/blob/main/docs/applications.md#fetch-a-page-of-tags-in-two-queries">prefetching four tags</a>
+        In v0.4.0, <a href="https://github.com/RattleSQL/RattleSQL/blob/v0.4.0/docs/applications.md#fetch-a-page-of-tags-in-two-queries">prefetching four tags</a>
         took just two queries, even when we read every article list twice.
         Going the other way, we hid the Weather tag on a page of four articles.
         Both articles left with empty lists still appeared. Reading the page twice took two queries instead of nine.</p>
