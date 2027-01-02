@@ -17,6 +17,7 @@ import test_delete_tree
 import test_index_cross
 import test_index_delete
 import test_index_insert
+import test_insert_overflow
 import test_integer_resize
 import test_singleton
 import rattlesql
@@ -405,6 +406,19 @@ class ExperimentalUpdate(unittest.TestCase):
             db.execute(sql)
             db.commit()
         reopen(374, 3, 3, (base, base))
+
+    def test_insert_long_description(self):
+        # Twelve overflow pages exceed the old fixed allowance of
+        # nineteen stops. Include the final character in the SDK read.
+        self.path.unlink()
+        test_insert_overflow.build_append(self.path)
+        body = "worker's " + "雪"*16533 + "🧰"
+        sql = test_insert_overflow.statement(body)
+        reads = [("SELECT * FROM tasks NOT INDEXED ORDER BY id", ()),
+                 ('SELECT priority,id FROM tasks INDEXED BY "by priority" '
+                  'WHERE priority IS NOT NULL ORDER BY priority,id', ())]
+        self.check_insert(sql, reads, 24)
+        self.assertEqual(self.path.stat().st_size, 15*4096)
 
     def test_insert_and_split(self):
         self.path.unlink()

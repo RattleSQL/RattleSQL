@@ -5,7 +5,6 @@ from struct import unpack_from
 
 import batches
 import test_delete_overflow as finish
-import test_index_insert as insert
 import test_index_reuse as reuse
 import test_index_update as index
 import test_update as update
@@ -41,9 +40,9 @@ def build_reuse(path, direction="ASC"):
     return statement()
 
 
-class InsertOverflow(insert.InsertCase):
-    scans = finish.DeleteOverflow.scans
-    readers = finish.DeleteOverflow.readers
+class InsertOverflow(finish.DescriptionCase):
+    def refuse(self, sql, reason=None):
+        super().refuse(sql, reason, operation="insert")
 
     def test_enqueue(self):
         for build, writes, chain, header in (
