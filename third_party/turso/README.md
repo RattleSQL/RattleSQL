@@ -118,7 +118,7 @@ outside RattleSQL packages.
   [test_chain_parent](../../transactions/test_singleton.py) grows four separators by one byte each.
 * [balance_root](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L5585-L5655) pushes the contents of a full root down one level.
   Our [INSERT planner](../../src/update.rt) combines that step with balancing the children.
-  It reserves up to four pages from one snapshot. A table root copies a rowid, an index root
+  It reserves new children and overflow pages from one snapshot. A table root copies a rowid, an index root
   takes a complete key. [Fresh queues](../../writer/test_script.py) and
   [edits to SQLite queues](../../transactions/test_table_root.py) test these boundaries separately.
   [test_index_insert.py](../../transactions/test_index_insert.py) adapts Turso's
@@ -136,6 +136,11 @@ outside RattleSQL packages.
   a different leaf by proximity. The [stale payload regression](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L15500-L15531)
   fills an old page with 0xAB. [Our test](../../transactions/test_index_reuse.py) reuses it as an
   index leaf and checks that undo restores even the unused bytes.
+* Turso's [fill_cell_payload](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L10995-L11166)
+  links overflow pages through the pager. Our [encoder](../../writer/src/lib.rt) writes a private
+  chain numbered from one. The [planner](../../src/update.rt) remaps those links to reserved pages
+  after balancing both trees. The [stale suffix test](../../transactions/test_insert_overflow.py)
+  checks the unused tail of the last recycled page and restores it on rollback.
 * For an empty child we port the [shallower root](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/btree.rs#L5002-L5104)
   and [free_page](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/storage/pager.rs#L5894-L5941)
   to [one indexed move](../../src/update.rt). We combine just two children, clear each freed page and reserve

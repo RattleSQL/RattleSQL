@@ -9,6 +9,7 @@ import batches
 from crash import require
 import experimental
 import test_delete_overflow
+import test_insert_overflow
 import test_overflow_priority as long_job
 from update_demo import check, counter, queue_schema, queue_scripts
 
@@ -17,6 +18,19 @@ INSERT = 'INSERT INTO "work list" VALUES(?,?)'
 UPDATE = 'UPDATE "work list" SET priority=? WHERE ticket=?'
 DELETE = 'DELETE FROM "work list" WHERE ticket=?'
 TIES = 'SELECT ticket FROM "work list" INDEXED BY "pick next" WHERE priority=? ORDER BY ticket'
+
+
+def statement(sql, values):
+    # The preview takes literals. The independent SQLite control binds
+    # the original strings, including quotes and multi-byte characters.
+    def literal(v):
+        if v is None:
+            return "NULL"
+        if isinstance(v, str):
+            return "'" + v.replace("'", "''") + "'"
+        return str(v)
+
+    return sql.replace("?", "{}").format(*(literal(v) for v in values))
 
 
 class Run:
@@ -35,8 +49,8 @@ class Run:
             for values in rows:
                 require(db.execute(sql, values).rowcount == 1, (sql, values))
                 if edit:
-                    statement = sql.replace("?", "{}").format(*values)
-                    require(edit(self.path, statement, expected_counter=self.token, experimental=True), statement)
+                    query = statement(sql, values)
+                    require(edit(self.path, query, expected_counter=self.token, experimental=True), sql)
                     self.native += 1
                 else:
                     with closing(sqlite3.connect(self.path)) as peer, peer:
@@ -54,13 +68,13 @@ class Run:
         check(self.path, self.control, self.reads)
         self.reopens += 1
 
-    def size(self, jobs, children, free):
+    def size(self, jobs, children, free, overflow=0):
         with closing(sqlite3.connect(self.control)) as db:
             count, = db.execute('SELECT count(*) FROM "work list"').fetchone()
         data = self.path.read_bytes()
         # The fresh image reserves page 1 for the schema and pages 2 and 3
         # for the roots. Both trees grow and collapse on the same file.
-        pages = 3 + 2*children + free
+        pages = 3 + 2*children + free + overflow
         actual = unpack_from(">I4xI", data, 28)
         require(count == jobs and actual == (pages, free) and len(data) == 4096*pages,
                 (count, actual, jobs, pages, free))
@@ -72,6 +86,9 @@ class Run:
     def refuse(self, ticket, priority, code, reason, *, update=False):
         edit, sql, args = ((experimental.update, UPDATE, (priority, ticket)) if update
                            else (experimental.insert, INSERT, (ticket, priority)))
+        self.reject(edit, sql, args, code, reason)
+
+    def reject(self, edit, sql, args, code, reason):
         before = self.path.read_bytes()
         with closing(sqlite3.connect(self.control)) as db:
             try:
@@ -80,9 +97,8 @@ class Run:
                 require(error.sqlite_errorcode == code, error)
             else:
                 raise AssertionError("SQLite accepted an invalid job")
-        statement = sql.replace("?", "{}").format(*("NULL" if v is None else v for v in args))
         try:
-            edit(self.path, statement, expected_counter=self.token, experimental=True)
+            edit(self.path, statement(sql, args), expected_counter=self.token, experimental=True)
         except experimental.Refused as error:
             require(str(error) == reason, error)
         else:
@@ -193,16 +209,61 @@ def finish(folder):
     run.verify()
     key = long_job.BASE
     remove = (experimental.delete, "DELETE FROM tasks WHERE id=?", [(key,)], 3)
-    refill = (None, "INSERT INTO tasks VALUES(?,?,?)", [(key, key+3, long_job.LONG[::-1])], 1)
-    for edit, sql, rows, free in (remove, refill, remove):
+    add = "INSERT INTO tasks VALUES(?,?,?)"
+    refill = (None, add, [(key, key+3, long_job.LONG[::-1])], 1)
+    native = (experimental.insert, add, [(key, key, long_job.LONG)], 1)
+    for edit, sql, rows, free in (remove, refill, remove, native):
         run.batch(edit, sql, rows)
         data = run.path.read_bytes()
         require(len(data) == 10*4096 and unpack_from(">III", data, 28) == (10, 4, free), "unexpected free pages")
-    print(f"Finished two long jobs · SQLite reused both overflow pages in 40 KiB · {run.reopens} reopen checks")
+    print(f"Both writers reused the same two overflow pages in 40 KiB · {run.reopens} reopen checks")
+
+
+def described(folder):
+    # Seven-byte tickets take eight bytes in the index. Job 186 needs
+    # two table leaves, two index leaves and two overflow pages.
+    schema = """CREATE TABLE "work list"(ticket INTEGER PRIMARY KEY, priority INTEGER NOT NULL, body TEXT NOT NULL);
+                CREATE UNIQUE INDEX "pick next" ON "work list"(priority);"""
+    add = 'INSERT INTO "work list" VALUES(?,?,?)'
+    first = 1 << 48
+    rows = [(first+i, BASE+i, "") for i in range(185)]
+    seed = 'INSERT INTO "work list" VALUES' + ",".join(f"({k},{v},'')" for k, v, _ in rows)
+    batches.complete(folder, "commit", ["sql", schema, seed])
+    table = 'SELECT * FROM "work list" NOT INDEXED ORDER BY ticket'
+    _, _, index = queue_schema(unique=True)
+    run = Run(folder, [(table, ()), (index, ()), (TIES, (BASE-1,))])
+    with closing(sqlite3.connect(run.control)) as db, db:
+        db.executescript(schema)
+        db.executemany(add, rows)
+    run.verify()
+    run.size(185, children=0, free=0)
+    body = test_insert_overflow.BODY
+    ticket = first+185
+    run.reject(experimental.insert, add, (ticket, BASE, body),
+               sqlite3.SQLITE_CONSTRAINT_UNIQUE, "UNIQUE constraint failed on indexed column")
+    run.batch(experimental.insert, add, [(ticket, BASE-1, body)])
+    run.size(186, children=2, free=0, overflow=2)
+    run.batch(None, UPDATE, [(MAX, ticket)])
+    run.batch(experimental.update, UPDATE, [(BASE-1, ticket)])
+    run.batch(experimental.delete, DELETE, [(ticket,)])
+    run.size(185, children=2, free=2)
+    run.batch(experimental.insert, add, [(ticket, BASE-1, body[::-1])])
+    run.size(186, children=2, free=0, overflow=2)
+    run.batch(None, UPDATE, [(MAX, ticket)])
+
+    # Collapse both trees and return the description. SQLite claims
+    # its two pages, then the native writer grows both roots again.
+    run.batch(experimental.delete, DELETE, ((first+i,) for i in range(186)))
+    run.size(0, children=0, free=6)
+    run.batch(None, add, [(ticket, BASE-1, body)])
+    run.size(1, children=0, free=4, overflow=2)
+    run.batch(experimental.insert, add, rows)
+    run.size(186, children=2, free=0, overflow=2)
+    print(f"Unique queue with text · {run.native} native and {run.peer} SQLite edits · {run.reopens} reopen checks")
 
 
 if __name__ == "__main__":
     print(f"SQLite {sqlite3.sqlite_version} · experimental queue on disposable files")
-    for experiment in (queue, overflow, finish, unique):
+    for experiment in (queue, overflow, finish, unique, described):
         with TemporaryDirectory(prefix="rattlesql-cycle-") as tmp:
             experiment(Path(tmp))
