@@ -16,6 +16,7 @@ import sequence
 import sql_crash
 import priority
 import test_delete_merge
+import test_delete_overflow
 import test_delete_tree
 import test_index_cross
 import test_index_delete
@@ -302,6 +303,8 @@ def update_case(path, label):
         return test_integer_resize.build_width(path, free), index_scans, test_integer_resize.WIDTH_PAGES
     if label in ("longbody", "unlongbody"):
         return test_overflow_priority.build_overflow(path), index_scans, test_overflow_priority.WRITES
+    if label in ("finish", "unfinish"):
+        return test_delete_overflow.build_finish(path), index_scans, test_delete_overflow.WRITES
     if label in ("maximum", "unmaximum"):
         return test_delete_tree.build_leaf(path), index_scans, test_delete_tree.LEAF_PAGES
     if label in ("divider", "undivider"):
@@ -582,7 +585,7 @@ def main():
                   "both", "unboth", "pair", "unpair",
                   "widen", "unwiden", "reusewide", "unreusewide", "longbody", "unlongbody",
                   "maximum", "unmaximum", "divider", "undivider", "delete", "undelete",
-                  "drain", "undrain", "refill", "unrefill"):
+                  "drain", "undrain", "refill", "unrefill", "finish", "unfinish"):
         update_faults(label)
     for label in test_delete_merge.MERGES:
         update_faults(label)

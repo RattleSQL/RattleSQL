@@ -14,6 +14,7 @@ import crash
 import shrink
 import sql_crash
 import test_delete_merge
+import test_delete_overflow
 import test_delete_tree
 import test_index_delete
 import test_index_insert
@@ -251,6 +252,7 @@ def resize(shrinking, split=False):
 # Fixture, written pages, original size in pages, final freelist head and length.
 EDITS = {
     **test_delete_merge.MERGES,
+    "long job": (test_delete_overflow.build_finish, test_delete_overflow.WRITES, 10, 4, 3),
     "table maximum": (test_delete_tree.build_leaf, test_delete_tree.LEAF_PAGES, 8, 0, 0),
     "tied divider": (test_delete_tree.build_divider, test_delete_tree.DIVIDER_PAGES, 8, 0, 0),
     "widen": (test_integer_resize.build_width, test_integer_resize.WIDTH_PAGES, 5, 0, 0),

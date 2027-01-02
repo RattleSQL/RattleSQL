@@ -12,6 +12,7 @@ import batches
 import experimental
 import sequence
 import test_delete_merge
+import test_delete_overflow
 import test_delete_tree
 import test_index_cross
 import test_index_delete
@@ -167,6 +168,37 @@ class ExperimentalUpdate(unittest.TestCase):
     def test_delete_and_retry(self):
         self.check_delete(test_index_delete.build_delete, 12)
 
+    def test_delete_description(self):
+        self.check_delete(test_delete_overflow.build_finish, 15)
+
+    def test_delete_across_trunks(self):
+        # A single description fills the 1,016 leaf slots of its new
+        # trunk. The last page becomes a second trunk. The preview must
+        # acknowledge every write without opening the file in the parent.
+        self.path.unlink()
+        body = "z" * (4092*1018 + 500)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.executescript(test_delete_overflow.SCHEMA)
+            db.execute("INSERT INTO tasks VALUES(2,1,?)", (body,))
+        before = self.path.read_bytes()
+        self.assertEqual(len(before), 1021*4096)
+        token = counter(self.path)
+        self.assertTrue(experimental.delete(self.path, test_index_delete.DELETE,
+                                            expected_counter=token, experimental=True))
+        after = self.path.read_bytes()
+        self.assertEqual(unpack_from(">III", after, 28), (1021, 1021, 1018))
+        self.assertEqual(unpack_from(">II", after, 1020*4096), (4, 0))
+        self.assertEqual(unpack_from(">II", after, 3*4096), (0, 1016))
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+            self.assertEqual(db.execute("SELECT * FROM tasks").fetchall(), [])
+            db.execute("INSERT INTO tasks VALUES(2,1,?)", (body,))
+            db.commit()
+            self.assertEqual(db.execute("PRAGMA freelist_count").fetchone(), (0,))
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+        self.assertEqual(self.path.stat().st_size, len(before))
+        self.assertEqual(rattlesql.query(self.path, "SELECT * FROM tasks"), [(2, 1, body)])
+
     def test_delete_tied_divider(self):
         self.check_delete(test_delete_tree.build_divider, 13)
 
@@ -197,6 +229,7 @@ class ExperimentalUpdate(unittest.TestCase):
         self.token = counter(self.path)
         reads = [(f"SELECT priority,id FROM tasks {hint} WHERE priority IS NOT NULL ORDER BY priority,id", ())
                  for hint in ("NOT INDEXED", 'INDEXED BY "by priority"')]
+        reads.append(("SELECT * FROM tasks NOT INDEXED ORDER BY id", ()))
         self.check_stops(stops, sql, reads, operation="delete")
         self.path.write_bytes(self.old)
 
