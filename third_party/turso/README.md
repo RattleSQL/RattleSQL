@@ -552,8 +552,11 @@ outside RattleSQL packages.
   [Our regression](../../tests/test_index.py) runs the original `SELECT *` and a covering projection.
   Turso [defers the table seek](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/vdbe/execute.rs#L6859-L6893)
   through its VM. Our reader follows ordered rowids directly from the index traversal.
-* [Index selection](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/optimizer/access_method.rs#L412-L431)
-  accounts for whether an index covers the requested columns. The
+* [Index selection](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/core/translate/optimizer/access_method.rs#L412-L466)
+  checks coverage and both directions. [Our planner](../../src/sql.rt) skips the cost model for
+  [indexed-by-no-where](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/indexed_by.sqltest#L16-L27).
+  [test_ordered_queue](../../tests/test_index.py) adds an explicit order and projects only
+  the indexed column and the rowid alias so no table fetch is needed. The
   [rowid regression](https://github.com/tursodatabase/turso/blob/e716c4d73a63fcca51961b8ecdc1e6e8678685fb/sqlite/conformance/sqlite-sqltests/indexed_by.sqltest#L193-L206)
   puts the smaller key second in the table. [test_text_range_shadowed_rowid](../../tests/test_index.py)
   uses that order with text keys and a column named rowid. RattleSQL binds the signed ID directly

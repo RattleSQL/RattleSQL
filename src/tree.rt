@@ -39,7 +39,8 @@ pub struct Bounds {
 
 impl Bounds {
     pub fn index_desc(&self) -> bool {
-        matches!(self.access, Access::GroupKeys(_, true) | Access::Covering(true) | Access::Lookup(_, true))
+        matches!(self.access, Access::KeyScan { ordered_desc: true } | Access::GroupKeys(_, true)
+            | Access::Covering(true) | Access::Lookup(_, true))
     }
 
     pub fn table(&self) -> bool { matches!(self.access, Access::Table) }
@@ -825,7 +826,7 @@ pub fn scan_until<'a, F: FnMut(Row) -> Check<Flow>>(
 ) -> Check<Stats> {
     if db.header.encoding != 1 { return Err("need UTF-8 text encoding"); }
     // Legacy formats store every index ascending despite the declaration.
-    if matches!(bounds.access, Access::KeyScan { ordered_desc: true }) && db.header.schema_format != 4 {
+    if bounds.index_desc() && db.header.schema_format != 4 {
         return Err("descending index order needs schema format 4");
     }
     if let Some(p) = &progress {

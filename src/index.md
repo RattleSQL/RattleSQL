@@ -45,6 +45,9 @@
   `INDEXED BY` and the automatic choice with `make indexes`. See [the planner limits](../docs/indexes.md).
 - A secondary key declared DESC still has an ascending rowid suffix. Track declared direction on
   Covering and Lookup, including individual IN probes. Walk backwards for key ASC, rowid DESC.
+  For a forced ordered KeyScan keep NULLs and remap only direct key and rowid projections.
+  SQLite ignores DESC before schema format 4. Refuse walks that depend on it before seeking
+  or emitting rows. Unordered membership reads still work. Check test_ordered_legacy_index.
   Do not equate a one-item IN with BETWEEN for tie direction. Check test_single_key_tie_direction,
   test_descending_ranges, test_descending_text_bounds and descending_pages in make indexes.
   Keep the declared direction through conjunct_index, buffered_index and ordered_summary.

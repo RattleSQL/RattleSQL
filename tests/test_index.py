@@ -148,8 +148,8 @@ class NumericFilterTests(DatabaseCase):
 
     def test_ordered_legacy_index(self):
         # SQLite honors DESC only in schema format 4. Create the index
-        # after switching the closed, integer-only table to format 3.
-        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER)", rows=[(2, 4), (3, 7)])
+        # after switching the closed table to format 3.
+        self.create("CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,v TEXT)", rows=[(2, 4, "x"), (3, 7, "y")])
         image = bytearray(self.file.read_bytes())
         image[44:48] = (3).to_bytes(4, "big")
         self.file.write_bytes(image)
@@ -158,10 +158,18 @@ class NumericFilterTests(DatabaseCase):
             db.execute("CREATE INDEX regular ON t(k)")
             self.assertEqual(db.execute("PRAGMA index_xinfo(ix)").fetchone()[3], 0)
             self.assertEqual(db.execute("PRAGMA integrity_check").fetchone(), ("ok",))
-        sql = "SELECT k,id FROM t INDEXED BY ix ORDER BY k DESC"
-        self.assertIn("schema format 4", self.cli(sql, error=True))
-        self.compare(sql.replace("ix", "regular"))
-        self.compare("SELECT id FROM t WHERE id IN (SELECT k FROM t INDEXED BY ix) ORDER BY id")
+        # With a descending comparator on ascending bytes the count was
+        # two instead of one, the lookup missed 4 and max(k) returned 4.
+        for sql in ("SELECT k,id FROM t INDEXED BY ix ORDER BY k DESC",
+                    "SELECT k,id FROM t INDEXED BY ix WHERE k>=3 ORDER BY k DESC",
+                    "SELECT count(*) FROM t INDEXED BY ix WHERE k=7",
+                    "SELECT v FROM t INDEXED BY ix WHERE k=4",
+                    "SELECT max(k) FROM t INDEXED BY ix WHERE k>1",
+                    "SELECT k,count(*) FROM t INDEXED BY ix GROUP BY k ORDER BY k DESC"):
+            with self.subTest(sql=sql):
+                self.assertIn("schema format 4", self.cli(sql, error=True))
+                self.compare(sql.replace("ix", "regular"))
+        self.compare("SELECT id FROM t WHERE k IN (SELECT k FROM t INDEXED BY ix) ORDER BY id")
 
     def test_ordered_covering_limits(self):
         self.create('''CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, v TEXT COLLATE NOCASE);
