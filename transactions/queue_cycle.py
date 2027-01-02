@@ -1,6 +1,7 @@
 """Grow, reprioritize, drain and refill one disposable queue with both engines."""
 from contextlib import closing
 from pathlib import Path
+from random import Random
 import sqlite3
 from struct import unpack_from
 from tempfile import TemporaryDirectory
@@ -262,8 +263,45 @@ def described(folder):
     print(f"Unique queue with text · {run.native} native and {run.peer} SQLite edits · {run.reopens} reopen checks")
 
 
+def mixed(folder, order):
+    # Keep a growing set of descriptions alive. Hand every ninth edit
+    # to SQLite, then reopen for both a full scan and a covered read.
+    schema = f"""CREATE TABLE "work list"(ticket INTEGER PRIMARY KEY, priority INTEGER NOT NULL, body TEXT);
+                 CREATE UNIQUE INDEX "pick next" ON "work list"(priority {order});"""
+    add = 'INSERT INTO "work list" VALUES(?,?,?)'
+    tickets = set(range(0, 380, 2))
+    for name in ("transfer.db", "control.db"):
+        with closing(sqlite3.connect(folder / name)) as db, db:
+            db.executescript(schema)
+            db.executemany(add, ((k, (1 << 50)+k, "") for k in sorted(tickets)))
+    table = 'SELECT * FROM "work list" NOT INDEXED ORDER BY ticket'
+    index = ('SELECT priority,ticket FROM "work list" INDEXED BY "pick next" '
+             f'WHERE priority IS NOT NULL ORDER BY priority {order}')
+    run = Run(folder, [(table, ()), (index, ())])
+    run.verify()
+    rng = Random(670)
+    for step in range(540):
+        ticket = rng.randrange(-80, 460)
+        priority = (1 << 52)+step
+        if ticket not in tickets:
+            body = rng.choice([None, "☘️"*rng.randint(0, 1500), "🧱"*rng.choice([1011, 1012, 1013, 2040, 3088]),
+                               "a''?\n-"])
+            edit, sql, values = experimental.insert, add, (ticket, priority, body)
+            tickets.add(ticket)
+        elif rng.randint(0, 3):
+            edit, sql, values = experimental.delete, DELETE, (ticket,)
+            tickets.remove(ticket)
+        else:
+            edit, sql, values = experimental.update, UPDATE, (priority, ticket)
+        run.batch(edit if step % 9 else None, sql, [values])
+    print(f"Mixed {order} · {run.native} native and {run.peer} SQLite edits · {run.reopens} reopen checks")
+
+
 if __name__ == "__main__":
     print(f"SQLite {sqlite3.sqlite_version} · experimental queue on disposable files")
     for experiment in (queue, overflow, finish, unique, described):
         with TemporaryDirectory(prefix="rattlesql-cycle-") as tmp:
             experiment(Path(tmp))
+    for direction in ("ASC", "DESC"):
+        with TemporaryDirectory(prefix="rattlesql-cycle-") as tmp:
+            mixed(Path(tmp), direction)
